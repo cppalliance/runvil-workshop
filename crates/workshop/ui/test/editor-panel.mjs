@@ -396,6 +396,163 @@ unsubscribe();
 surface.dispose();
 check("dispose tears the editor down", !surface.element.querySelector(".cm-editor"));
 
+// --- Line navigation (`line` param, `pendingLine`, and reload races) ------
+{
+  const MULTI_LINE = "line 1\nline 2\nline 3\nline 4\nline 5\n";
+  const lineStart = (doc, n) => doc.line(n).from;
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  // 1. Initial open with `line` defers until `load()` resolves, and an
+  //    `update()` arriving while the initial load is still in flight
+  //    supersedes that pending line.
+  const firstRead = deferred();
+  const navSurface = new CodeMirrorSurface();
+  window.document.body.appendChild(navSurface.element);
+  const navPanel = new EditorPanel({
+    createSurface: () => navSurface,
+    readFile: () => firstRead.promise,
+  });
+  const navParams = fakeParameters(FILE_PATH, "editor-nav-1");
+  navParams.params.line = 2;
+  navPanel.init(navParams);
+  navPanel.update({ params: { path: FILE_PATH, line: 4 } });
+  check(
+    "update during initial load does not jump before the document opens",
+    navPanel.editorView() === null,
+  );
+  firstRead.resolve({ path: FILE_PATH, size: MULTI_LINE.length, token: "t1", text: MULTI_LINE });
+  await flush();
+  const navView = navPanel.editorView();
+  check(
+    "completing initial load jumps to the latest pending line",
+    navView !== null && navView.state.selection.main.head === lineStart(navView.state.doc, 4),
+  );
+
+  // 2. Immediate `update()` on a loaded editor moves the cursor at once,
+  //    clamping out-of-range lines and ignoring non-positive / non-integer values.
+  navPanel.update({ params: { path: FILE_PATH, line: 2 } });
+  check(
+    "update on a loaded editor jumps immediately to the requested line",
+    navView.state.selection.main.head === lineStart(navView.state.doc, 2),
+  );
+  navPanel.update({ params: { path: FILE_PATH, line: 999 } });
+  check(
+    "update clamps lines past the end of the document to the last line",
+    navView.state.selection.main.head === lineStart(navView.state.doc, navView.state.doc.lines),
+  );
+  for (const invalid of [0, -3, 1.5, "3", undefined]) {
+    const before = navView.state.selection.main.head;
+    navPanel.update({ params: { path: FILE_PATH, line: invalid } });
+    check(
+      `update ignores invalid line value ${String(invalid)}`,
+      navView.state.selection.main.head === before,
+    );
+  }
+  navPanel.dispose();
+  navSurface.element.remove();
+
+  // 3. Reload race (`loading = true` on a loaded panel): an `update()` during
+  //    a reload defers instead of jumping on the outgoing document, and if the
+  //    reload fails, a subsequent immediate `update()` clears the stale
+  //    `pendingLine` so a later reload does not jump back to it.
+  let readCall = 0;
+  let failingReload;
+  let recoveryReload;
+  const raceSurface = new CodeMirrorSurface();
+  window.document.body.appendChild(raceSurface.element);
+  const racePanel = new EditorPanel({
+    createSurface: () => raceSurface,
+    readFile: () => {
+      readCall += 1;
+      if (readCall === 1) {
+        return Promise.resolve({ path: FILE_PATH, size: MULTI_LINE.length, token: "t1", text: MULTI_LINE });
+      }
+      if (readCall === 2) {
+        failingReload = deferred();
+        return failingReload.promise;
+      }
+      recoveryReload = deferred();
+      return recoveryReload.promise;
+    },
+  });
+  racePanel.init(fakeParameters(FILE_PATH, "editor-nav-2"));
+  await flush();
+  const raceView = racePanel.editorView();
+  racePanel.update({ params: { path: FILE_PATH, line: 1 } });
+
+  // Clean revert starts a reload while `loaded` is already true.
+  racePanel.requestRevert();
+  racePanel.update({ params: { path: FILE_PATH, line: 5 } });
+  check(
+    "update during an in-flight reload defers instead of jumping on the outgoing document",
+    raceView.state.selection.main.head === lineStart(raceView.state.doc, 1),
+  );
+  failingReload.reject(new Error("transient read failure"));
+  await flush();
+  check(
+    "a failed reload leaves the outgoing cursor position intact",
+    raceView.state.selection.main.head === lineStart(raceView.state.doc, 1),
+  );
+
+  // Immediate navigation after the failed reload must clear the stale pendingLine (5).
+  racePanel.update({ params: { path: FILE_PATH, line: 3 } });
+  check(
+    "immediate update after a failed reload jumps to the newer line",
+    raceView.state.selection.main.head === lineStart(raceView.state.doc, 3),
+  );
+
+  // A subsequent reload with no new line request must not replay the stale line 5.
+  racePanel.requestRevert();
+  recoveryReload.resolve({ path: FILE_PATH, size: MULTI_LINE.length, token: "t2", text: MULTI_LINE });
+  await flush();
+  const recoveredView = racePanel.editorView();
+  check(
+    "a later reload does not replay a stale pendingLine cleared by immediate update",
+    recoveredView.state.selection.main.head === lineStart(recoveredView.state.doc, 1),
+  );
+
+  // A successful reload consumes a line requested while the reload was in flight.
+  let finalReload;
+  const okSurface = new CodeMirrorSurface();
+  window.document.body.appendChild(okSurface.element);
+  let okCalls = 0;
+  const okPanel = new EditorPanel({
+    createSurface: () => okSurface,
+    readFile: () => {
+      okCalls += 1;
+      if (okCalls === 1) {
+        return Promise.resolve({ path: FILE_PATH, size: MULTI_LINE.length, token: "t1", text: MULTI_LINE });
+      }
+      finalReload = deferred();
+      return finalReload.promise;
+    },
+  });
+  okPanel.init(fakeParameters(FILE_PATH, "editor-nav-3"));
+  await flush();
+  okPanel.requestRevert();
+  okPanel.update({ params: { path: FILE_PATH, line: 4 } });
+  finalReload.resolve({ path: FILE_PATH, size: MULTI_LINE.length, token: "t2", text: MULTI_LINE });
+  await flush();
+  const okView = okPanel.editorView();
+  check(
+    "completing an in-flight reload jumps to the line requested during reload",
+    okView.state.selection.main.head === lineStart(okView.state.doc, 4),
+  );
+
+  racePanel.dispose();
+  raceSurface.element.remove();
+  okPanel.dispose();
+  okSurface.element.remove();
+}
+
 if (failures.length > 0) {
   console.error(`ws-editor-panel: ${failures.length} failure(s)`);
   for (const failure of failures) console.error(`  - ${failure}`);

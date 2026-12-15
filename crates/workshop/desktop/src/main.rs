@@ -223,8 +223,8 @@ fn update_supported(os: &str, appimage: Option<&OsStr>) -> bool {
     os != "linux" || appimage.is_some_and(|value| !value.is_empty())
 }
 
-fn log_filter() -> EnvFilter {
-    match env::var(EnvFilter::DEFAULT_ENV) {
+fn parse_log_filter(value: Result<String, env::VarError>) -> EnvFilter {
+    match value {
         Ok(value) => match EnvFilter::try_new(&value) {
             Ok(filter) => filter,
             Err(error) => {
@@ -244,6 +244,10 @@ fn log_filter() -> EnvFilter {
             EnvFilter::new(DEFAULT_LOG_FILTER)
         }
     }
+}
+
+fn log_filter() -> EnvFilter {
+    parse_log_filter(env::var(EnvFilter::DEFAULT_ENV))
 }
 
 #[tauri::command]
@@ -503,5 +507,32 @@ mod tests {
         ] {
             report_supervisor_shutdown(Some(outcome));
         }
+    }
+
+    #[test]
+    fn log_filter_uses_valid_directives_and_falls_back_on_missing_or_invalid_values() {
+        assert_eq!(
+            parse_log_filter(Err(env::VarError::NotPresent)).to_string(),
+            DEFAULT_LOG_FILTER,
+            "an unset RUST_LOG uses the default filter"
+        );
+        assert_eq!(
+            parse_log_filter(Ok("debug,workshop=trace".to_owned())).to_string(),
+            "workshop=trace,debug",
+            "a valid RUST_LOG directive is parsed into the filter"
+        );
+        assert_eq!(
+            parse_log_filter(Ok("workshop=[".to_owned())).to_string(),
+            DEFAULT_LOG_FILTER,
+            "an unparseable RUST_LOG directive falls back to the default"
+        );
+        assert_eq!(
+            parse_log_filter(Err(env::VarError::NotUnicode(std::ffi::OsString::from(
+                "not-utf8"
+            ))))
+            .to_string(),
+            DEFAULT_LOG_FILTER,
+            "a non-UTF-8 RUST_LOG value falls back to the default"
+        );
     }
 }

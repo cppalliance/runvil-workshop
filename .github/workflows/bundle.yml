@@ -27,6 +27,7 @@ on:
       - crates/workshop/plugin-std/**
       - crates/workshop/plugin-bashkit/**
       - crates/workshop/plugin-web/**
+      - crates/workshop/plugin-urls/**
       - crates/workshop/package.json
       - crates/workshop/package-lock.json
       - crates/workshop/gateway-discovery/src/**

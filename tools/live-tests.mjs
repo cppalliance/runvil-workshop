@@ -1,4 +1,4 @@
-// Runs the ten live tests of `workshop-server`, against Gateways that this
+// Runs the twelve live tests of `workshop-server`, against Gateways that this
 // script and the tests start and stop.
 //
 // Usage: node tools/live-tests.mjs [--workshop <path>] [--gateway <path>]
@@ -20,7 +20,7 @@
 // The live tests are ignored in a normal test run, because each needs a
 // Gateway in a certain state. This script gives each group its state:
 //
-// 1. With a Gateway running: the six tests of `live`, the test of
+// 1. With a Gateway running: the eight tests of `live`, the test of
 //    `live_program`, and the typing test of `live_window`.
 // 2. With that Gateway stopped: the test of `live_stop` and the closing test
 //    of `live_window`, each of which starts a Gateway itself.

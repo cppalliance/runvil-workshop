@@ -156,13 +156,17 @@ jobs:
             exit 1
           fi
 
-  # First Linux build of the desktop app: compile-only, against the Tauri
-  # system packages a Linux developer installs. Catches the
-  # missing-system-package class of failure the Windows-only job cannot see.
+  # Linux build, lint, and tests of the desktop app and server crates,
+  # against the Tauri system packages a Linux developer installs. Catches
+  # both missing-system-package failures and Linux-only regressions the
+  # Windows-only job cannot see.
   check-workshop-linux:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@4dc1969decfa71b34f25aa7f3dd4656654d9ad1e # nextest
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -187,8 +191,18 @@ jobs:
       - name: Stage a stub Gateway sidecar
         run: node tools/fetch-gateway-sidecar.mjs --stub --target x86_64-unknown-linux-gnu
 
-      - name: Build (workshop, Linux)
-        run: cargo build --locked -p workshop
+      - name: Clippy (workshop, Linux)
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy -p workshop -p workshop-server -p workshop-server-api --all-targets
+
+      - name: Test (Linux)
+        shell: bash
+        run: >-
+          cargo nextest run --locked
+          -p workshop -p workshop-server -p workshop-server-api -p workshop-workspace
+          -E 'package(workshop) | package(workshop-server) | package(workshop-server-api)
+          | package(workshop-workspace)'
 
       - name: Remove Gateway sidecar
         if: always()
@@ -493,7 +507,7 @@ jobs:
             exit 1
           fi
 
-  # The ten live tests of workshop-server, which a normal test run skips:
+  # The twelve live tests of workshop-server, which a normal test run skips:
   # they run Workshop's server, the Workshop program, and its window against
   # a real Gateway. tools/live-tests.mjs gives each group of tests the
   # Gateway state it needs, and names what it runs. The chat model is
