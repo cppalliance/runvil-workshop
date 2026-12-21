@@ -40,6 +40,7 @@ Workshop is a Host: it runs prompts through the Harness and makes every policy d
 | The std Plugin, which holds the file tools | [cppalliance/runvil-plugin-std](https://github.com/cppalliance/runvil-plugin-std) | commit, in the root `Cargo.toml` |
 | The bashkit Plugin, which holds the shell | [cppalliance/runvil-plugin-bashkit](https://github.com/cppalliance/runvil-plugin-bashkit) | commit, in the root `Cargo.toml` |
 | The web Plugin, which holds the web tools | [cppalliance/runvil-plugin-web](https://github.com/cppalliance/runvil-plugin-web) | commit, in the root `Cargo.toml` |
+| The urls Plugin, which holds the `urls` native prelude | [cppalliance/runvil-plugin-urls](https://github.com/cppalliance/runvil-plugin-urls) | commit, in the root `Cargo.toml` |
 | The Gateway | [cppalliance/runvil-gateway](https://github.com/cppalliance/runvil-gateway) | release, in `gateway-pin/pin.json` |
 
 ## Contributing

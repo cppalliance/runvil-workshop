@@ -58,7 +58,8 @@ ${StrLoc}
 !define UNINSTALLERHEADERIMAGE "{{uninstaller_header_image}}"
 !define MAINBINARYNAME "{{main_binary_name}}"
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
-; The libraries of the std Plugin, the bashkit Plugin, and the web Plugin.
+; The libraries of the std Plugin, the bashkit Plugin, the web Plugin, and
+; the urls Plugin.
 ; Cargo writes each to `deps` beside the main executable whenever it
 ; builds Workshop, so its path is the main executable's with the file
 ; name replaced.
@@ -747,9 +748,9 @@ Section "Runvil Workshop" SecWorkshop
  ; Copy main executable
  File "${MAINBINARYSRCPATH}"
 
- ; Copy the libraries of the std Plugin, the bashkit Plugin, and the web
- ; Plugin into the Plugin directory, `plugins` beside the main executable,
- ; where Workshop loads library Plugins from
+ ; Copy the libraries of the std Plugin, the bashkit Plugin, the web
+ ; Plugin, and the urls Plugin into the Plugin directory, `plugins` beside
+ ; the main executable, where Workshop loads library Plugins from
  CreateDirectory "$INSTDIR\plugins"
  File "/oname=plugins\plugin_std.dll" "${STDPLUGINSRCPATH}"
  File "/oname=plugins\plugin_bashkit.dll" "${BASHKITPLUGINSRCPATH}"
@@ -911,7 +912,7 @@ Section "-Finalize"
  !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_web.dll
  !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_urls.dll
  ; Without /r, RMDir removes the Plugin directory only when it is empty,
- ; which it is only after the lines above deleted the three libraries in it.
+ ; which it is only after the lines above deleted the four libraries in it.
  RMDir "$INSTDIR\plugins"
  ClearErrors
 

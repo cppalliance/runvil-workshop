@@ -10,7 +10,8 @@
 //! linked mcp Plugin is first, over the servers of the configured
 //! `mcp.json`. The library Plugins in the configured Plugin directory
 //! follow, the std Plugin with the file-tool Pack, the bashkit Plugin with
-//! the shell Pack, and the web Plugin with the web Pack among them. Every
+//! the shell Pack, the web Plugin with the web Pack, and the urls Plugin
+//! with the `urls` native prelude Pack among them. Every
 //! Host has the built-ins subagents and user beside their Packs. Every
 //! tool call of a library Plugin is lent the server's [`resources`]: the
 //! Gateway the registry holds as the call starts, which is where the web
