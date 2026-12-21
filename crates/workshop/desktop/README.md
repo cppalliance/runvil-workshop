@@ -31,7 +31,7 @@ Each installer puts four libraries there, each from a repository of its own, pin
 
 A Workshop with no Plugin directory, or one whose std library does not load, refuses an agent that requires `std` and says that `runvil/std` is not installed. It does the same for `bash` and the bashkit library, for `web` and the web library, and for `urls` and the urls library.
 
-`runvil-workshop --plugins` prints each library Plugin the installation loads, as its name and its version, and exits. The mcp Plugin is compiled into Workshop, so the list leaves it out. A library that does not load goes to stderr with the reason. Workshop keeps no log, so this is the way to see why an agent has no file tools, no shell, or no web tools.
+`runvil-workshop --plugins` prints each library Plugin the installation loads, as its name and its version, and exits. The mcp Plugin is compiled into Workshop, so the list leaves it out. A library that does not load goes to stderr with the reason. Workshop keeps no log, so this is the way to see why an agent has no file tools, no shell, no web tools, or no `urls` prelude.
 
 ## Updates
 

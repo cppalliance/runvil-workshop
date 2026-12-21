@@ -127,7 +127,7 @@ pub(crate) fn bundle_config(
 /// # Errors
 /// Returns the first path that is missing. A Tauri CLI that ignored the
 /// configuration of [`bundle_config`] would otherwise ship a Workshop
-/// with no file tools, no shell, or no web tools.
+/// lacking file tools, the shell, web tools, or the `urls` prelude.
 pub(crate) fn check_bundled(system: System, bundle: &Path, names: &[String]) -> Result<(), String> {
     for name in names {
         let Some((tree, inside)) = bundled(system, name) else {
