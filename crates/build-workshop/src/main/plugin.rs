@@ -1,16 +1,17 @@
 //! The libraries of the Plugins Workshop ships, the std Plugin's, the
-//! bashkit Plugin's, and the web Plugin's, which Workshop loads from the
-//! Plugin directory of its installation.
+//! bashkit Plugin's, the web Plugin's, and the urls Plugin's, which
+//! Workshop loads from the Plugin directory of its installation.
 //!
 //! Nothing here builds a library. The Workshop server depends on
-//! `workshop-plugin-std`, `workshop-plugin-bashkit`, and
-//! `workshop-plugin-web`, so Cargo writes each library to `deps` in the
-//! profile's directory whenever it builds Workshop, and each mode takes
-//! them from there. A build copies them into `plugins` beside Workshop
-//! in the target directory. A macOS or Linux bundle build has Tauri copy
-//! them into Workshop's bundle, so the updater, which replaces only that
-//! bundle, replaces the libraries with it. The Windows setup takes them
-//! from `deps` itself, in `crates/workshop/desktop/installer.nsi`.
+//! `workshop-plugin-std`, `workshop-plugin-bashkit`,
+//! `workshop-plugin-web`, and `workshop-plugin-urls`, so Cargo writes
+//! each library to `deps` in the profile's directory whenever it builds
+//! Workshop, and each mode takes them from there. A build copies them
+//! into `plugins` beside Workshop in the target directory. A macOS or
+//! Linux bundle build has Tauri copy them into Workshop's bundle, so the
+//! updater, which replaces only that bundle, replaces the libraries with
+//! it. The Windows setup takes them from `deps` itself, in
+//! `crates/workshop/desktop/installer.nsi`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

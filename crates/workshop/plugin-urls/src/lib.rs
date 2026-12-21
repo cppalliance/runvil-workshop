@@ -3,7 +3,8 @@
 //! `libplugin_urls.so` on Linux, and `libplugin_urls.dylib` on macOS. The
 //! Plugin inserts the Pack `runvil/urls`, whose native Lua prelude installs
 //! the `urls` table for RFC 3986 URL parsing, serialization, validation,
-//! normalization, and relative-reference resolution.
+//! public-web checks, normalization, canonicalization, deduplication, and
+//! relative-reference resolution.
 //!
 //! The Plugin's code lives in its own repository,
 //! `cppalliance/runvil-plugin-urls`, which the root `Cargo.toml` pins by
