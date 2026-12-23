@@ -22,10 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use harness_gateway_client::GatewayBroker;
 use runvil::effect::Round;
 use runvil::harness::{InferenceBroker, PieceSink};
-use runvil::model::{
-    Completion, CompletionOptions, Message, ModelBinding, ModelCatalog, make_completion_error,
-    phrase,
-};
+use runvil::model::{Completion, CompletionOptions, Message, ModelBinding, ModelCatalog};
 use runvil::{BoxFuture, Error, ErrorCode, ToolInfo};
 use serde_json::Value;
 use workshop_menu::MenuHandles;
@@ -58,9 +55,8 @@ impl WorkshopBroker {
     /// call under it. No usable gateway fails as `Unavailable` with the
     /// code's fixed phrase, so no URL or key reaches the message.
     fn current(&self) -> Result<GatewayBroker, Error> {
-        let unavailable = ErrorCode::Unavailable;
-        let gateway = usable_gateway(&self.registry)
-            .ok_or_else(|| make_completion_error(unavailable, phrase(unavailable)))?;
+        let gateway =
+            usable_gateway(&self.registry).ok_or_else(|| Error::phrased(ErrorCode::Unavailable))?;
         // A poisoned lock holds a pair written whole by one store.
         let mut cached = self.cached.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((generation, broker)) = cached.as_ref()
