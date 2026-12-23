@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
-use harness_gateway_client::TokioTimer;
+use harness_client::TokioTimer;
 use run_journal::{Journal, Launch};
 use runvil::effect::Round;
 use runvil::event::{Event, ReplyOrigin};
@@ -1276,7 +1276,6 @@ async fn watch_first_live_message_notifies_after_broadcast_lag() {
     let run = recorder
         .begin_run(RunMeta {
             seed: RunSeed::from_bytes([0; 32]),
-            flags: 0,
             started_at: Timestamp::from_unix_millis(0),
         })
         .await
@@ -1454,7 +1453,6 @@ async fn whitespace_first_message_is_listed_and_upgrades_to_first_non_blank_titl
         .recorder
         .begin_run(RunMeta {
             seed: RunSeed::from_bytes([0; 32]),
-            flags: 0,
             started_at: Timestamp::from_unix_millis(0),
         })
         .await
@@ -1539,7 +1537,6 @@ async fn watch_first_live_message_keeps_watching_after_blank_message() {
     let run = recorder
         .begin_run(RunMeta {
             seed: RunSeed::from_bytes([0; 32]),
-            flags: 0,
             started_at: Timestamp::from_unix_millis(0),
         })
         .await

@@ -11,7 +11,7 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
-use harness_gateway_client::{GatewayBroker, GatewayEndpoint, SecretString};
+use harness_client::{GatewayBroker, GatewayEndpoint, SecretString};
 use runvil::harness::InferenceBroker;
 use serde_json::{Value, json};
 use workshop_gateway::{GatewayBinding, GatewayHandles, GatewayHealth};

@@ -24,7 +24,7 @@
 //!   `workshop-status`), `runvil`, the one crate a Host depends on for
 //!   the Harness and the Engine, and third-party crates; today it names
 //!   none of the Workshop crates. Its tests also name
-//!   `harness-gateway-client`, the Harness's second public crate, for
+//!   `harness-client`, the Harness's second public crate, for
 //!   the stock tokio timer. Never on `workshop-server`, another
 //!   feature crate, an Engine crate, or a private Harness or Gateway
 //!   crate.

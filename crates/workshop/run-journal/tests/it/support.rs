@@ -18,7 +18,7 @@ use runvil::harness::{
 use runvil::metrics::{CallMetrics, ClientTiming};
 use runvil::model::{
     Completion, CompletionOptions, CompletionResult, Message, ModelBinding, ModelCatalog, ModelId,
-    ModelInfo, ThinkingMode, ToolCall, make_completion_error, phrase,
+    ModelInfo, ThinkingMode, ToolCall,
 };
 use runvil::packs::PackId;
 use runvil::plugin::{Pack, PackInfo, PackRegistry, ToolContext};
@@ -910,8 +910,7 @@ fn scan(tool: &str, ids: &[&str], at: usize) -> Result<Box<Completion>, Error> {
 }
 
 fn unavailable() -> Error {
-    let code = ErrorCode::Unavailable;
-    make_completion_error(code, phrase(code))
+    Error::phrased(ErrorCode::Unavailable)
 }
 
 fn outcome(tee: &Tee, script: &Script, reads: &AtomicUsize) -> Outcome {

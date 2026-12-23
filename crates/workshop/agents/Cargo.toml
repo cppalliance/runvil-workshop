@@ -26,7 +26,7 @@ tracing.workspace = true
 [dev-dependencies]
 # The stock tokio timer that the fixture Host of the conversation suite
 # sleeps on.
-harness-gateway-client.workspace = true
+harness-client.workspace = true
 # The discovery suite seeds an agents directory on disk.
 tempfile.workspace = true
 # `time` for the deadline the conversation suite sets on each wait.

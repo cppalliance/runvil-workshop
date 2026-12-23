@@ -1611,8 +1611,16 @@ async fn a_journal_path_that_is_not_utf8_is_refused_before_any_file_is_made() {
 }
 
 #[tokio::test]
-async fn a_path_that_only_starts_like_memory_is_a_locked_file_journal() {
-    let name = format!(":memory:locked-{}", process::id());
+async fn only_the_exact_memory_name_bypasses_file_handling_and_locking() {
+    let mut name = format!(":memory:locked-{}", process::id());
+    if cfg!(windows) {
+        // Windows rejects colons in filenames. Check the file error, then exercise locking.
+        assert!(matches!(
+            Journal::open(Path::new(&name)).await,
+            Err(run_journal::JournalError::Io { .. })
+        ));
+        name = name.replace(':', "_");
+    }
     let _removed = Removed(Vec::from([
         name.clone(),
         format!("{name}-wal"),

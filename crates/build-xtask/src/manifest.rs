@@ -2,7 +2,7 @@
 //! requested kinds, both at the top level and under `[target.<cfg>]`.
 //!
 //! Every structural check that reads declared dependencies (the product
-//! matrix, the workshop tiers, the runvil-harness pin) goes through this
+//! matrix, the workshop tiers, the runvil-core pin) goes through this
 //! one walk and differs only in the kinds it asks for.
 
 /// Every dependency table of the given kinds, labeled the way its section
