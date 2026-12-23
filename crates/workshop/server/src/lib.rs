@@ -31,7 +31,7 @@
 //!   the service crates (`workshop-gateway`, `workshop-menu`,
 //!   `workshop-status`), the feature crates (`workshop-agents`,
 //!   `workshop-user-state`, `workshop-workspace`),
-//!   the Harness's public crates `runvil` and `harness-gateway-client`,
+//!   the Harness's public crates `runvil` and `harness-client`,
 //!   the Plugin crate `plugin-mcp`, the journal crate `run-journal`,
 //!   and `workshop-plugin-std`, `workshop-plugin-bashkit`,
 //!   `workshop-plugin-web`, and `workshop-plugin-urls`, the libraries of

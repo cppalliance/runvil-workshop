@@ -1,4 +1,4 @@
-//! The runvil-harness pin over this workspace, plus fixtures that each
+//! The runvil-core pin over this workspace, plus fixtures that each
 //! rule fails for the entry that breaks it, every spelling of the
 //! repository's URL matches, and a git dependency on another repository
 //! is left alone.
@@ -8,7 +8,7 @@ use crate::product::test_support::{workspace_root, write_crate};
 
 /// The `git` field of a dependency on the repository, spelled out here so
 /// the fixtures do not follow the constant they test.
-const GIT: &str = "git = \"https://github.com/cppalliance/runvil-harness\"";
+const GIT: &str = "git = \"https://github.com/cppalliance/runvil-core\"";
 
 /// The commit the fixtures pin.
 const REV: &str = "732429962c5873458213bb0072a0828a40ee4fb6";
@@ -30,7 +30,7 @@ fn the_workspace_takes_only_the_public_crates_from_runvil_harness() {
     let violations = harness_pin_violations(&workspace_root());
     assert!(
         violations.is_empty(),
-        "runvil-harness pin violations:\n{}",
+        "runvil-core pin violations:\n{}",
         violations.join("\n")
     );
 }
@@ -42,7 +42,7 @@ fn the_three_public_crates_at_one_rev_pass() {
          base64 = \"0.22\"\n\
          workshop-protocol = {{ path = \"crates/workshop/protocol\" }}\n\
          runvil = {{ version = \"0.3.0\", {GIT}, rev = \"{REV}\" }}\n\
-         harness-gateway-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+         harness-client = {{ {GIT}, rev = \"{REV}\" }}\n\
          plugin-mcp = {{ {GIT}, rev = \"{REV}\" }}\n"
     ));
     write_crate(
@@ -67,8 +67,8 @@ fn a_fourth_crate_from_the_repository_is_reported() {
     assert_eq!(
         violations,
         [
-            "[workspace.dependencies] harness-runner: harness-runner comes from runvil-harness; \
-             crates here may take only runvil, harness-gateway-client, and plugin-mcp from it"
+            "[workspace.dependencies] harness-runner: harness-runner comes from runvil-core; \
+             crates here may take only runvil, harness-client, and plugin-mcp from it"
         ]
     );
 }
@@ -83,9 +83,8 @@ fn a_renamed_entry_is_reported_by_its_package_name() {
     let violations = harness_pin_violations(root.path());
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
-        violations[0].starts_with(
-            "[workspace.dependencies] engine: runvil-engine comes from runvil-harness;"
-        ),
+        violations[0]
+            .starts_with("[workspace.dependencies] engine: runvil-engine comes from runvil-core;"),
         "the key locates the entry and the package names the crate: {violations:?}"
     );
 }
@@ -102,7 +101,7 @@ fn an_entry_with_a_branch_and_no_rev_is_reported() {
         assert_eq!(
             violations,
             [
-                "[workspace.dependencies] runvil: comes from runvil-harness with no rev; \
+                "[workspace.dependencies] runvil: comes from runvil-core with no rev; \
                  required one pinned commit"
             ],
             "{pin}"
@@ -115,14 +114,14 @@ fn two_different_revs_are_reported_once() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          runvil = {{ {GIT}, rev = \"{REV}\" }}\n\
-         harness-gateway-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+         harness-client = {{ {GIT}, rev = \"{REV}\" }}\n\
          plugin-mcp = {{ {GIT}, rev = \"{OTHER_REV}\" }}\n"
     ));
     let violations = harness_pin_violations(root.path());
     assert_eq!(
         violations,
         [format!(
-            "[workspace.dependencies]: the entries from runvil-harness name 2 commits \
+            "[workspace.dependencies]: the entries from runvil-core name 2 commits \
              ({OTHER_REV}, {REV}); required one, because two commits are two copies of every \
              type the crates share"
         )]
@@ -140,7 +139,7 @@ fn a_member_naming_the_repository_directly_is_reported() {
         "workshop-server",
         &format!(
             "[dependencies]\nrunvil = {{ {GIT}, rev = \"{REV}\" }}\n\
-             [dev-dependencies]\nharness-gateway-client.workspace = true\n"
+             [dev-dependencies]\nharness-client.workspace = true\n"
         ),
     );
     write_crate(
@@ -156,9 +155,9 @@ fn a_member_naming_the_repository_directly_is_reported() {
     assert_eq!(
         violations,
         [
-            "workshop-server: runvil names runvil-harness directly; required \
+            "workshop-server: runvil names runvil-core directly; required \
              runvil.workspace = true",
-            "workshop: plugin-mcp names runvil-harness directly; required \
+            "workshop: plugin-mcp names runvil-core directly; required \
              plugin-mcp.workspace = true",
         ]
     );
@@ -167,10 +166,10 @@ fn a_member_naming_the_repository_directly_is_reported() {
 #[test]
 fn the_git_suffix_and_a_trailing_slash_still_match() {
     for url in [
-        "https://github.com/cppalliance/runvil-harness.git",
-        "https://github.com/cppalliance/runvil-harness/",
-        "https://github.com/cppalliance/runvil-harness.git/",
-        "https://GitHub.com/CppAlliance/Runvil-Harness",
+        "https://github.com/cppalliance/runvil-core.git",
+        "https://github.com/cppalliance/runvil-core/",
+        "https://github.com/cppalliance/runvil-core.git/",
+        "https://GitHub.com/CppAlliance/Runvil-Core",
     ] {
         let root = workspace(&format!(
             "[workspace.dependencies]\n\
@@ -186,7 +185,7 @@ fn the_git_suffix_and_a_trailing_slash_still_match() {
         assert_eq!(violations.len(), 2, "{url}: {violations:?}");
         assert!(
             violations[0].starts_with("[workspace.dependencies] harness-runner: harness-runner")
-                && violations[1].starts_with("workshop-server: runvil names runvil-harness"),
+                && violations[1].starts_with("workshop-server: runvil names runvil-core"),
             "{url} names the repository in the root manifest and in a member: {violations:?}"
         );
     }
@@ -195,7 +194,7 @@ fn the_git_suffix_and_a_trailing_slash_still_match() {
 #[test]
 fn a_git_dependency_on_another_repository_is_ignored() {
     let other = "git = \"https://github.com/cppalliance/runvil-plugin-api\"";
-    let near = "git = \"https://github.com/cppalliance/runvil-harness-tools\"";
+    let near = "git = \"https://github.com/cppalliance/runvil-core-tools\"";
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          runvil = {{ {GIT}, rev = \"{REV}\" }}\n\

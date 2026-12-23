@@ -19,7 +19,7 @@ runvil.workspace = true
 # The standard Gateway client: the broker that each run's model rounds
 # and model lists go through, and the Gateway's entry in the resources
 # the agent sessions offer the library Plugins.
-harness-gateway-client.workspace = true
+harness-client.workspace = true
 # The MCP client Pack, installed once over every server of the
 # configured `mcp.json`, on the server's runtime.
 plugin-mcp.workspace = true

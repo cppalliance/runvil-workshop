@@ -19,7 +19,7 @@
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use harness_gateway_client::GatewayBroker;
+use harness_client::GatewayBroker;
 use runvil::effect::Round;
 use runvil::harness::{InferenceBroker, PieceSink};
 use runvil::model::{Completion, CompletionOptions, Message, ModelBinding, ModelCatalog};

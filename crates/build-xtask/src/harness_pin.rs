@@ -1,4 +1,4 @@
-//! The pin on the crates this workspace takes from runvil-harness, the
+//! The pin on the crates this workspace takes from runvil-core, the
 //! repository that holds the Engine and the Harness. Those crates arrive
 //! as git dependencies, which the product matrix cannot see, so this check
 //! reads the manifests instead: crates here reach the Engine and the
@@ -23,13 +23,13 @@ use std::fs;
 use std::path::Path;
 
 /// The repository that holds the Engine and the Harness.
-const HARNESS_REPOSITORY: &str = "https://github.com/cppalliance/runvil-harness";
+const HARNESS_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
 /// The three crates of that repository a crate here may depend on: the
 /// Harness facade, which is the one crate a Host depends on, the standard
 /// Gateway client, and the mcp Plugin, the one Rust Plugin Workshop links
 /// in.
-const HARNESS_PUBLIC: [&str; 3] = ["runvil", "harness-gateway-client", "plugin-mcp"];
+const HARNESS_PUBLIC: [&str; 3] = ["runvil", "harness-client", "plugin-mcp"];
 
 /// Runs the four rules over the root manifest's `[workspace.dependencies]`
 /// and every workspace member's manifest. A root manifest that cannot be
@@ -77,7 +77,7 @@ fn workspace_violations(path: &Path) -> Vec<String> {
             .unwrap_or(key);
         if !HARNESS_PUBLIC.contains(&package) {
             violations.push(format!(
-                "[workspace.dependencies] {key}: {package} comes from runvil-harness; crates \
+                "[workspace.dependencies] {key}: {package} comes from runvil-core; crates \
                  here may take only {} from it",
                 public_crates()
             ));
@@ -87,14 +87,14 @@ fn workspace_violations(path: &Path) -> Vec<String> {
                 revs.insert(rev);
             }
             None => violations.push(format!(
-                "[workspace.dependencies] {key}: comes from runvil-harness with no rev; \
+                "[workspace.dependencies] {key}: comes from runvil-core with no rev; \
                  required one pinned commit"
             )),
         }
     }
     if revs.len() > 1 {
         violations.push(format!(
-            "[workspace.dependencies]: the entries from runvil-harness name {} commits ({}); \
+            "[workspace.dependencies]: the entries from runvil-core name {} commits ({}); \
              required one, because two commits are two copies of every type the crates share",
             revs.len(),
             revs.into_iter().collect::<Vec<_>>().join(", ")
@@ -118,7 +118,7 @@ fn member_violations(root: &Path) -> Vec<String> {
             for (dep, entry) in table {
                 if from_harness(entry) {
                     violations.push(format!(
-                        "{}: {dep} names runvil-harness directly; required \
+                        "{}: {dep} names runvil-core directly; required \
                          {dep}.workspace = true",
                         krate.package
                     ));

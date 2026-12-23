@@ -18,7 +18,6 @@ use crate::table::Conversations;
 fn meta() -> RunMeta {
     RunMeta {
         seed: RunSeed::from_bytes([7; 32]),
-        flags: 0,
         started_at: Timestamp::UNIX_EPOCH,
     }
 }

@@ -79,9 +79,7 @@ use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::routing::get;
-use harness_gateway_client::{
-    GatewayEndpoint, SecretString, TokioTimer, provide_gateway_resources,
-};
+use harness_client::{GatewayEndpoint, SecretString, TokioTimer, provide_gateway_resources};
 use run_journal::{Journal, JournalError, Launch};
 use runvil::effect::Round;
 use runvil::event::Event;

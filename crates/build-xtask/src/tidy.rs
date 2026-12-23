@@ -1,6 +1,6 @@
 //! Tidy-style architecture checks for the workshop server decomposition,
 //! the product boundary (run from `product`), the pin on the crates that
-//! come from runvil-harness (run from `harness_pin`), the doctest ban over
+//! come from runvil-core (run from `harness_pin`), the doctest ban over
 //! every workspace crate (run from `no_doctests`), the `Debug` trait's one
 //! spelling over every workspace crate (run from `debug_spelling`), and the
 //! unsafe allowlist (run from `unsafe_allowlist`).

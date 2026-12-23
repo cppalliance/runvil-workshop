@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use harness_gateway_client::TokioTimer;
+use harness_client::TokioTimer;
 use runvil::harness::{
     FindTextPrompt, IntoShared, MemoryRecorder, OfflineBroker, RunId, RunRecorder,
 };

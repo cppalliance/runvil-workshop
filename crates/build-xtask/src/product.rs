@@ -18,7 +18,7 @@
 //!
 //! Crates from other repositories are outside the matrix: it classifies
 //! and binds only workspace members. The crates that come from
-//! runvil-harness are checked by `harness_pin` instead.
+//! runvil-core are checked by `harness_pin` instead.
 
 use std::fs;
 use std::path::{Path, PathBuf};
