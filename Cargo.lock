@@ -1026,6 +1026,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "cookie"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1712,6 +1721,7 @@ checksum = "843fba2746e448b37e26a819579957415c8cef339bf08564fe8b7ddbd959573c"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -2361,6 +2371,12 @@ checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "htmd"
@@ -4781,7 +4797,7 @@ dependencies = [
  "runvil-lua",
  "runvil-prompt",
  "runvil-runtime",
- "runvil-types",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d)",
  "runvil-vfs",
 ]
 
@@ -4793,7 +4809,7 @@ dependencies = [
  "gateway-types",
  "mlua",
  "runvil-markdown",
- "runvil-types",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d)",
  "runvil-vfs",
  "serde",
  "serde_json",
@@ -4816,7 +4832,7 @@ version = "0.3.0"
 source = "git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d#33bd94977eb97770a923a9a68d85f087d07ae12d"
 dependencies = [
  "runvil-lua",
- "runvil-types",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d)",
  "runvil-vfs",
  "serde_json",
 ]
@@ -4843,7 +4859,7 @@ source = "git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770
 dependencies = [
  "pulldown-cmark",
  "runvil-lua",
- "runvil-types",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d)",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -4860,10 +4876,77 @@ dependencies = [
  "runvil-lua",
  "runvil-markdown",
  "runvil-prompt",
- "runvil-types",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-harness?rev=33bd94977eb97770a923a9a68d85f087d07ae12d)",
  "runvil-vfs",
  "serde",
  "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "runvil-speech"
+version = "0.1.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "futures-util",
+ "hound",
+ "runvil-speech-assets",
+ "runvil-speech-backend-whisper",
+ "runvil-speech-engine",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61)",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.19",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "runvil-speech-assets"
+version = "0.1.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "reqwest",
+ "runvil-types 0.3.0 (git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61)",
+ "sha2 0.11.0",
+ "tempfile",
+ "thiserror 2.0.19",
+ "tokio",
+ "tokio-util",
+ "zip",
+]
+
+[[package]]
+name = "runvil-speech-backend-whisper"
+version = "0.1.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "runvil-speech-assets",
+ "runvil-speech-engine",
+ "runvil-speech-whisper-ffi",
+ "tracing",
+]
+
+[[package]]
+name = "runvil-speech-engine"
+version = "0.1.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "thiserror 2.0.19",
+ "tokio",
+]
+
+[[package]]
+name = "runvil-speech-whisper-ffi"
+version = "0.1.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "libloading 0.8.9",
+ "thiserror 2.0.19",
  "tracing",
 ]
 
@@ -4876,6 +4959,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
+]
+
+[[package]]
+name = "runvil-types"
+version = "0.3.0"
+source = "git+https://github.com/cppalliance/runvil-core?rev=fc0370e955da01635f3fb9a4590b0884a0279f61#fc0370e955da01635f3fb9a4590b0884a0279f61"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -7008,6 +7100,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8018,9 +8116,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tokio",
- "tokio-tungstenite",
  "tracing",
- "url",
  "workshop-gateway-discovery",
  "workshop-protocol",
  "workshop-registry",
@@ -8117,6 +8213,7 @@ dependencies = [
  "reqwest",
  "run-journal",
  "runvil",
+ "runvil-speech",
  "rust-embed",
  "serde",
  "serde_json",
@@ -8125,6 +8222,7 @@ dependencies = [
  "thiserror 2.0.19",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "tower",
  "tracing",
  "url",
@@ -8460,6 +8558,20 @@ name = "zeroize"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -8495,6 +8607,31 @@ dependencies = [
  "quote",
  "syn 3.0.3",
 ]
+
+[[package]]
+name = "zip"
+version = "9.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.3",
+ "indexmap 2.14.0",
+ "libc",
+ "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys 0.60.2",
+ "zeroize",
+]
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"

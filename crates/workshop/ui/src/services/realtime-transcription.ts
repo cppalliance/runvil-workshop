@@ -124,7 +124,7 @@ export class RealtimeTranscriptionService extends Disposable {
     return this.currentGeneration;
   }
 
-  /** Opens a fresh relay connection after a recoverable outage. */
+  /** Reconnects to local dictation after a recoverable outage. */
   connect(): void {
     if (this.disposed || this.socket !== null) {
       return;

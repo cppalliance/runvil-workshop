@@ -195,18 +195,6 @@ impl TestServer {
                 .url()
         )
     }
-
-    /// Atomically replaces the local sidecar endpoint and bearer used by
-    /// every gateway-dependent Workshop path.
-    pub(crate) fn replace_gateway(&self, gateway_base_url: &str, api_key: &str) {
-        let updater = self
-            .handle
-            .as_ref()
-            .expect("the handle is held until drop")
-            .gateway_updater();
-        workshop_server::fixtures::replace_gateway(&updater, gateway_base_url, api_key)
-            .expect("the replacement endpoint publishes");
-    }
 }
 
 impl Drop for TestServer {
