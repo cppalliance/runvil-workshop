@@ -385,6 +385,9 @@ fn compose(
     }
     // The background tasks register beside the state handles; the server
     // spawns them from the registry's task vector when it starts serving.
+    for guard in routes::realtime::register(&registry) {
+        registrations.hold(guard);
+    }
     let tasks = workshop_gateway::register_tasks(&registry, &gateway_handles, backoff.clone());
     registrations.hold(tasks.heartbeat);
     registrations.hold(tasks.subscriber);
@@ -492,7 +495,6 @@ async fn health() -> impl IntoResponse {
 pub fn router(state: AppState) -> Router {
     let registrars = state.registry().routes();
     let mut api = Router::new()
-        .merge(routes::realtime::routes(state.clone()))
         .merge(routes::gateway_config::routes(state))
         .merge(with_deadline(routes::prompts::routes(), DEFAULT_DEADLINE));
     // The subsystems' routes merge in registration order; an empty

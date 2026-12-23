@@ -36,20 +36,22 @@ fn the_workspace_takes_only_the_public_crates_from_runvil_harness() {
 }
 
 #[test]
-fn the_three_public_crates_at_one_rev_pass() {
+fn the_four_public_crates_at_one_rev_pass() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          base64 = \"0.22\"\n\
          workshop-protocol = {{ path = \"crates/workshop/protocol\" }}\n\
          runvil = {{ version = \"0.3.0\", {GIT}, rev = \"{REV}\" }}\n\
          harness-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-speech = {{ {GIT}, rev = \"{REV}\" }}\n\
          plugin-mcp = {{ {GIT}, rev = \"{REV}\" }}\n"
     ));
     write_crate(
         root.path(),
         "workshop/server",
         "workshop-server",
-        "[dependencies]\nrunvil.workspace = true\nplugin-mcp = { workspace = true }\n\
+        "[dependencies]\nrunvil.workspace = true\nrunvil-speech.workspace = true\n\
+         plugin-mcp = { workspace = true }\n\
          [dev-dependencies]\nworkshop-protocol.workspace = true\n",
     );
     let violations = harness_pin_violations(root.path());
@@ -57,7 +59,7 @@ fn the_three_public_crates_at_one_rev_pass() {
 }
 
 #[test]
-fn a_fourth_crate_from_the_repository_is_reported() {
+fn a_private_crate_from_the_repository_is_reported() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          runvil = {{ {GIT}, rev = \"{REV}\" }}\n\
@@ -68,7 +70,7 @@ fn a_fourth_crate_from_the_repository_is_reported() {
         violations,
         [
             "[workspace.dependencies] harness-runner: harness-runner comes from runvil-core; \
-             crates here may take only runvil, harness-client, and plugin-mcp from it"
+             crates here may take only runvil, harness-client, plugin-mcp, and runvil-speech from it"
         ]
     );
 }
@@ -115,7 +117,8 @@ fn two_different_revs_are_reported_once() {
         "[workspace.dependencies]\n\
          runvil = {{ {GIT}, rev = \"{REV}\" }}\n\
          harness-client = {{ {GIT}, rev = \"{REV}\" }}\n\
-         plugin-mcp = {{ {GIT}, rev = \"{OTHER_REV}\" }}\n"
+         plugin-mcp = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-speech = {{ {GIT}, rev = \"{OTHER_REV}\" }}\n"
     ));
     let violations = harness_pin_violations(root.path());
     assert_eq!(

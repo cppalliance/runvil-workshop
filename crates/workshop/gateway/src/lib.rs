@@ -43,8 +43,8 @@ mod version;
 
 pub use binding::{GatewayBinding, GatewayPublicationError, GatewaySnapshot, GatewayUpdater};
 pub use client::{
-    ForwardedResponse, GatewayClient, GatewayError, GatewayRealtimeSocket, GatewayResponse,
-    REQUEST_TIMEOUT, SwitchProfileBody, SwitchResponse,
+    ForwardedResponse, GatewayClient, GatewayError, GatewayResponse, REQUEST_TIMEOUT,
+    SwitchProfileBody, SwitchResponse,
 };
 pub use handles::{GatewayHandles, GatewayTaskRegistrations, register, register_tasks};
 pub use heartbeat::{GatewayHealth, Heartbeat, join_status, spawn as spawn_heartbeat};

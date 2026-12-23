@@ -9,7 +9,7 @@
 //! The rules:
 //!
 //! 1. An entry of the root `[workspace.dependencies]` that comes from the
-//!    repository names one of the three public crates, by its `package`
+//!    repository names one of the four public crates, by its `package`
 //!    field when it has one and by its key otherwise.
 //! 2. Each such entry pins a `rev`; a `branch` or a `tag` does not count.
 //! 3. The entries name one `rev` between them, because two commits are two
@@ -25,11 +25,9 @@ use std::path::Path;
 /// The repository that holds the Engine and the Harness.
 const HARNESS_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
-/// The three crates of that repository a crate here may depend on: the
-/// Harness facade, which is the one crate a Host depends on, the standard
-/// Gateway client, and the mcp Plugin, the one Rust Plugin Workshop links
-/// in.
-const HARNESS_PUBLIC: [&str; 3] = ["runvil", "harness-client", "plugin-mcp"];
+/// The Core crates Workshop uses for the Harness, Gateway requests,
+/// the mcp Plugin and local dictation.
+const HARNESS_PUBLIC: [&str; 4] = ["runvil", "harness-client", "plugin-mcp", "runvil-speech"];
 
 /// Runs the four rules over the root manifest's `[workspace.dependencies]`
 /// and every workspace member's manifest. A root manifest that cannot be

@@ -1,51 +1,105 @@
-//! Same-origin, payload-opaque relay for Gateway Realtime transcription.
+//! Same-origin Realtime transcription in the Workshop process.
 //!
-//! The one route a browser page reaches with credentials gets a stricter
-//! Origin rule than the cross-site guard applies to the rest of the socket:
-//! a browser `Origin` must match the request's own authority - same host
+//! A browser `Origin` must match the request's own authority - same host
 //! (IP compared by value, domain compared ASCII case-insensitively) and the
 //! same explicit port. An absent `Origin` denotes a native client, which is
 //! admitted as long as the request authority is present and valid. Missing
 //! or malformed values fail closed.
 
-use std::future::Future;
 use std::net::IpAddr;
-use std::time::Duration;
+use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Bytes;
 use axum::extract::State;
-use axum::extract::ws::{
-    CloseFrame as BrowserCloseFrame, Message as BrowserMessage, Utf8Bytes as BrowserUtf8Bytes,
-    WebSocket, WebSocketUpgrade,
-};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use futures_util::{SinkExt as _, StreamExt as _};
-use tokio_tungstenite::tungstenite::Message as GatewayMessage;
-use tokio_tungstenite::tungstenite::Utf8Bytes as GatewayUtf8Bytes;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame as GatewayCloseFrame;
-use workshop_gateway::GatewayRealtimeSocket;
+use runvil_speech::assets::{AssetStore, Runtime};
+use runvil_speech::{SpeechConfig, SpeechEndpoint};
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+use workshop_registry::{
+    BackgroundTaskAdapter, Registration, Registry, RouteRegistrarAdapter, ShutdownHandle,
+};
 
-use crate::app::AppState;
+#[derive(Clone, Default)]
+struct Dictation {
+    speech: SpeechEndpoint,
+    requested: Arc<Notify>,
+}
 
-const RELAY_IO_DEADLINE: Duration = Duration::from_millis(500);
+pub(crate) fn register(registry: &Registry) -> [Registration; 2] {
+    let state = Dictation::default();
+    let routes = state.clone();
+    [
+        registry.register_routes(Arc::new(RouteRegistrarAdapter::new(move || {
+            routes.router()
+        }))),
+        registry.register_task(Arc::new(BackgroundTaskAdapter::new(move || state.start()))),
+    ]
+}
 
-/// The Workshop endpoint mirroring Gateway Realtime transcription.
-pub(crate) fn routes(state: AppState) -> Router {
-    Router::new()
-        .route("/v1/realtime", get(upgrade))
-        .with_state(state)
+impl Dictation {
+    fn router(&self) -> Router {
+        Router::new()
+            .route("/v1/realtime", get(upgrade))
+            .with_state(self.clone())
+    }
+
+    fn start(&self) -> ShutdownHandle {
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone().drop_guard();
+        let state = self.clone();
+        let loader = tokio::spawn(async move {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = state.requested.notified() => {}
+            }
+            // Keep the first download and model construction off the server
+            // runtime. The browser already retries while the endpoint is busy.
+            match tokio::task::spawn_blocking(move || state.load(&cancel)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if error.code == runvil_speech::ErrorCode::Canceled => {}
+                Ok(Err(error)) => tracing::warn!(%error, "local dictation unavailable"),
+                Err(error) => tracing::error!(%error, "dictation loader failed"),
+            }
+        });
+        let speech = self.speech.clone();
+        ShutdownHandle::new(move || async move {
+            drop(stop);
+            if let Err(error) = speech.shutdown_async().await {
+                tracing::error!(%error, "dictation shutdown failed");
+            }
+            if let Err(error) = loader.await {
+                tracing::error!(%error, "dictation task failed");
+            }
+        })
+    }
+
+    fn load(&self, cancel: &CancellationToken) -> Result<(), runvil_speech::Error> {
+        self.speech.load_initial(
+            || {
+                let root = AssetStore::default_root()?;
+                SpeechConfig::pinned(&AssetStore::new(root), Runtime::for_host()?, None, cancel)
+                    .map(Some)
+            },
+            None,
+            cancel,
+        )
+    }
 }
 
 async fn upgrade(
-    State(state): State<AppState>,
+    State(state): State<Dictation>,
     uri: Uri,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // Thirty seconds of mono 24 kHz PCM16 fit in 2 MiB including Base64
+    // and the JSON envelope.
+    const MAX_EVENT: usize = 2 * 1024 * 1024;
     let Ok(origin) = single_header(&headers, header::ORIGIN) else {
         return StatusCode::FORBIDDEN.into_response();
     };
@@ -62,14 +116,10 @@ async fn upgrade(
     if ws.requested_protocols().next().is_some() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let gateway = state.gateway_snapshot();
-    match gateway.client().connect_realtime().await {
-        Ok(gateway) => ws.on_upgrade(move |browser| relay(browser, gateway)),
-        Err(error) => {
-            tracing::warn!(%error, "could not connect the Workshop Realtime relay to the gateway");
-            StatusCode::BAD_GATEWAY.into_response()
-        }
-    }
+    state.requested.notify_one();
+    state
+        .speech
+        .upgrade_realtime(ws.max_frame_size(MAX_EVENT).max_message_size(MAX_EVENT))
 }
 
 fn single_header(headers: &HeaderMap, name: HeaderName) -> Result<Option<&str>, ()> {
@@ -147,95 +197,6 @@ fn parse_authority(authority: &str) -> Option<Authority> {
         return None;
     }
     Some(authority)
-}
-
-async fn relay(mut browser: WebSocket, mut gateway: GatewayRealtimeSocket) {
-    loop {
-        tokio::select! {
-            gateway_frame = gateway.next() => {
-                let Some(Ok(frame)) = gateway_frame else {
-                    let _ = bounded(browser.close()).await;
-                    return;
-                };
-                match frame {
-                    GatewayMessage::Text(text) => {
-                        let Ok(text) = BrowserUtf8Bytes::try_from(Bytes::from(text)) else {
-                            return;
-                        };
-                        if !bounded(browser.send(BrowserMessage::Text(text))).await {
-                            return;
-                        }
-                    }
-                    GatewayMessage::Binary(bytes) => {
-                        if !bounded(browser.send(BrowserMessage::Binary(bytes))).await {
-                            return;
-                        }
-                    }
-                    GatewayMessage::Ping(_) => {
-                        if !bounded(gateway.flush()).await {
-                            return;
-                        }
-                    }
-                    GatewayMessage::Pong(_) | GatewayMessage::Frame(_) => {}
-                    GatewayMessage::Close(frame) => {
-                        let outgoing = BrowserMessage::Close(frame.map(|frame| BrowserCloseFrame {
-                            code: frame.code.into(),
-                            reason: BrowserUtf8Bytes::try_from(Bytes::from(frame.reason))
-                                .unwrap_or_default(),
-                        }));
-                        let _ = bounded(browser.send(outgoing)).await;
-                        let _ = bounded(gateway.flush()).await;
-                        return;
-                    }
-                }
-            }
-            browser_frame = browser.recv() => {
-                let Some(Ok(frame)) = browser_frame else {
-                    let _ = bounded(gateway.close(None)).await;
-                    return;
-                };
-                match frame {
-                    BrowserMessage::Text(text) => {
-                        let Ok(text) = GatewayUtf8Bytes::try_from(Bytes::from(text)) else {
-                            return;
-                        };
-                        if !bounded(gateway.send(GatewayMessage::Text(text))).await {
-                            return;
-                        }
-                    }
-                    BrowserMessage::Binary(bytes) => {
-                        if !bounded(gateway.send(GatewayMessage::Binary(bytes))).await {
-                            return;
-                        }
-                    }
-                    BrowserMessage::Ping(_) => {
-                        if !bounded(browser.flush()).await {
-                            return;
-                        }
-                    }
-                    BrowserMessage::Pong(_) => {}
-                    BrowserMessage::Close(frame) => {
-                        let outgoing = GatewayMessage::Close(frame.map(|frame| GatewayCloseFrame {
-                            code: frame.code.into(),
-                            reason: GatewayUtf8Bytes::try_from(Bytes::from(frame.reason))
-                                .unwrap_or_default(),
-                        }));
-                        let _ = bounded(gateway.send(outgoing)).await;
-                        let _ = bounded(browser.flush()).await;
-                        return;
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Runs one relay socket I/O operation under [`RELAY_IO_DEADLINE`].
-async fn bounded<T, E>(future: impl Future<Output = Result<T, E>>) -> bool {
-    matches!(
-        tokio::time::timeout(RELAY_IO_DEADLINE, future).await,
-        Ok(Ok(_))
-    )
 }
 
 #[cfg(test)]

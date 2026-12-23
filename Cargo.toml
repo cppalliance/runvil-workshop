@@ -19,15 +19,13 @@ license = "BSL-1.0"
 repository = "https://github.com/cppalliance/runvil-workshop"
 
 [workspace.dependencies]
-# The Engine and the Harness, from their own repository, pinned by commit:
-# the `runvil` facade, which is the one crate a Host depends on, the
-# standard Gateway client, and the mcp Plugin, the one Rust Plugin that
-# Workshop links in. All three name one commit, because two commits would
-# be two copies of every type the crates share. `version` beside `git`
-# keeps cargo-deny's wildcard check quiet.
-runvil = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
-harness-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
-plugin-mcp = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
+# Use one Core revision for the Harness facade, Gateway client, mcp Plugin
+# and local dictation so they share one copy of each common type.
+# Versions alongside the git pins satisfy cargo-deny's wildcard check.
+runvil = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "312230d95444c4438d01f16094b495a62b24be01" }
+harness-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "312230d95444c4438d01f16094b495a62b24be01" }
+plugin-mcp = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "312230d95444c4438d01f16094b495a62b24be01" }
+runvil-speech = { version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "312230d95444c4438d01f16094b495a62b24be01" }
 # The safe layer over the C Plugin contract, version 0.11, from its own
 # repository, pinned by commit. Only the library Plugin crates under
 # `crates/workshop/` name it, for `export_plugin!`. The commit is the one
@@ -102,6 +100,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time",
 thiserror = "2"
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart", "ws"] }
+tokio-util = "0.7"
 # 0.29 rather than the newer 0.30 so the resolver unifies with the copy axum's
 # `ws` feature already pulls in, instead of compiling two.
 tokio-tungstenite = "0.29"

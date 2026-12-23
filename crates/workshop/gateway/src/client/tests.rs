@@ -1,12 +1,11 @@
 //! Tests for the gateway client: the client basics live here beside the
-//! test-only timeout override; the progress, socket, switch, and timeout
+//! test-only timeout override; the progress, switch, and timeout
 //! areas each have their own submodule.
 
 use super::*;
 use crate::test_support::serve;
 
 mod progress;
-mod socket;
 mod switch;
 mod timeouts;
 

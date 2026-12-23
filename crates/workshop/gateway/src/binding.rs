@@ -23,8 +23,7 @@ const REPLACEMENT_RETRY_INTERVAL: Duration = Duration::from_millis(10);
 
 /// One immutable generation of every gateway client credential.
 pub struct GatewaySnapshot {
-    /// The one client, serving HTTP requests and the Realtime socket alike,
-    /// used by workshop routes and the heartbeat. It holds this
+    /// Workshop routes and the heartbeat share the HTTP client with this
     /// generation's normalized base URL and bearer.
     client: GatewayClient,
     /// Monotonic generation assigned before this snapshot is published.
@@ -45,8 +44,7 @@ impl fmt::Debug for GatewaySnapshot {
 }
 
 impl GatewaySnapshot {
-    /// The gateway client in this generation, for HTTP requests and the
-    /// Realtime socket alike.
+    /// The HTTP client for this gateway generation.
     #[must_use]
     pub fn client(&self) -> &GatewayClient {
         &self.client

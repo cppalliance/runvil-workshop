@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 axum.workspace = true
+runvil-speech.workspace = true
+tokio-util.workspace = true
 futures-util.workspace = true
 # The one crate a Host depends on: each conversation's launch builds the
 # per-run Harness that runs it, the agent socket frames a run's events as
@@ -46,7 +48,6 @@ serde_json.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tokio-tungstenite.workspace = true
 tracing.workspace = true
 url.workspace = true
 # The conversation layer: the conversation table, transcripts, agent
@@ -72,6 +73,8 @@ test-fixtures = [
 ]
 
 [dev-dependencies]
+tokio-tungstenite.workspace = true
+runvil-speech = { workspace = true, features = ["test-fixtures"] }
 workshop-server = { path = ".", features = ["test-fixtures"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

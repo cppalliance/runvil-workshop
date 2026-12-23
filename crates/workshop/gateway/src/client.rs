@@ -9,7 +9,6 @@
 
 use std::error::Error;
 use std::fmt;
-use std::io;
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -17,12 +16,7 @@ use futures_util::{Stream, stream};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode};
 use serde::Deserialize;
-use tokio::net::TcpStream;
 use tokio::time;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use url::Url;
 
 use crate::progress::Progress;
 
@@ -51,9 +45,6 @@ const MAX_EVENT_BLOCK: usize = 1024 * 1024;
 
 /// The largest error body kept for a subscription diagnostic, in bytes.
 const MAX_ERROR_BODY: usize = 2000;
-
-/// An authenticated WebSocket connection to the gateway's Realtime transcription.
-pub type GatewayRealtimeSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A stream of decoded [`Progress`] snapshots from the gateway, in
 /// arrival order.
@@ -402,37 +393,6 @@ impl GatewayClient {
             })
     }
 
-    /// Opens the gateway's authenticated Realtime transcription socket.
-    ///
-    /// The target is fixed to `/v1/realtime?intent=transcription`; browser
-    /// query parameters and handshake policy headers never cross the relay.
-    ///
-    /// # Errors
-    /// Returns [`GatewayError::Transport`] if the socket cannot be
-    /// connected (the header bound elapsing included).
-    pub async fn connect_realtime(&self) -> Result<GatewayRealtimeSocket, GatewayError> {
-        let mut request = realtime_url(&self.base_url)?
-            .as_str()
-            .into_client_request()
-            .map_err(|source| GatewayError::Transport(Box::new(source)))?;
-        if !self.api_key.is_empty() {
-            let value = format!("Bearer {}", self.api_key)
-                .parse()
-                .map_err(|source| GatewayError::Transport(Box::new(source)))?;
-            request.headers_mut().insert(AUTHORIZATION, value);
-        }
-        match time::timeout(
-            self.request_timeout,
-            tokio_tungstenite::connect_async(request),
-        )
-        .await
-        {
-            Ok(Ok((socket, _response))) => Ok(socket),
-            Ok(Err(source)) => Err(GatewayError::Transport(Box::new(source))),
-            Err(elapsed) => Err(GatewayError::Transport(Box::new(elapsed))),
-        }
-    }
-
     /// Subscribes to the gateway's `GET /admin/progress` event stream.
     ///
     /// The returned stream yields every progress event the gateway
@@ -542,34 +502,6 @@ async fn read_response(response: Response) -> Result<GatewayResponse, GatewayErr
         .map_err(|source| GatewayError::ReadBody(Box::new(source)))?
         .into();
     Ok(GatewayResponse { status, body })
-}
-
-/// The Realtime transcription URL under `base_url`, upgraded to its
-/// WebSocket scheme: http to ws and https to wss.
-fn realtime_url(base_url: &str) -> Result<Url, GatewayError> {
-    let mut url =
-        Url::parse(base_url).map_err(|source| GatewayError::Transport(Box::new(source)))?;
-    let scheme = match url.scheme() {
-        "http" => "ws",
-        "https" => "wss",
-        scheme => {
-            return Err(GatewayError::Transport(Box::new(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("gateway URL scheme {scheme:?} cannot be upgraded to a WebSocket"),
-            ))));
-        }
-    };
-    url.set_scheme(scheme).map_err(|()| {
-        GatewayError::Transport(Box::new(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "gateway URL scheme cannot be converted to WebSocket",
-        )))
-    })?;
-    let path = format!("{}/v1/realtime", url.path().trim_end_matches('/'));
-    url.set_path(&path);
-    url.set_query(Some("intent=transcription"));
-    url.set_fragment(None);
-    Ok(url)
 }
 
 /// Pops the next decodable snapshot out of `buffer`, or `None` when no

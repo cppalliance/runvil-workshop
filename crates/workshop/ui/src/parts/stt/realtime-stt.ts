@@ -51,8 +51,8 @@ function mountLiveRegion(host: HTMLElement): HTMLElement {
 }
 
 /**
- * Wires push-to-talk to production PCM16 capture and the additive Realtime
- * relay. The registry exclusively owns take state; this layer interprets its
+ * Wires push-to-talk to production PCM16 capture and local Realtime
+ * transcription. The registry owns take state. This layer interprets its
  * typed editor, capture, status, and wire effects, and publishes the mic
  * state the owning part paints. Announcements go to a hidden polite live
  * region mounted on the elements' host, so a screen reader hears finished
