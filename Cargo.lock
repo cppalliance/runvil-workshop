@@ -4063,7 +4063,7 @@ dependencies = [
 [[package]]
 name = "plugin-std"
 version = "0.1.0"
-source = "git+https://github.com/cppalliance/runvil-plugin-std?rev=2db2f48f63752bc44f30b31bcfff39ea108a9149#2db2f48f63752bc44f30b31bcfff39ea108a9149"
+source = "git+https://github.com/cppalliance/runvil-plugin-std?rev=870c7e18b5f110a7568bc1ca8d96a92f67885895#870c7e18b5f110a7568bc1ca8d96a92f67885895"
 dependencies = [
  "pdfmd",
  "regex",
