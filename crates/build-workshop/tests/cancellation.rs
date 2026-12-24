@@ -31,6 +31,15 @@ fn cancel_signal_after_staging_kills_child_cleans_and_fails() {
         .join("binaries")
         .join(SIDECAR_NAME);
     let fake_cargo = write_fake_cargo(&temp);
+    // The orchestrator asks Cargo for the target folder before anything
+    // else, and the fake Cargo answers with this file.
+    let metadata = temp.path().join("cargo-metadata.json");
+    let target_directory = temp.path().join("target");
+    fs::write(
+        &metadata,
+        serde_json::json!({ "target_directory": target_directory }).to_string(),
+    )
+    .expect("fake Cargo metadata");
     let gateway = temp.path().join(GATEWAY_NAME);
     fs::write(&gateway, "gateway").expect("given Gateway");
     let blocked_marker = temp.path().join("workshop-blocked");
@@ -46,6 +55,7 @@ fn cancel_signal_after_staging_kills_child_cleans_and_fails() {
         .arg("--gateway-binary")
         .arg(&gateway)
         .env("CARGO", fake_cargo)
+        .env("FAKE_CARGO_METADATA", &metadata)
         .env("BUILD_WORKSHOP_ROOT", &workspace_root)
         .current_dir(temp.path())
         .env("BUILD_WORKSHOP_BLOCKED_MARKER", &blocked_marker)
@@ -123,6 +133,10 @@ fn write_fake_cargo(temp: &TempDir) -> PathBuf {
     if let Err(error) = fs::write(
         &path,
         r#"#!/bin/sh
+if [ "$1" = "metadata" ]; then
+  cat "$FAKE_CARGO_METADATA"
+  exit 0
+fi
 if [ "$1" = "build" ] && [ "$3" = "workshop" ]; then
   printf blocked > "$BUILD_WORKSHOP_BLOCKED_MARKER"
   while :; do sleep 1; done
@@ -144,8 +158,12 @@ fn write_fake_cargo(temp: &TempDir) -> PathBuf {
     if let Err(error) = fs::write(
         &path,
         r#"@echo off
+if "%1"=="metadata" goto metadata
 if "%1"=="build" if "%3"=="workshop" goto workshop
 exit /b 91
+:metadata
+type "%FAKE_CARGO_METADATA%"
+exit /b 0
 :workshop
 > "%BUILD_WORKSHOP_BLOCKED_MARKER%" echo blocked
 :blocked

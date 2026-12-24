@@ -12,8 +12,8 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
-use std::process::{Child, ExitCode};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
@@ -106,10 +106,10 @@ struct CancelState {
 #[derive(Debug)]
 struct BuildEnvironment {
     workspace_root: PathBuf,
+    /// The absolute target folder, as `cargo metadata` reports it, so it
+    /// follows `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, and
+    /// `build.target-dir` in a Cargo configuration alike.
     target_root: PathBuf,
-    /// Whether `CARGO_TARGET_DIR` chose `target_root`; otherwise Cargo's
-    /// own configuration does, and children are left to it.
-    target_root_from_env: bool,
     cargo: PathBuf,
     node: PathBuf,
     tauri_cli: PathBuf,
@@ -148,32 +148,16 @@ impl BuildEnvironment {
                     .to_path_buf()
             }
         };
-        let configured_target = std::env::var_os("CARGO_TARGET_DIR");
-        let target_root_from_env = configured_target.is_some();
-        let target_root = match configured_target {
-            Some(value) if value.is_empty() => {
-                return Err(anyhow::anyhow!("CARGO_TARGET_DIR must not be empty"));
-            }
-            Some(value) => {
-                let path = PathBuf::from(value);
-                if path.is_absolute() {
-                    path
-                } else {
-                    std::env::current_dir()
-                        .map_err(|error| {
-                            anyhow::anyhow!("cannot read the current directory: {error}")
-                        })?
-                        .join(path)
-                }
-            }
-            None => workspace_root.join("target"),
-        };
         let cargo = std::env::var_os("CARGO")
             .or_else(|| option_env!("CARGO").map(OsString::from))
             .map(PathBuf::from)
             .ok_or_else(|| {
                 anyhow::anyhow!("Cargo did not provide the executable used for this command")
             })?;
+        if std::env::var_os("CARGO_TARGET_DIR").is_some_and(|value| value.is_empty()) {
+            return Err(anyhow::anyhow!("CARGO_TARGET_DIR must not be empty"));
+        }
+        let target_root = cargo_target_directory(&cargo, &workspace_root)?;
         let tauri_cli = workspace_root
             .join("crates")
             .join("workshop")
@@ -196,7 +180,6 @@ impl BuildEnvironment {
         Ok(Self {
             workspace_root,
             target_root,
-            target_root_from_env,
             cargo,
             node: PathBuf::from("node"),
             tauri_cli,
@@ -205,19 +188,63 @@ impl BuildEnvironment {
         })
     }
 
-    /// Cargo resolves a relative `CARGO_TARGET_DIR` against its own working
-    /// directory, which differs between children (the Tauri CLI runs from
-    /// `crates/workshop/desktop`), so every child that runs Cargo gets the
-    /// absolute root this process reads its outputs from.
+    /// Every child that runs Cargo gets the absolute root this process reads
+    /// its outputs from. Cargo resolves a relative `CARGO_TARGET_DIR` against
+    /// its own working directory, which differs between children (the Tauri
+    /// CLI runs from `crates/workshop/desktop`), and `CARGO_TARGET_DIR`
+    /// outranks a folder a Cargo configuration names, so each child builds
+    /// where this process looks.
     fn cargo_envs(&self) -> Vec<(OsString, OsString)> {
-        if !self.target_root_from_env {
-            return Vec::new();
-        }
         vec![(
             OsString::from("CARGO_TARGET_DIR"),
             self.target_root.clone().into_os_string(),
         )]
     }
+}
+
+/// The command that asks Cargo for the workspace's target folder. It runs
+/// in this process's working directory, as the `cargo workshop` that
+/// started it did, so Cargo reads the same configuration files and resolves
+/// a relative `CARGO_TARGET_DIR` against the same folder.
+fn target_directory_command(cargo: &Path, workspace_root: &Path) -> Command {
+    let mut command = Command::new(cargo);
+    command
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(workspace_root.join("Cargo.toml"))
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit());
+    command
+}
+
+/// The `target_directory` of the output of `cargo metadata`.
+fn target_directory(metadata: &[u8]) -> Result<PathBuf, String> {
+    let metadata: serde_json::Value = serde_json::from_slice(metadata)
+        .map_err(|error| format!("`cargo metadata` did not print JSON: {error}"))?;
+    metadata
+        .get("target_directory")
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| "`cargo metadata` printed no `target_directory`".to_owned())
+}
+
+/// The absolute target folder Cargo builds the workspace into.
+fn cargo_target_directory(cargo: &Path, workspace_root: &Path) -> Result<PathBuf, anyhow::Error> {
+    let output = target_directory_command(cargo, workspace_root)
+        .output()
+        .map_err(|error| anyhow::anyhow!("cannot run `cargo metadata`: {error}"))?;
+    if !output.status.success() {
+        return Err(anyhow::anyhow!(
+            "`cargo metadata` failed with {}, so the target folder is unknown",
+            output.status
+        ));
+    }
+    target_directory(&output.stdout).map_err(anyhow::Error::msg)
 }
 
 #[derive(Debug, Eq, PartialEq)]
