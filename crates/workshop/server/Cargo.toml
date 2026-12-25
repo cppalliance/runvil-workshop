@@ -9,20 +9,18 @@ publish = false
 [dependencies]
 axum.workspace = true
 futures-util.workspace = true
-# The one crate a Host depends on: each conversation's launch builds the
-# per-run Harness that runs it, the agent socket frames a run's events as
-# transcript entries and the status reporter derives status from them,
-# the prompt parser sits behind the `/prompts/contract` route, and the
-# agent sessions fill the resources that every tool call of a library
-# Plugin is lent.
-runvil.workspace = true
-# The standard Gateway client: the broker that each run's model rounds
-# and model lists go through, and the Gateway's entry in the resources
-# the agent sessions offer the library Plugins.
-harness-client.workspace = true
-# The MCP client Pack, installed once over every server of the
-# configured `mcp.json`, on the server's runtime.
-plugin-mcp.workspace = true
+# The server owns model selection, credentials, mounts and prompt parsing.
+# The turn loop delegates Plugin loading and calls to workshop-tools.
+harness-plugin-loader.workspace = true
+runvil-client.workspace = true
+runvil-engine-types.workspace = true
+runvil-keys.workspace = true
+runvil-plugin.workspace = true
+runvil-prompt.workspace = true
+runvil-types.workspace = true
+runvil-vfs.workspace = true
+workshop-tools.workspace = true
+workshop-turn.workspace = true
 # The std Plugin's dynamic library, which holds the file-tool Pack
 # `runvil/std`. Nothing here links it in or calls it: the dependency makes
 # Cargo build the library with every build of the server, into `deps`
@@ -35,9 +33,6 @@ workshop-plugin-bashkit.workspace = true
 # The web Plugin's dynamic library, which holds the web Pack
 # `runvil/web`. Like std's, it is here only so that Cargo builds it.
 workshop-plugin-web.workspace = true
-# The urls Plugin's dynamic library, which holds the urls Pack
-# `runvil/urls`. Like std's, it is here only so that Cargo builds it.
-workshop-plugin-urls.workspace = true
 reqwest.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

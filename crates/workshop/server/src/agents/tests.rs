@@ -1,126 +1,81 @@
-//! Harness setup tests for agent conversations: Packs, Plugin directories,
-//! `mcp.json` reading, VFS tools, and delta streaming.
+//! Chat Plugin loading, direct tool calls, MCP settings and session lifetime.
 
 use std::env::consts::{DLL_EXTENSION, DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use harness_client::TokioTimer;
-use runvil::harness::{MemoryRecorder, OfflineBroker, PluginReport, PluginSource};
-use runvil::vfs::{Origin, VfsError, VfsRef};
-use runvil::{Error, ErrorCode, ErrorFact, Harness, Host, PromptFinder, RunSetup};
-use serde_json::json;
-use workshop_agents::{ConversationId, SessionState};
-use workshop_gateway::ResolvedGateway;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use harness_plugin_loader::{HostResources, PluginReport, PluginSource, insert_plugin_dir};
+use runvil_plugin::PackRegistry;
+use runvil_types::{ErrorCode, ErrorFact, ModelId, ModelInfo, ResultPart, ToolCall};
+use runvil_vfs::{Origin, VfsError, VfsRef};
+use serde_json::{Value, json};
+use workshop_agents::{ChatEvent, Conversation, ConversationId, SessionState};
 use workshop_registry::Registry;
-use workshop_support::MountConfig;
+use workshop_support::{MountConfig, ReconnectBackoff};
+use workshop_tools::Tools;
 
 use super::{
-    DiscardRefusal, PluginListing, PluginPacks, SHIPPED_PACKS, list_plugin_dir, mounted,
-    read_mcp_servers, resources, with_plugins,
+    AgentSessions, DiscardRefusal, PluginListing, list_plugin_dir, mounted, read_mcp_servers,
+    run_vfs,
 };
-use crate::app::state_with_gateway;
-use crate::app::test_helpers::config_for;
+use crate::app::test_helpers::{config_for, state_for};
 
 #[path = "bindings-tests.rs"]
 mod bindings;
-#[path = "tests-gateway.rs"]
-mod gateway;
 #[path = "language_guide/tests.rs"]
 mod language_guide;
 #[path = "status-tests.rs"]
 mod status;
 
 static PLUGIN_DIRS: AtomicUsize = AtomicUsize::new(0);
-pub(super) const STD_LIBRARY: &str = "plugin_std";
-pub(super) const BASHKIT_LIBRARY: &str = "plugin_bashkit";
+const STD_LIBRARY: &str = "plugin_std";
+const BASHKIT_LIBRARY: &str = "plugin_bashkit";
 const WEB_LIBRARY: &str = "plugin_web";
-const URLS_LIBRARY: &str = "plugin_urls";
+const DEADLINE: Duration = Duration::from_secs(10);
 
-fn requiring(pack: &str) -> String {
-    format!(
-        "---\nname: browses\ndescription: needs {pack}\nrunvil: 0\n\
-        uses:\n  - {pack}\n---\n\n\
-        ## Only\n\n```lua\nreturn 'browsed'\n```\n"
+fn model() -> ModelInfo {
+    ModelInfo::new(
+        ModelId::new("openai", "team/model").expect("model id"),
+        "Test",
+        None,
+        None,
     )
 }
 
-pub(super) fn serving(source: impl Into<String>) -> Arc<dyn PromptFinder> {
-    let source = source.into();
-    Arc::new(move |_: &str| -> Result<String, Error> { Ok(source.clone()) })
+/// Exercise the same wire-name routing and file policy as a model call.
+async fn call(tools: &Tools, name: &str, arguments: Value) -> Result<String, String> {
+    let request = ToolCall::from_parts("call-1", name, arguments).expect("valid tool request");
+    let result = tokio::time::timeout(DEADLINE, tools.call(&model(), &request))
+        .await
+        .expect("tool answers in time");
+    assert_eq!(result.call_id, request.id);
+    let [ResultPart::Text { text }] = result.content.as_slice() else {
+        panic!("{name} expected one text result: {result:?}");
+    };
+    if result.is_error {
+        Err(text.clone())
+    } else {
+        Ok(text.clone())
+    }
 }
 
-fn directory_report(reports: &[PluginReport]) -> &PluginReport {
-    reports.last().expect("the server names a Plugin directory")
-}
-
-fn loaded(reports: &[PluginReport]) -> Vec<&str> {
-    directory_report(reports)
-        .plugins()
-        .iter()
-        .map(|plugin| plugin.name())
+async fn names(tools: &Tools) -> Vec<String> {
+    tokio::time::timeout(DEADLINE, tools.render(&model()))
+        .await
+        .expect("tools render in time")
+        .expect("tool catalog")
+        .into_iter()
+        .map(|tool| tool.name)
         .collect()
 }
 
-#[track_caller]
-pub(super) fn assert_no_failures(reports: &[PluginReport]) {
-    let failures = directory_report(reports).failures();
-    assert!(failures.is_empty(), "{failures:?}");
-}
-
-pub(super) fn served(
-    prompts: Arc<dyn PromptFinder>,
-    registry: &Registry,
-    mcp: Option<&Path>,
-    plugins: Option<&Path>,
-) -> (Arc<Host>, Vec<PluginReport>) {
-    let (packs, reports) = with_plugins(&resources(registry), read_mcp_servers(mcp), plugins);
-    (host_of(packs, prompts), reports)
-}
-
-pub(super) fn server_host(
-    prompts: Arc<dyn PromptFinder>,
-    registry: &Registry,
-    mcp: Option<&Path>,
-    plugins: Option<&Path>,
-) -> Arc<Host> {
-    served(prompts, registry, mcp, plugins).0
-}
-
-fn host_of(packs: PluginPacks, prompts: Arc<dyn PromptFinder>) -> Arc<Host> {
-    Host::builder(prompts)
-        .with_rust_plugin(move |registry| {
-            *registry = packs.registry()?;
-            Ok(())
-        })
-        .build()
-}
-
-fn holds(host: &Host, pack: &str) -> bool {
-    host.packs().any(|info| info.fqn == pack)
-}
-async fn run_prompt(host: Arc<Host>) -> Result<Result<String, Error>, String> {
-    run_prompt_over(host, VfsRef::default()).await
-}
-
-pub(super) async fn run_prompt_over(
-    host: Arc<Host>,
-    vfs: VfsRef,
-) -> Result<Result<String, Error>, String> {
-    let setup = RunSetup::new(MemoryRecorder::new(), OfflineBroker, TokioTimer)
-        .vfs(vfs)
-        .has_user(true);
-    let prompt = host
-        .parse("browses")
-        .map_err(|error| error.located_message())?;
-    let harness = Harness::new(host, prompt, setup);
-    let report = tokio::time::timeout(Duration::from_secs(10), harness.run())
-        .await
-        .expect("the run ends in time")
-        .map_err(|error| error.located_message())?;
-    Ok(report.result)
+fn report_for(dir: &Path) -> PluginReport {
+    insert_plugin_dir(&mut PackRegistry::new(), dir, &HostResources::new())
 }
 
 fn mcp_file(text: &str) -> (tempfile::TempDir, PathBuf) {
@@ -154,137 +109,123 @@ fn plugin_dir_with(test: &str, libraries: &[&str]) -> tempfile::TempDir {
     dir
 }
 
-pub(super) fn plugin_dir_of(test: &str, library: &str) -> (tempfile::TempDir, PathBuf) {
-    let dir = plugin_dir_with(test, &[library]);
-    let copy = dir.path().join(library_file(library));
-    (dir, copy)
-}
-
-pub(super) fn plugin_dir(test: &str) -> (tempfile::TempDir, PathBuf) {
-    plugin_dir_of(test, STD_LIBRARY)
+fn tools_for(test: &str, libraries: &[&str], files: VfsRef) -> (tempfile::TempDir, Tools) {
+    let directory = plugin_dir_with(test, libraries);
+    let tools = Tools::new(Some(directory.path()), json!({}), files, None).expect("Plugins load");
+    (directory, tools)
 }
 
 #[tokio::test]
-async fn every_run_holds_the_packs_the_three_plugins_add_and_the_builtins() {
-    let lists = "---\nname: lists\ndescription: reads its Packs\nrunvil: 0\n---\n\n\
-        ## Only\n\n```lua\n\
-        local names = {}\n\
-        for _, id in ipairs({ 'web', 'subagents', 'mcp', 'std', 'user' }) do\n\
-          names[#names + 1] = tools.packs.get(id).name\n\
-        end\n\
-        return table.concat(names, ',') .. '|' .. tostring(tools.packs.get('user-input'))\n```\n";
-    let dir = plugin_dir_with("every-run-holds", &[STD_LIBRARY, WEB_LIBRARY]);
-    let host = server_host(serving(lists), &Registry::new(), None, Some(dir.path()));
-    assert_eq!(
-        run_prompt(host).await,
-        Ok(Ok("web,subagents,mcp,std,user|nil".to_owned()))
+async fn each_shipped_plugin_contributes_its_model_tools() {
+    let bare = Tools::new(None, json!({}), run_vfs(&[]), None).expect("empty catalog");
+    assert!(names(&bare).await.is_empty());
+    assert!(
+        call(&bare, "Read", json!({"path": "/notes.md"}))
+            .await
+            .is_err()
     );
-}
 
-#[tokio::test]
-async fn prompts_declaring_available_packs_prepare_and_run() {
-    const CASES: &[(&str, &str, Option<&str>, Option<&str>)] = &[
-        ("library-web", "web", Some(WEB_LIBRARY), Some("web")),
-        ("library-urls", "urls", Some(URLS_LIBRARY), Some("urls")),
-        ("library-std", "std", Some(STD_LIBRARY), Some("std")),
+    for (library, expected) in [
         (
-            "library-bash",
-            "bash",
-            Some(BASHKIT_LIBRARY),
-            Some("bashkit"),
+            STD_LIBRARY,
+            &["Read", "ListDir", "Grep", "Write", "StrReplace", "Delete"][..],
         ),
-        ("builtin-subagents", "subagents", None, None),
-        ("runtime-mcp", "mcp", None, None),
-    ];
-
-    for &(label, pack, library, expected_plugin) in CASES {
-        let dir = library.map(|lib| plugin_dir_of(label, lib));
-        let plugin_path = dir.as_ref().map(|(d, _)| d.path());
-        let (host, reports) = served(
-            serving(requiring(pack)),
-            &Registry::new(),
-            None,
-            plugin_path,
-        );
-        if let Some(plugin) = expected_plugin {
-            assert_no_failures(&reports);
-            assert_eq!(loaded(&reports), [plugin], "{label}");
+        (BASHKIT_LIBRARY, &["Shell"][..]),
+        (WEB_LIBRARY, &["web_fetch", "web_search"][..]),
+    ] {
+        let (_dir, tools) = tools_for("shipped", &[library], run_vfs(&[]));
+        let rendered = names(&tools).await;
+        for name in expected {
+            assert!(
+                rendered.iter().any(|wire| wire == name),
+                "{library}: {rendered:?}"
+            );
         }
-        assert_eq!(
-            run_prompt(host).await,
-            Ok(Ok("browsed".to_owned())),
-            "{label}: prompt declaring {pack} prepares and runs"
-        );
     }
 }
 
+async fn mcp(Json(request): Json<Value>) -> Response {
+    let result = match request["method"].as_str() {
+        Some("initialize") => json!({
+            "protocolVersion": request["params"]["protocolVersion"],
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "local", "version": "1"}
+        }),
+        Some("notifications/initialized") => return StatusCode::ACCEPTED.into_response(),
+        Some("tools/list") => json!({
+            "tools":[{"name":"lookup", "description":"Lookup", "inputSchema":{"type":"object"}}]
+        }),
+        Some("tools/call") => {
+            assert_eq!(request["params"]["name"], "lookup");
+            json!({"content":[{"type":"text","text":"local result"}]})
+        }
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    Json(json!({"jsonrpc":"2.0", "id":request["id"], "result":result})).into_response()
+}
+
 #[tokio::test]
-async fn the_servers_of_the_configured_mcp_file_reach_the_mcp_pack() {
-    let (_dir, path) = mcp_file(
-        r#"{ "mcpServers": {
-            "docs": { "url": "http://127.0.0.1:1/mcp" },
-            "search": { "url": "http://127.0.0.1:1/mcp" }
-        } }"#,
+async fn the_server_snapshots_mcp_settings_and_each_namespace_reaches_the_model() {
+    // The MCP Plugin requires a distinct destination for each namespace.
+    let (addr, _task) = workshop_support::fixtures::serve(
+        Router::new()
+            .route("/docs", post(mcp))
+            .route("/search", post(mcp)),
+    )
+    .await;
+    let document = json!({
+        "inputs": [],
+        "mcpServers": {
+            "docs": {"url":format!("http://{addr}/docs")},
+            "search": {"url":format!("http://{addr}/search")}
+        }
+    });
+    let (dir, path) = mcp_file(&document.to_string());
+    let mut config = config_for("http://127.0.0.1:1", dir.path());
+    config.agents.mcp = Some(path.clone());
+    let sessions = AgentSessions::new(&config, Registry::new(), ReconnectBackoff::new());
+    std::fs::write(path, "{}").expect("change the fixture after startup");
+    let inner = &sessions.inner;
+    assert_eq!(inner.mcp_servers, document["mcpServers"]);
+    let tools = Tools::new(
+        inner.plugins.as_deref(),
+        inner.mcp_servers.clone(),
+        run_vfs(&inner.mounts),
+        None,
+    )
+    .expect("linked MCP Plugin loads");
+    let mut rendered = names(&tools).await;
+    rendered.sort();
+    assert_eq!(rendered, ["mcp_docs__lookup", "mcp_search__lookup"]);
+    let text = call(&tools, &rendered[0], json!({}))
+        .await
+        .expect("MCP lookup succeeds");
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).expect("external output is quoted"),
+        json!({"untrusted_tool_output":"local result"})
     );
-    let lists = "---\nname: lists\ndescription: lists its MCP servers\nrunvil: 0\n\
-        uses:\n  - mcp\n---\n\n\
-        ## Only\n\n```lua\n\
-        local listing = json.decode(tools.call('mcp/get_dynamic_tools', {}))\n\
-        local names = {}\n\
-        for _, server in ipairs(listing.namespaces) do\n\
-          names[#names + 1] = server.namespace\n\
-        end\n\
-        return table.concat(names, ',')\n```\n";
-    let host = server_host(serving(lists), &Registry::new(), Some(&path), None);
-    assert_eq!(run_prompt(host).await, Ok(Ok("docs,search".to_owned())));
 }
 
 #[test]
-fn a_host_built_outside_a_runtime_installs_no_mcp_pack() {
-    let host = server_host(serving(requiring("mcp")), &Registry::new(), None, None);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime for the run is built");
-
-    let Err(message) = runtime.block_on(run_prompt(host)) else {
-        panic!("the Host refuses the prompt as it parses");
-    };
-    assert!(
-        message.contains("- mcp is unavailable: runvil/mcp is not installed"),
-        "{message}"
-    );
-}
-
-#[tokio::test]
-async fn the_servers_value_is_the_mcp_packs_server_list() {
-    const INVALID_SERVERS: &[(&str, &str)] = &[
-        ("array", "[]"),
-        ("string", r#""not-an-object""#),
-        ("number", "42"),
-        ("bool-true", "true"),
-        ("bool-false", "false"),
-    ];
-    for &(label, raw) in INVALID_SERVERS {
-        let servers: serde_json::Value =
-            serde_json::from_str(raw).unwrap_or_else(|e| panic!("{label}: valid JSON: {e}"));
-        let (packs, _) = with_plugins(&resources(&Registry::new()), servers, None);
-        let host = host_of(packs, serving(requiring("mcp")));
-        let Err(message) = run_prompt(host).await else {
-            panic!("{label}: the Host refuses the prompt as it parses");
-        };
-        assert!(
-            message.contains("- mcp is unavailable: the MCP configuration must be a JSON object"),
-            "{label}: {message}"
-        );
+fn the_linked_mcp_plugin_requires_an_object_of_servers() {
+    for value in [
+        json!([]),
+        json!("invalid"),
+        json!(42),
+        json!(true),
+        json!(false),
+        Value::Null,
+    ] {
+        let error = Tools::new(None, value, run_vfs(&[]), None).expect_err("not a server map");
+        assert_eq!(error, "mcpServers must be an object");
     }
 }
 
 #[test]
 fn a_plugin_directory_loads_the_std_plugin_from_its_library() {
-    let (dir, library) = plugin_dir("loads-std");
-    let (_host, reports) = served(serving(""), &Registry::new(), None, Some(dir.path()));
-    let report = directory_report(&reports);
+    let dir = plugin_dir_with("loads-std", &[STD_LIBRARY]);
+    let library = dir.path().join(library_file(STD_LIBRARY));
+    let report = report_for(dir.path());
     assert!(report.failures().is_empty(), "{:?}", report.failures());
     let [plugin] = report.plugins() else {
         panic!("one library loads one Plugin: {:?}", report.plugins());
@@ -299,11 +240,10 @@ fn a_plugin_directory_loads_the_std_plugin_from_its_library() {
 
 #[test]
 fn a_file_that_is_no_library_is_reported_and_the_std_plugin_still_loads() {
-    let (dir, _library) = plugin_dir("reports-a-bad-file");
+    let dir = plugin_dir_with("reports-a-bad-file", &[STD_LIBRARY]);
     let bad = dir.path().join(format!("a-text-file.{DLL_EXTENSION}"));
     std::fs::write(&bad, "not a library").expect("write fixture");
-    let (_host, reports) = served(serving(""), &Registry::new(), None, Some(dir.path()));
-    let report = directory_report(&reports);
+    let report = report_for(dir.path());
 
     assert_eq!(report.plugins().len(), 1, "{:?}", report.plugins());
     let [failure] = report.failures() else {
@@ -320,7 +260,7 @@ fn a_file_that_is_no_library_is_reported_and_the_std_plugin_still_loads() {
 
 #[test]
 fn a_listing_names_each_plugin_that_loads_and_each_library_that_does_not() {
-    let (dir, _library) = plugin_dir("lists-std");
+    let dir = plugin_dir_with("lists-std", &[STD_LIBRARY]);
     assert_eq!(
         list_plugin_dir(dir.path()).expect("directory is read"),
         PluginListing {
@@ -346,29 +286,22 @@ fn a_listing_names_each_plugin_that_loads_and_each_library_that_does_not() {
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
 }
 
-#[test]
-fn a_plugin_directory_that_does_not_exist_loads_nothing() {
-    let (dir, _library) = plugin_dir("missing-directory");
-    let (_host, reports) = served(
-        serving(""),
-        &Registry::new(),
-        None,
-        Some(&dir.path().join("absent")),
-    );
-    assert!(reports.is_empty(), "{reports:?}");
+#[tokio::test]
+async fn a_missing_plugin_directory_leaves_chat_with_an_empty_catalog() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("absent");
+    let tools = Tools::new(Some(&path), json!({}), run_vfs(&[]), None).expect("empty directory");
+    assert!(names(&tools).await.is_empty());
+    assert!(!path.exists());
 }
 
 #[test]
-fn a_plugin_directory_that_cannot_be_read_is_a_failure_and_the_host_is_built() {
-    let dir = plugin_dir_with("cannot-be-read", &[]);
+fn a_plugin_directory_that_cannot_be_read_is_reported_and_refused() {
+    let dir = tempfile::tempdir().expect("tempdir");
     let file = dir.path().join("plugins");
     std::fs::write(&file, "not a directory").expect("write fixture");
-    let (host, reports) = served(serving(""), &Registry::new(), None, Some(&file));
-
-    let [report] = reports.as_slice() else {
-        panic!("the directory is the one step: {reports:?}");
-    };
-    assert!(report.plugins().is_empty(), "{:?}", report.plugins());
+    let report = report_for(&file);
+    assert!(report.plugins().is_empty());
     let [failure] = report.failures() else {
         panic!("the directory is the one failure: {:?}", report.failures());
     };
@@ -381,66 +314,38 @@ fn a_plugin_directory_that_cannot_be_read_is_a_failure_and_the_host_is_built() {
         failure.facts.get(&ErrorFact::Path),
         Some(&json!(file.display().to_string()))
     );
-    assert!(holds(&host, "runvil/user") && !holds(&host, "runvil/std"));
+    assert!(list_plugin_dir(&file).is_err());
+    assert!(Tools::new(Some(&file), json!({}), run_vfs(&[]), None).is_err());
 }
-
-#[test]
-fn only_a_plugin_directory_with_a_shipped_library_gives_the_host_its_pack() {
-    let bare = server_host(serving(""), &Registry::new(), None, None);
-    for (library, pack) in [
-        (STD_LIBRARY, "runvil/std"),
-        (BASHKIT_LIBRARY, "runvil/bash"),
-        (WEB_LIBRARY, "runvil/web"),
-        (URLS_LIBRARY, "runvil/urls"),
-    ] {
-        assert!(SHIPPED_PACKS.contains(&pack), "{pack}");
-        let (dir, _library) = plugin_dir_of("holds-a-shipped-pack", library);
-        let host = server_host(serving(""), &Registry::new(), None, Some(dir.path()));
-        assert!(holds(&host, pack), "{library} inserts {pack}");
-        assert!(!holds(&bare, pack), "{pack} is not among the built-ins");
-    }
-}
-
-const READS_AND_CHANGES: &str = "---\nname: changes\ndescription: reads and changes files\n\
-    runvil: 0\nuses:\n  - std\n---\n\n## Only\n\n```lua\n\
-    local read = tools.call('std/read', { path = '/notes.md' })\n\
-    local write = tools.call('std/write', { path = '/out/new.md', contents = 'x' })\n\
-    local replace = tools.call('std/replace', {\n\
-      path = '/notes.md', old_string = 'world', new_string = 'there',\n\
-    })\n\
-    local delete = tools.call('std/rm', { path = '/old.md' })\n\
-    return read .. '|' .. write .. '|' .. replace .. '|' .. delete\n```\n";
 
 #[tokio::test]
-async fn a_prompt_reads_and_changes_files_of_its_run_through_the_std_library_plugin() {
-    let (dir, _library) = plugin_dir("reads-and-changes");
-    let (host, reports) = served(
-        serving(READS_AND_CHANGES),
-        &Registry::new(),
-        None,
-        Some(dir.path()),
-    );
-    assert_no_failures(&reports);
-
-    let vfs = VfsRef::default();
-    let seed = vfs.acquire(Origin::new("seed")).expect("acquire");
+async fn std_reads_writes_replaces_and_deletes_in_the_chats_memory_root() {
+    let files = run_vfs(&[]);
+    let seed = files.acquire(Origin::new("seed")).expect("acquire");
     seed.write("/notes.md", b"hello\nworld\n").expect("seed");
     seed.write("/old.md", b"old\n").expect("seed");
-
-    let Ok(Ok(text)) = run_prompt_over(host, vfs.clone()).await else {
-        panic!("the run ends with its text");
-    };
-    let mut answers = text.rsplitn(4, '|');
-    let mut next = || answers.next().expect("four answers");
-    let (delete, replace, write, read) = (next(), next(), next(), next());
-    assert_eq!(read, "hello\nworld\n");
-    assert!(!read.contains("<untrusted_input_"), "{read}");
-    assert_eq!(
-        (write, replace, delete),
-        ("Wrote 1 byte.", "Made 1 replacement.", "Deleted the file.")
-    );
-
-    let check = vfs.acquire(Origin::new("check")).expect("acquire");
+    let (_dir, tools) = tools_for("reads-and-changes", &[STD_LIBRARY], files.clone());
+    for (name, args, expected) in [
+        ("Read", json!({"path": "/notes.md"}), "hello\nworld\n"),
+        (
+            "Write",
+            json!({"path": "/out/new.md", "contents": "x"}),
+            "Wrote 1 byte.",
+        ),
+        (
+            "StrReplace",
+            json!({"path": "/notes.md", "old_string": "world", "new_string": "there"}),
+            "Made 1 replacement.",
+        ),
+        ("Delete", json!({"path": "/old.md"}), "Deleted the file."),
+    ] {
+        assert_eq!(
+            call(&tools, name, args).await.as_deref(),
+            Ok(expected),
+            "{name}"
+        );
+    }
+    let check = files.acquire(Origin::new("check")).expect("acquire");
     assert_eq!(check.read_string("/out/new.md").expect("read"), "x");
     assert_eq!(
         check.read_string("/notes.md").expect("read"),
@@ -450,61 +355,36 @@ async fn a_prompt_reads_and_changes_files_of_its_run_through_the_std_library_plu
 }
 
 #[tokio::test]
-async fn without_a_plugin_directory_a_prompt_requiring_a_shipped_pack_is_refused() {
-    for pack in ["std", "bash", "web", "urls"] {
-        let (host, reports) = served(serving(requiring(pack)), &Registry::new(), None, None);
-        assert!(reports.is_empty(), "{pack}: {reports:?}");
-
-        let Err(message) = run_prompt(host).await else {
-            panic!("{pack}: the Host refuses the prompt as it parses");
-        };
-        assert!(
-            message.contains(&format!(
-                "- {pack} is unavailable: runvil/{pack} is not installed"
-            )),
-            "{pack}: {message}"
-        );
-    }
-}
-
-const RUNS_A_COMMAND: &str = "---\nname: shells\ndescription: runs a command\nrunvil: 0\n\
-    uses:\n  - bash\n---\n\n## Only\n\n```lua\n\
-    return tools.call('bash/shell', {\n\
-      command = 'cat /notes.md; mkdir /out; echo x > /out/new.md; sed -i s/world/there/ /notes.md',\n\
-    })\n```\n";
-
-#[tokio::test]
-async fn a_prompt_runs_a_command_over_its_runs_files_through_the_bashkit_library_plugin() {
-    let (dir, _library) = plugin_dir_of("runs-a-command", BASHKIT_LIBRARY);
-    let (host, reports) = served(
-        serving(RUNS_A_COMMAND),
-        &Registry::new(),
-        None,
-        Some(dir.path()),
-    );
-    assert_no_failures(&reports);
-    assert_eq!(loaded(&reports), ["bashkit"]);
-
-    let vfs = VfsRef::default();
-    vfs.acquire(Origin::new("seed"))
-        .expect("acquire")
-        .write("/notes.md", b"hello\nworld\n")
-        .expect("seed");
-
-    let Ok(Ok(text)) = run_prompt_over(host, vfs.clone()).await else {
-        panic!("the run ends with its text");
-    };
-    assert!(!text.contains("<untrusted_input_"), "{text}");
+async fn shell_reads_and_changes_the_same_files_as_std_but_not_another_chat() {
+    let files = run_vfs(&[]);
+    let (_dir, tools) = tools_for("shell", &[BASHKIT_LIBRARY, STD_LIBRARY], files.clone());
+    call(
+        &tools,
+        "Write",
+        json!({"path":"/notes.md", "contents":"hello\nworld\n"}),
+    )
+    .await
+    .expect("seed");
+    let text = call(&tools, "Shell", json!({
+        "command": "cat /notes.md; mkdir /out; echo x > /out/new.md; sed -i s/world/there/ /notes.md"
+    })).await.expect("shell runs");
     assert!(
         text.contains("Exit code: 0\n\nCommand output:\n\n```\nhello\nworld\n```"),
         "{text}"
     );
-    let check = vfs.acquire(Origin::new("check")).expect("acquire");
-    assert_eq!(check.read_string("/out/new.md").expect("read"), "x\n");
     assert_eq!(
-        check.read_string("/notes.md").expect("read"),
+        call(&tools, "Read", json!({"path":"/notes.md"}))
+            .await
+            .expect("read"),
         "hello\nthere\n"
     );
+    let check = files.acquire(Origin::new("check")).expect("acquire");
+    assert_eq!(check.read_string("/out/new.md").expect("read"), "x\n");
+    let other = run_vfs(&[])
+        .acquire(Origin::new("other"))
+        .expect("other chat");
+    assert!(!other.exists("/notes.md").expect("exists"));
+    assert!(!other.exists("/out/new.md").expect("exists"));
 }
 
 #[test]
@@ -554,45 +434,6 @@ fn read_mcp_servers_handles_paths_and_json_shapes() {
         read_mcp_servers(Some(&bad_utf8)),
         json!({}),
         "non-utf8-file"
-    );
-}
-
-#[tokio::test]
-async fn the_urls_plugin_native_prelude_runs_in_a_section_vm() {
-    let source = "---\nname: browses\ndescription: exercises urls native prelude\nrunvil: 0\n\
-        uses:\n  - urls\n---\n\n\
-        ## Only\n\n```lua\n\
-        local u = urls.parse('https://alice%3A1:p:ss@example.com:8443/a/b%2Fc?k+1=v%2B1&flag#sec%201')\n\
-        assert(u.scheme == 'https' and u.username == 'alice:1' and u.password == 'p:ss')\n\
-        assert(u.host == 'example.com' and u.port == 8443 and u.path_absolute == true)\n\
-        assert(#u.segments == 2 and u.segments[1] == 'a' and u.segments[2] == 'b/c')\n\
-        assert(#u.params == 2 and u.params[1].key == 'k 1' and u.params[1].value == 'v+1')\n\
-        assert(u.params[2].key == 'flag' and u.params[2].value == nil)\n\
-        assert(u.fragment == 'sec 1')\n\
-        local rt = urls.serialize(u)\n\
-        local bad, err = urls.parse('http://[::1')\n\
-        assert(bad == nil and type(err) == 'string')\n\
-        assert(urls.validate('/a/b?c=1') == true)\n\
-        local norm = urls.normalize('HTTP://ExAmPlE.com:80/a/../b')\n\
-        local res = urls.resolve('http://a/b/c/d?q#f', '../g')\n\
-        return rt .. '|' .. norm .. '|' .. res\n\
-        ```\n";
-    let (dir, _library) = plugin_dir_of("urls-prelude", URLS_LIBRARY);
-    let (packs, reports) = with_plugins(
-        &resources(&Registry::new()),
-        read_mcp_servers(None),
-        Some(dir.path()),
-    );
-    assert_no_failures(&reports);
-    let result = run_prompt(host_of(packs, serving(source)))
-        .await
-        .expect("the run completes");
-    assert_eq!(
-        result,
-        Ok(
-            "https://alice%3A1:p:ss@example.com:8443/a/b%2Fc?k+1=v%2B1&flag#sec%201|http://example.com:80/b|http://a/b/g"
-                .to_owned()
-        )
     );
 }
 
@@ -712,12 +553,21 @@ fn duplicate_mount_points_keep_the_first_mount() {
     assert_eq!(fallback.read("/dup/only.txt"), Ok(b"second".to_vec()));
 }
 
-#[tokio::test(start_paused = true)]
+async fn ready(chat: &Conversation) {
+    let mut events = chat.subscribe_events();
+    if !chat.input_opened() {
+        let first = tokio::time::timeout(DEADLINE, events.recv())
+            .await
+            .expect("chat starts in time")
+            .expect("chat starts");
+        assert_eq!(first.event, ChatEvent::AwaitingInput);
+    }
+    assert_eq!(chat.state(), SessionState::Alive);
+}
+
+#[tokio::test]
 async fn launch_holds_its_conversation_before_returning() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let config = config_for("http://127.0.0.1:1", dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(&config, &gateway).expect("state builds in tests");
+    let (state, _dir) = state_for("http://127.0.0.1:1");
     let sessions = state.agents();
 
     let (conversation, _receivers, hold) = sessions.launch().expect("launch succeeds");
@@ -729,7 +579,9 @@ async fn launch_holds_its_conversation_before_returning() {
             .map_err(|(refusal, released)| (refusal.to_string(), released)),
         Err((DiscardRefusal::Open.to_string(), false))
     );
+    ready(&conversation).await;
     drop(hold);
+    tokio::time::pause();
     tokio::time::advance(Duration::from_hours(24)).await;
     let id = conversation.id().as_str();
     let (attached, _, hold) = sessions
@@ -746,15 +598,13 @@ async fn launch_holds_its_conversation_before_returning() {
 }
 
 #[tokio::test]
-async fn shutdown_drains_attached_and_detached_conversations_waiting_for_a_model() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let config = config_for("http://127.0.0.1:1", dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(&config, &gateway).expect("state builds");
+async fn shutdown_drains_attached_and_detached_chats_waiting_for_input() {
+    let (state, _dir) = state_for("http://127.0.0.1:1");
     let sessions = state.agents();
     let (attached, _, _hold) = sessions.launch().expect("chat launches");
     let (detached, _, hold) = sessions.launch().expect("chat launches");
     drop(hold);
+    tokio::join!(ready(&attached), ready(&detached));
     tokio::time::timeout(Duration::from_secs(5), sessions.shutdown())
         .await
         .expect("shutdown completes");
@@ -767,10 +617,7 @@ async fn shutdown_drains_attached_and_detached_conversations_waiting_for_a_model
 
 #[tokio::test]
 async fn discarding_unknown_valid_id_does_not_broadcast_list_change() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let config = config_for("http://127.0.0.1:1", dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(&config, &gateway).expect("state builds");
+    let (state, _dir) = state_for("http://127.0.0.1:1");
     let sessions = state.agents();
     let lists = sessions.subscribe_lists();
     let id = ConversationId::fresh();

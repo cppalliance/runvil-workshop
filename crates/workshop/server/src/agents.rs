@@ -1,10 +1,5 @@
-//! Workshop chat sessions. The socket and status reporter read typed
-//! display events. [`bridge`] adapts the embedded chat program to the
-//! same command queue and events as any other chat driver.
-//!
-//! The server loads Plugins once at startup. Their Packs use the
-//! configured mounts and the current Gateway binding. Inference goes
-//! through [`broker`] and model discovery through [`relay`].
+//! Native Workshop chat. The driver consumes the conversation's command
+//! queue and publishes display events to its transcript and live socket.
 //!
 //! The server owns the conversation map. A tab close releases a socket
 //! and stops the current round if that was the last tab. Reconnecting
@@ -17,8 +12,7 @@
 //! governed per-request relay work, where every held resource belonged to
 //! one socket; a conversation is longer-lived than any socket on purpose.
 
-mod bridge;
-mod broker;
+mod driver;
 mod relay;
 mod socket;
 mod wire;
@@ -33,22 +27,17 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use harness_client::{GatewayEndpoint, SecretString, provide_gateway_resources};
-use runvil::harness::{HostResources, PluginReport, insert_plugin_dir};
-use runvil::model::ModelId;
-use runvil::packs::PackId;
-use runvil::plugin::{PackFactory, PackInfo, PackRegistry};
-use runvil::vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
-use runvil::{Error, ErrorFact};
+use harness_plugin_loader::{HostResources, insert_plugin_dir};
+use runvil_plugin::PackRegistry;
+use runvil_types::ErrorFact;
+use runvil_vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
 use serde_json::{Map, Value};
-use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
 use workshop_agents::{
     ChatEvent, Conversation, ConversationId, Conversations, Delta, DeltaKind, FailureKind,
     SessionEvent, SessionFailure, SessionState,
 };
-use workshop_gateway::GatewayHandles;
 use workshop_menu::MenuHandles;
 use workshop_protocol::Activity;
 use workshop_registry::{
@@ -56,7 +45,6 @@ use workshop_registry::{
 };
 use workshop_support::{Config, MountConfig, RELAY_DEADLINE, ReconnectBackoff, with_deadline};
 
-use self::broker::WorkshopBroker;
 use self::socket::Receivers;
 use self::wire::ResumableConversation;
 use crate::websocket::SocketState;
@@ -144,43 +132,12 @@ pub(crate) fn register(
     }
 }
 
-/// One gateway generation whose endpoint and key both build.
-struct UsableGateway {
-    /// The generation the server assigned before publishing it.
-    generation: u64,
-    /// The gateway's OpenAI-compatible API root: its base URL with `/v1`.
-    endpoint: GatewayEndpoint,
-    /// The bearer paired with the base URL.
-    key: SecretString,
-}
-
-impl UsableGateway {
-    /// The current generation of `handles`, or `None` when its URL or key
-    /// cannot build an endpoint and a bearer.
-    fn read(handles: &GatewayHandles) -> Option<Self> {
-        let snapshot = handles.binding().snapshot();
-        let api_root = format!("{}/v1", snapshot.base_url().trim_end_matches('/'));
-        Some(Self {
-            generation: snapshot.generation(),
-            endpoint: GatewayEndpoint::new(&api_root).ok()?,
-            key: SecretString::new(snapshot.api_key()).ok()?,
-        })
-    }
-}
-
-/// The gateway `registry` holds, or `None` when no gateway handles are
-/// registered or the current generation's URL or key cannot build.
-fn usable_gateway(registry: &Registry) -> Option<UsableGateway> {
-    let handles = registry.state::<GatewayHandles>()?;
-    UsableGateway::read(&handles)
-}
-
 fn selected_model(registry: &Registry) -> Option<String> {
     registry
         .state::<MenuHandles>()
         .and_then(|handles| handles.menu().latest())
         .and_then(|snapshot| snapshot.selected_model)
-        .filter(|name| ModelId::gateway(name).is_ok())
+        .filter(|name| !name.is_empty())
 }
 
 fn run_vfs(mounts: &[MountConfig]) -> VfsRef {
@@ -433,18 +390,6 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
-/// `registry` holds the Gateway that each tool call of a library Plugin
-/// is lent ([`resources`]). `mcp` is the `[agents] mcp` setting: the mcp
-/// Pack is installed over the servers of the file it names. `plugins` is
-/// the `[agents] plugins` setting: the directory whose library Plugins
-/// are loaded.
-fn server_packs(registry: &Registry, mcp: Option<&Path>, plugins: Option<&Path>) -> PluginPacks {
-    let (packs, reports) = with_plugins(&resources(registry), read_mcp_servers(mcp), plugins);
-    PluginPacks {
-        _reports: reports,
-        ..packs
-    }
-}
 
 /// The `mcpServers` object of the `mcp.json`-format file at `setting`,
 /// with every other top-level key ignored. No setting or a missing file
@@ -501,106 +446,6 @@ fn read_mcp_servers(setting: Option<&Path>) -> Value {
     }
 }
 
-/// The linked mcp Plugin installs first, over the `servers` object, with
-/// the handle of the runtime this is called on. Then every library Plugin
-/// in the directory `plugins` loads, when the server is given one, and
-/// every tool call of its Packs is lent `resources`.
-fn with_plugins(
-    resources: &HostResources,
-    servers: Value,
-    plugins: Option<&Path>,
-) -> (PluginPacks, Vec<PluginReport>) {
-    let mut registry = PackRegistry::new();
-    if let Ok(runtime) = Handle::try_current()
-        && let Err(error) = plugin_mcp::install(&mut registry, servers, runtime)
-    {
-        tracing::warn!(%error, "Plugin failed");
-    }
-    let mut reports = Vec::new();
-    // A directory that is known to be missing is a state: a build that has
-    // not placed its Plugins has none.
-    if let Some(directory) = plugins.filter(|directory| directory.try_exists().unwrap_or(true)) {
-        let report = insert_plugin_dir(&mut registry, directory, resources);
-        log_report(&report);
-        reports.push(report);
-    }
-    let packs = PluginPacks {
-        entries: registry
-            .into_entries()
-            .map(|(info, _, factory)| (info, factory))
-            .collect(),
-        _reports: Vec::new(),
-    };
-    for pack in SHIPPED_PACKS {
-        if !packs.holds(pack) {
-            tracing::warn!(
-                directory = ?plugins,
-                pack,
-                "no library Plugin inserted a Pack that Workshop ships; an agent that requires it is refused"
-            );
-        }
-    }
-    (packs, reports)
-}
-
-/// Logs each Plugin `report` lists as loaded, and each failure in it as a
-/// warning naming the library's path.
-fn log_report(report: &PluginReport) {
-    for plugin in report.plugins() {
-        tracing::info!(
-            name = plugin.name(),
-            version = plugin.version(),
-            source = ?plugin.source(),
-            "Plugin loaded"
-        );
-    }
-    for error in report.failures() {
-        let path = error.facts.get(&ErrorFact::Path).and_then(Value::as_str);
-        tracing::warn!(path, %error, "Plugin failed");
-    }
-}
-
-/// One loaded Pack: its info, and its factory or the reason it is
-/// unavailable.
-type PackEntry = (PackInfo, Result<Arc<dyn PackFactory>, Error>);
-
-/// The Packs the server loads once at startup. Each run's Host is built
-/// over a copy of these entries, so no library opens twice and each MCP
-/// server keeps its one connection.
-struct PluginPacks {
-    entries: Vec<PackEntry>,
-    _reports: Vec<PluginReport>,
-}
-
-impl PluginPacks {
-    /// A new registry holding a copy of every entry: the same factory
-    /// behind its `Arc`, or the same reason of an unavailable Pack.
-    fn registry(&self) -> Result<PackRegistry, Error> {
-        let mut registry = PackRegistry::new();
-        for (info, factory) in &self.entries {
-            match factory {
-                Ok(factory) => {
-                    let factory = Arc::clone(factory);
-                    registry.insert(*info, move |id: &PackId| factory.new_pack(id))?;
-                }
-                Err(reason) => registry.insert_unavailable(*info, reason.clone())?,
-            }
-        }
-        Ok(registry)
-    }
-
-    /// Whether a loaded Pack has the full name `pack`.
-    fn holds(&self, pack: &str) -> bool {
-        self.entries.iter().any(|(info, _)| info.fqn == pack)
-    }
-}
-
-/// The Packs that only a library Plugin Workshop ships inserts: the file
-/// tools, from the std Plugin, the shell, from the bashkit Plugin, the web
-/// tools, from the web Plugin, and the `urls` native prelude, from the urls
-/// Plugin.
-const SHIPPED_PACKS: [&str; 4] = ["runvil/std", "runvil/bash", "runvil/web", "runvil/urls"];
-
 /// What the library Plugins in one directory do when they are loaded.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PluginListing {
@@ -656,34 +501,6 @@ pub fn list_plugin_dir(directory: &Path) -> io::Result<PluginListing> {
     Ok(PluginListing { loaded, failed })
 }
 
-/// What the server offers every library Plugin it loads: the Gateway that
-/// `registry` holds. The Harness asks for it as each tool call of such a
-/// Plugin starts, so a replaced Gateway serves the next call, and a call
-/// that starts while the heartbeat reports the Gateway down is lent
-/// resources that leave it out. The web Pack sends a search to the
-/// Gateway its call is lent.
-fn resources(registry: &Registry) -> HostResources {
-    let mut resources = HostResources::new();
-    let registry = registry.clone();
-    // The first offer on empty resources, so the Gateway's name is free
-    // and the call cannot be refused.
-    let _ = provide_gateway_resources(&mut resources, move || reachable_gateway(&registry));
-    resources
-}
-
-/// The Gateway `registry` holds now, when the heartbeat says it is
-/// reachable: its API root and its bearer key. `None` when no gateway
-/// handles are registered, when the heartbeat reports the Gateway down,
-/// and when the current generation's URL or key cannot build.
-fn reachable_gateway(registry: &Registry) -> Option<(GatewayEndpoint, SecretString)> {
-    let handles = registry.state::<GatewayHandles>()?;
-    if !handles.health().is_reachable() {
-        return None;
-    }
-    let gateway = UsableGateway::read(&handles)?;
-    Some((gateway.endpoint, gateway.key))
-}
-
 /// The running server's chat launcher and conversation registry.
 #[derive(Clone)]
 pub struct AgentSessions {
@@ -698,11 +515,8 @@ struct Inner {
     /// Reset on completed replies: an agent reply is useful gateway work.
     backoff: ReconnectBackoff,
     mounts: Vec<MountConfig>,
-    /// The inference broker every run's setup holds.
-    broker: WorkshopBroker,
-    /// The Packs the server loaded once, which each run's Host is built
-    /// over.
-    packs: PluginPacks,
+    plugins: Option<std::path::PathBuf>,
+    mcp_servers: Value,
     /// Serializes attachment, the last-tab stop, discard and shutdown.
     clients: Mutex<Clients>,
     turns: Turns,
@@ -725,25 +539,14 @@ impl fmt::Debug for AgentSessions {
 }
 
 impl AgentSessions {
-    /// Builds the launcher for `config` over the subsystem registry and
-    /// the server's reconnect backoff. The only file this reads is the
-    /// `[agents] mcp` file, when the setting names one, and the only
-    /// connections it starts are the background ones to that file's MCP
-    /// servers, on the server's runtime. It opens each dynamic library in
-    /// the `[agents] plugins` directory, when the setting names one, and
-    /// loads its Plugin, which runs that library's code.
+    /// Reads MCP server settings once. Each conversation gets its own Packs.
     #[must_use]
     pub fn new(config: &Config, registry: Registry, backoff: ReconnectBackoff) -> Self {
-        let packs = server_packs(
-            &registry,
-            config.agents.mcp.as_deref(),
-            config.agents.plugins.as_deref(),
-        );
         Self {
             inner: Arc::new(Inner {
                 mounts: config.agents.mounts.clone(),
-                broker: WorkshopBroker::new(registry.clone()),
-                packs,
+                plugins: config.agents.plugins.clone(),
+                mcp_servers: read_mcp_servers(config.agents.mcp.as_deref()),
                 conversations: Conversations::new(),
                 clients: Mutex::default(),
                 turns: Turns::default(),
@@ -755,9 +558,6 @@ impl AgentSessions {
 
     /// Subscribe before the driver starts, including to setup failures.
     fn launch(&self) -> Result<(Conversation, Receivers, Attachment), LaunchRefusal> {
-        if usable_gateway(&self.inner.registry).is_none() {
-            return Err(LaunchRefusal::GatewayUnusable);
-        }
         let (conversation, hold) = {
             let mut clients = lock(&self.inner.clients);
             if clients.stopping {
@@ -778,7 +578,7 @@ impl AgentSessions {
         let running = conversation.clone();
         tokio::spawn(async move {
             running
-                .run(|commands| bridge::drive(&sessions, &running, commands))
+                .run(|commands| driver::drive(&sessions, &running, commands))
                 .await;
         });
         Ok((conversation, receivers, hold))
@@ -897,10 +697,6 @@ impl AgentSessions {
 enum LaunchRefusal {
     #[error("the server is shutting down")]
     Stopping,
-    /// No gateway is registered, or the registered gateway's URL or key
-    /// cannot build, so no agent could complete a model round.
-    #[error("agent sessions need a usable gateway binding; check the gateway base URL and key")]
-    GatewayUnusable,
 }
 
 fn mount_all(

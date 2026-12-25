@@ -196,15 +196,26 @@ disposables.add(setupWorkspaceDrops(statusBar));
 disposables.add(setupGatewayConfigBridge({ statusBar }));
 const workshopSocket = disposables.add(new WorkshopSocket());
 
-// The model catalog and selection live in the ModelService, not module
-// state: the agent toolbar's picker resolves the service from the
-// registry and observes its change events. Selecting a model is a
-// command the socket sends to the server; the selection itself changes
-// only when a workbench snapshot arrives. The service subscribes itself
-// to the socket's catalog push, so a gateway returning after an outage
-// heals a boot-time empty catalog in place.
+// The server owns both discovery and selection. A disconnected socket
+// cannot report a refused command, so surface that failure locally.
+function modelCommand(sent: boolean): boolean {
+  if (!sent) {
+    statusBar.showLocal("Workshop is reconnecting. Try again shortly.", "error");
+  }
+  return sent;
+}
 const modelService = disposables.add(
-  new ModelService((id) => workshopSocket.selectModel(id), workshopSocket.onModels),
+  new ModelService(
+    (id) => modelCommand(workshopSocket.selectModel(id)),
+    workshopSocket.onModels,
+    () => modelCommand(workshopSocket.refreshModels()),
+  ),
+);
+disposables.add(
+  workshopSocket.onError(({ message }) => {
+    modelService.finishRefresh();
+    statusBar.showLocal(message, "error");
+  }),
 );
 
 // The rest of the server-owned workbench state - profiles, switch
@@ -277,6 +288,7 @@ disposables.add(
 // to its reconnecting state until the observer speaks again.
 disposables.add(
   workshopSocket.onDisconnect(() => {
+    modelService.finishRefresh();
     statusBar.reset();
     activityIndicator.reset();
   }),

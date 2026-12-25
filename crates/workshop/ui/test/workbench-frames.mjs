@@ -1,7 +1,7 @@
 // Workbench frame and event sends for WorkshopSocket: a pushed
 // workbench frame routes to the onWorkbench emitter; workbench pushes that
 // arrive before ready() replay through the boot queue in arrival order
-// beside status and models pushes; selectModel/switchProfile put the
+// beside status and models pushes; selectModel, refreshModels and switchProfile put the
 // documented event frames on the wire and return true; when the socket is
 // down they send nothing and return false, so the caller can surface the
 // failure. Drives the socket against a scripted fake WebSocket, no DOM
@@ -130,10 +130,15 @@ await assertNoLeaks(lifecycle, async () => {
 
   // --- Send methods put the documented event frames on the wire -------------
 
-  check("selectModel on an open socket reports success", socket.selectModel("gpt-test") === true);
+  check("refreshModels reports success", socket.refreshModels() === true);
   check(
-    "selectModel sends one select_model frame naming the model",
-    fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "select_model", model: "gpt-test" }),
+    "refreshModels requests discovery without any provider configuration",
+    fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "refresh_models" }),
+  );
+  check("selectModel on an open socket reports success", socket.selectModel("local/gpt-test") === true);
+  check(
+    "selectModel keeps the endpoint/model slug intact",
+    fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "select_model", model: "local/gpt-test" }),
   );
   check("switchProfile on an open socket reports success", socket.switchProfile("coding") === true);
   check(
@@ -150,6 +155,7 @@ await assertNoLeaks(lifecycle, async () => {
 
   const sentBeforeDrop = fakeSockets[0].sent.length;
   fakeSockets[0].drop();
+  check("refreshModels on a downed socket reports failure", socket.refreshModels() === false);
   check("selectModel on a downed socket reports failure", socket.selectModel("gpt-test") === false);
   check("switchProfile on a downed socket reports failure", socket.switchProfile("coding") === false);
   check(
@@ -163,23 +169,25 @@ await assertNoLeaks(lifecycle, async () => {
   const bootSocket = new WorkshopSocket("ws://fake/ws");
   const replayed = [];
   bootSocket.onStatus((frame) => replayed.push(`status:${frame.label}`));
+  bootSocket.onError((frame) => replayed.push(`error:${frame.message}`));
   bootSocket.onWorkbench((frame) => replayed.push(`workbench:${frame.active}`));
   bootSocket.connect();
   const bootWire = fakeSockets.at(-1);
   bootWire.open();
   bootWire.message(statusFrame("s1"));
+  bootWire.message({ type: "error", message: "Use runvil login" });
   bootWire.message(workbenchFrame({ active: "main" }));
   bootWire.message(workbenchFrame({ active: "coding" }));
   check("no workbench push is delivered before ready()", replayed.length === 0);
   bootSocket.ready();
   check(
-    "ready() replays workbench pushes in arrival order beside status pushes",
-    replayed.join(",") === "status:s1,workbench:main,workbench:coding",
+    "ready() replays id-less startup errors in order with status and workbench snapshots",
+    replayed.join(",") === "status:s1,error:Use runvil login,workbench:main,workbench:coding",
   );
   bootWire.message(workbenchFrame({ active: "late" }));
   check(
     "a workbench push after ready() delivers immediately",
-    replayed.length === 4 && replayed.at(-1) === "workbench:late",
+    replayed.length === 5 && replayed.at(-1) === "workbench:late",
   );
   bootSocket.dispose();
 

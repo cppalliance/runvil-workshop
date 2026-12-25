@@ -44,7 +44,14 @@ async fn gate_streaming_delivers_text_and_reasoning_deltas_then_the_reply() {
         .events
         .last()
         .expect("the turn ends with its reply event");
+    let thought = &turn.events[1];
+    assert_eq!(thought["event"]["kind"], "agent_thought");
+    assert_eq!(thought["event"]["content"], reasoning);
+    assert_eq!(thought["reply"], reply["reply"]);
+    assert!(reply["reply"].is_u64());
     assert_eq!(reply["event"]["kind"], "agent_message");
+    assert_eq!(reply["event"]["model"], "test-model");
+    assert_eq!(reply["event"]["turn"], 1);
     assert_eq!(
         reply["event"]["content"], "echo:ping",
         "the completed reply arrives after the deltas it supersedes"
@@ -55,5 +62,10 @@ async fn gate_streaming_delivers_text_and_reasoning_deltas_then_the_reply() {
             .all(|delta| delta["reply"] == reply["reply"]),
         "deltas and the completed reply share the superseding id"
     );
+    {
+        let requests = server.captured.lock().expect("captured requests");
+        assert_eq!(requests[0]["stream"], true);
+        assert_eq!(requests[0]["model"], "test-model");
+    }
     socket.close().await;
 }

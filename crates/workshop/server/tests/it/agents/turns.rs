@@ -1,13 +1,13 @@
 //! The turn cycle over `/agents/ws`: the agent's waits on its inbox and a
-//! full turn's deltas and indexed durable events, a message that steers a
+//! full turn's deltas and indexed durable events, a message queued during a
 //! turn while its tool call runs, reconnect history ending on the agent's
 //! wait, and a stop that keeps the conversation's run and its wait.
 
-use axum::http::header;
+use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use tokio::sync::Notify;
 
-use crate::common::{sse_chunk, sse_line};
+use crate::common::call_round;
 
 use super::*;
 
@@ -48,9 +48,14 @@ async fn a_full_turn_streams_deltas_and_indexed_events_sharing_the_reply_id() {
             >= 2,
         "the mock splits content, so the turn streams multiple live chunks"
     );
+    let first_reply = turn.events.last().expect("completed reply")["reply"]
+        .as_u64()
+        .expect("numeric reply id");
     assert!(
-        turn.deltas.iter().all(|delta| delta["reply"] == 0),
-        "every first-turn delta is stamped with superseding reply id 0: {:?}",
+        turn.deltas
+            .iter()
+            .all(|delta| delta["reply"] == first_reply),
+        "every first-turn delta is stamped with the completed reply id: {:?}",
         turn.deltas
     );
     let kinds: Vec<&str> = turn
@@ -80,12 +85,12 @@ async fn a_full_turn_streams_deltas_and_indexed_events_sharing_the_reply_id() {
         "a user_message settles no deltas, so its reply id is omitted"
     );
     assert_eq!(
-        turn.events[1]["reply"], 0,
+        turn.events[1]["reply"], first_reply,
         "the thinking event supersedes the reasoning deltas of its round"
     );
     assert_eq!(turn.events[2]["event"]["content"], "echo:ping");
     assert_eq!(
-        turn.events[2]["reply"], 0,
+        turn.events[2]["reply"], first_reply,
         "deltas and the completed reply share the superseding event id"
     );
 
@@ -96,7 +101,9 @@ async fn a_full_turn_streams_deltas_and_indexed_events_sharing_the_reply_id() {
     let turn = collect_turn(&mut socket).await;
     assert_eq!(delta_text(&turn), "echo:pong");
     assert!(
-        turn.deltas.iter().all(|delta| delta["reply"] == 1),
+        turn.deltas
+            .iter()
+            .all(|delta| delta["reply"] == first_reply + 1),
         "the second round's deltas are stamped with the next reply id"
     );
     let indices: Vec<u64> = turn
@@ -105,131 +112,96 @@ async fn a_full_turn_streams_deltas_and_indexed_events_sharing_the_reply_id() {
         .filter_map(|event| event["index"].as_u64())
         .collect();
     assert_eq!(indices, [5, 6, 7], "indices continue across turns");
-    assert_eq!(turn.events[2]["reply"], 1);
+    assert_eq!(turn.events[2]["reply"], first_reply + 1);
     socket.close().await;
 }
 
-/// Streams one tool-call round attributed to `model`: a call to the web
-/// Pack's search, by its wire name, for `docs`.
-fn search_round(model: &str) -> Response {
-    let null = serde_json::Value::Null;
-    let call = json!({ "tool_calls": [{
-        "index": 0, "id": "call_1", "type": "function",
-        "function": { "name": "web_search", "arguments": "{\"query\":\"docs\"}" },
-    }] });
-    let mut sse = String::new();
-    for event in [
-        sse_chunk(model, &json!({ "role": "assistant" }), &null),
-        sse_chunk(model, &call, &null),
-        sse_chunk(model, &json!({}), &json!("tool_calls")),
-    ] {
-        sse.push_str(&sse_line(&event));
-    }
-    sse.push_str("data: [DONE]\n\n");
-    ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
-}
-
-/// The `(role, content)` of each message one captured request sent, with
-/// a tool-call turn's empty content read as empty.
-fn roles_and_contents(request: &serde_json::Value) -> Vec<(String, String)> {
-    request["messages"]
-        .as_array()
-        .expect("a captured request holds its messages")
-        .iter()
-        .map(|message| {
-            (
-                message["role"].as_str().unwrap_or_default().to_owned(),
-                message["content"].as_str().unwrap_or_default().to_owned(),
-            )
-        })
-        .collect()
-}
-
-/// Serves the steered agent's gateway and returns its base URL. The model
-/// streams a search round for its first request and echoes each later
-/// one, and `requests` captures every request; each search notifies
-/// `searching`, then holds until `release` notifies.
-async fn steer_gateway(
-    requests: &Arc<Mutex<Vec<serde_json::Value>>>,
-    searching: &Arc<Notify>,
-    release: &Arc<Notify>,
-) -> String {
-    let (captured, started, gate) = (
-        Arc::clone(requests),
-        Arc::clone(searching),
-        Arc::clone(release),
+/// A loopback MCP tool gives the test a deterministic pause inside a real
+/// tool call without configuring an external search service.
+async fn search_tool(started: Arc<Notify>, release: Arc<Notify>) -> String {
+    let mcp = post(
+        move |axum::Json(request): axum::Json<serde_json::Value>| async move {
+            let result = match request["method"].as_str() {
+                Some("initialize") => json!({
+                    "protocolVersion": request["params"]["protocolVersion"],
+                    "capabilities":{"tools":{}},
+                    "serverInfo":{"name":"fixture","version":"1"}
+                }),
+                Some("notifications/initialized") => return StatusCode::ACCEPTED.into_response(),
+                Some("tools/list") => json!({"tools":[{
+                    "name":"search", "description":"Search docs", "inputSchema":{"type":"object"}
+                }]}),
+                Some("tools/call") => {
+                    assert_eq!(request["params"]["name"], "search");
+                    assert_eq!(request["params"]["arguments"]["query"], "docs");
+                    started.notify_one();
+                    release.notified().await;
+                    json!({"content":[{"type":"text","text":"found docs"}]})
+                }
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            axum::Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
+        },
     );
-    spawn_gateway(with_typed_catalog(
-        Router::new()
-            .route(
-                "/v1/chat/completions",
-                post(move |body: String| {
-                    let captured = Arc::clone(&captured);
-                    async move {
-                        record_request(&captured, &body);
-                        let first = captured
-                            .lock()
-                            .expect("the request capture lock is healthy")
-                            .len()
-                            == 1;
-                        if first {
-                            search_round("test-model")
-                        } else {
-                            echo_completions(body).await
-                        }
-                    }
-                }),
-            )
-            .route(
-                "/v1/tools/web_search",
-                post(move || {
-                    let (started, gate) = (Arc::clone(&started), Arc::clone(&gate));
-                    async move {
-                        started.notify_one();
-                        gate.notified().await;
-                        axum::Json(json!({ "query": "docs", "results": [] }))
-                    }
-                }),
-            ),
-    ))
-    .await
+    let (addr, _task) = workshop_support::fixtures::serve(Router::new().route("/mcp", mcp)).await;
+    format!("http://{addr}/mcp")
 }
 
 #[tokio::test]
-async fn a_message_sent_while_a_tool_call_runs_is_a_user_message_the_next_request_holds() {
+async fn a_message_sent_during_a_tool_call_queues_a_turn_after_the_tool_exchange() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let (searching, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let gateway = steer_gateway(&requests, &searching, &release).await;
-    let (base, _dir, _state) = spawn_agent_server_for_gateway(gateway).await;
+    let url = search_tool(Arc::clone(&searching), Arc::clone(&release)).await;
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("mcp.json");
+    std::fs::write(
+        &path,
+        json!({"mcpServers":{"docs":{"url":url}}}).to_string(),
+    )
+    .expect("MCP fixture settings");
+    let mut config = chat_config(dir.path());
+    config.agents.mcp = Some(path);
+    let captured = Arc::clone(&requests);
+    let provider = agent_provider(post(move |body: String| async move {
+        record_request(&captured, &body);
+        let round = captured.lock().expect("request capture").len();
+        match round {
+            1 => call_round(
+                "test-model",
+                "call_1",
+                "mcp_docs__search",
+                &json!({"query":"docs"}),
+            ),
+            2 => echo_stream("test-model", "done"),
+            _ => echo_completions(body).await,
+        }
+    }))
+    .await;
+    let (state, base) = spawn_direct_router(&config, &provider).await;
+    state
+        .menu()
+        .set_selected("openai/test-model")
+        .expect("fixture model");
     let mut socket = connect(&base).await;
     launch(&mut socket).await;
 
     next_wait(&mut socket).await;
     answer(&mut socket, "find the docs").await;
+    socket
+        .recv_until(Duration::from_secs(10), |frame| {
+            assert_ne!(frame["type"], "error", "{frame}");
+            frame["event"]["kind"] == "tool_call"
+        })
+        .await;
     tokio::time::timeout(Duration::from_secs(10), searching.notified())
         .await
         .expect("the model's search call is running");
     answer(&mut socket, "also check the tests").await;
 
-    let steered = socket
-        .recv_until(Duration::from_secs(10), |frame| {
-            assert_ne!(
-                frame["type"], "error",
-                "no error frame may come between: {frame}"
-            );
-            assert_ne!(
-                frame["event"]["kind"], "tool_call_update",
-                "the message is a user_message before the held search answers: {frame}"
-            );
-            frame["type"] == "agent_event"
-                && frame["event"]["kind"] == "user_message"
-                && frame["event"]["content"] == "also check the tests"
-        })
-        .await;
-    assert!(
-        steered.get("reply").is_none(),
-        "the steering message is the operator's, framed as typed"
-    );
+    // The list reply confirms that the socket accepted the queued message
+    // before the held tool was released.
+    socket.send_json(&json!({"type":"list"})).await;
+    assert_eq!(socket.recv_json().await["type"], "agents");
     assert_eq!(
         requests
             .lock()
@@ -240,38 +212,38 @@ async fn a_message_sent_while_a_tool_call_runs_is_a_user_message_the_next_reques
     );
 
     release.notify_one();
-    let reply = socket
-        .recv_until(Duration::from_secs(10), |frame| {
-            assert_ne!(
-                frame["type"], "error",
-                "no error frame may come between: {frame}"
-            );
-            frame["type"] == "agent_event" && frame["event"]["kind"] == "agent_message"
-        })
-        .await;
-    let held = "This message arrived while you were working:\n\nalso check the tests";
-    assert_eq!(reply["event"]["content"], format!("echo:{held}"));
+    let first = collect_turn(&mut socket).await;
+    assert_eq!(first.events[0]["event"]["kind"], "tool_call_update");
+    assert_eq!(first.events[0]["event"]["tool_call_id"], "call_1");
+    assert_eq!(delta_text(&first), "echo:done");
+    let queued = collect_turn(&mut socket).await;
+    assert!(queued.waits.is_empty());
+    assert_eq!(queued.events[0]["event"]["kind"], "user_message");
+    assert_eq!(queued.events[0]["event"]["content"], "also check the tests");
+    assert!(queued.events[0].get("reply").is_none());
+    assert_eq!(delta_text(&queued), "echo:also check the tests");
+    next_wait(&mut socket).await;
     let requests = requests
         .lock()
         .expect("the request capture lock is healthy")
         .clone();
+    assert_eq!(requests.len(), 3);
+    let sent = requests[2]["messages"]
+        .as_array()
+        .expect("queued turn history");
+    let roles: Vec<_> = sent
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .collect();
     assert_eq!(
-        requests.len(),
-        2,
-        "the search round, then the one that holds the message"
-    );
-    let sent = roles_and_contents(&requests[1]);
-    let roles: Vec<&str> = sent.iter().map(|(role, _)| role.as_str()).collect();
-    assert_eq!(
-        roles[roles.len() - 3..],
-        ["assistant", "tool", "user"],
+        roles,
+        ["user", "assistant", "tool", "assistant", "user"],
         "the search call finished and its result went first: {sent:?}"
     );
-    assert_eq!(
-        sent.last().map(|(_, content)| content.as_str()),
-        Some(held),
-        "the next request holds the message under its arrival line"
-    );
+    assert_eq!(sent[2]["tool_call_id"], "call_1");
+    assert_eq!(sent[2]["content"], first.events[0]["event"]["content"]);
+    assert_eq!(sent[3]["content"], "echo:done");
+    assert_eq!(sent[4]["content"], "also check the tests");
     socket.close().await;
 }
 

@@ -53,6 +53,11 @@ export class AgentToolbar extends Disposable {
     return this.modeChip.onDidChangeMode;
   }
 
+  /** Empty-catalog guidance for the line below the composer. */
+  get modelSetup(): HTMLElement {
+    return this.modelPicker.setup;
+  }
+
   /** Opens the mode menu; while it is open, cycles to the next mode. */
   openModeMenu(): void {
     this.modeChip.openOrCycle();

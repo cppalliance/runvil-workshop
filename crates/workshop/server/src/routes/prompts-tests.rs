@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use runvil::{Error, ErrorCode, SourceLoc};
+use runvil_types::{Error, ErrorCode, SourceLoc};
 use tower::ServiceExt as _;
 
 use crate::app::router;
@@ -75,8 +75,8 @@ async fn a_full_frontmatter_prompt_answers_every_contract_section() {
     assert_eq!(json["description"], "does everything");
     assert_eq!(json["runvil"], 0);
     assert_eq!(json["max_tool_iterations"], 5);
-    // Packs keep declaration order, each sent by its Pack id alone; the
-    // map-backed sections are sorted by name or label.
+    // Packs keep declaration order, each sent by its Pack id alone.
+    // Model roles follow ModelRole::ALL, so strong precedes fast.
     assert_eq!(
         json["uses"],
         serde_json::json!([

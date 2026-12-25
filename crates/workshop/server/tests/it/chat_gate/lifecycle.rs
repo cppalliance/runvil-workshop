@@ -1,5 +1,4 @@
-//! Run lifecycle gates: the dropdown's pick serving each next round, and
-//! delayed startup convergence on the server broker's catalog wait.
+//! The menu's model selection and recovery after a provider refresh.
 
 use super::*;
 
@@ -21,11 +20,16 @@ async fn gate_a_model_picked_between_turns_serves_the_next_round() {
         "the first turn runs on the selected model"
     );
 
-    server
-        .state
-        .menu()
-        .set_selected("model-b")
-        .expect("model-b is in the retained catalog");
+    let mut picker = JsonSocket::connect(&format!("{}/ws", server.ws_base)).await;
+    picker
+        .send_json(&json!({"type":"select_model","model":"openai/model-b"}))
+        .await;
+    picker
+        .recv_until(Duration::from_secs(10), |frame| {
+            assert_ne!(frame["type"], "error", "{frame}");
+            frame["type"] == "workbench" && frame["selected"] == "openai/model-b"
+        })
+        .await;
 
     next_wait(&mut socket).await;
     answer(&mut socket, "two").await;
@@ -67,75 +71,68 @@ async fn gate_a_model_picked_between_turns_serves_the_next_round() {
         2,
         "reattachment sends no completion"
     );
+    picker.close().await;
     socket.close().await;
 }
 
-/// GATE 8 - delayed startup convergence. Launch acknowledgment may precede
-/// the Gateway catalog, but the run waits in the server's broker until
-/// the catalog holds a chat-capable model, then binds the selection made
-/// meanwhile. Transcription-only publication neither readies nor starts
-/// chat.
+/// A transcription-only refresh clears both chat pickers. Launching still
+/// opens the transcript, and a later refresh makes that same chat usable.
 #[tokio::test]
-async fn gate_delayed_catalog_starts_chat_only_after_a_chat_model_arrives() {
-    let server = spawn_chat_server(&[]).await;
-    server.state.menu().set_gateway_reachable(true);
-    let mut socket = connect_chat(&server.ws_base).await;
-    let session = launch_chat(&mut socket).await;
+async fn gate_a_refresh_restores_chat_after_a_speech_only_listing() {
+    let server = spawn_chat_server(&["initial"]).await;
     let mut workbench = JsonSocket::connect(&format!("{}/ws", server.ws_base)).await;
     let initial = workbench
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "models")
         .await;
-    assert_eq!(initial["models"], json!([]));
-
-    assert_chat_quiet(&server, &session, &mut socket).await;
-    server.state.catalog().publish(vec![
-        json!({"id": "whisper-base-en", "kind": "transcription", "object": "model"}),
-        json!({"id": "whisper-small-en", "kind": "transcription", "object": "model"}),
-        json!({"id": "realtime-transcribe", "kind": "transcription", "object": "model"}),
-    ]);
-    server.state.menu().reconcile_catalog();
-    assert!(
-        server.state.menu().set_selected("whisper-base-en").is_err(),
-        "a transcription-only entry cannot become the selected chat binding"
-    );
+    assert_eq!(initial["models"][0]["id"], "openai/initial");
+    let speech = json!({"id": "whisper-base-en", "kind": "transcription"});
+    server.set_listing(json!({"data": [speech]}));
+    let error = server.refresh(StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(error["error"]["code"], "models_unavailable");
     let speech_only = workbench
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "models")
         .await;
-    assert_eq!(
-        speech_only["models"],
-        json!([]),
-        "the shared catalog feeding both model menus publishes no speech-only choices"
+    assert_eq!(speech_only["models"], json!([]));
+    assert!(!server.state.menu().latest().expect("menu").chat_ready);
+    assert!(
+        server
+            .state
+            .menu()
+            .set_selected("openai/whisper-base-en")
+            .is_err()
     );
-    assert_chat_quiet(&server, &session, &mut socket).await;
 
-    server.state.catalog().publish(vec![
-        json!({"id": "whisper-base-en", "kind": "transcription", "object": "model"}),
-        json!({"id": "claude-opus-4-6", "kind": "chat", "object": "model"}),
-        json!({"id": "whisper-small-en", "kind": "transcription", "object": "model"}),
-        json!({"id": "realtime-transcribe", "kind": "transcription", "object": "model"}),
-    ]);
-    server.state.menu().reconcile_catalog();
-    server
-        .state
-        .menu()
-        .set_selected("claude-opus-4-6")
-        .expect("the chat model is selectable");
-    let chat_only = workbench
-        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "models")
-        .await;
-    assert_eq!(
-        chat_only["models"],
-        json!([{"id": "claude-opus-4-6", "kind": "chat", "object": "model"}]),
-        "both chat-facing choosers receive only the chat-capable model"
-    );
+    let mut socket = connect_chat(&server.ws_base).await;
+    let session = launch_chat(&mut socket).await;
     next_wait(&mut socket).await;
+    let chat = server.state.agents().active(&session).expect("ready chat");
+    assert!(server.captured.lock().expect("captures").is_empty());
+    server.set_listing(json!({"data": [speech, {"id":"team/model","kind":"chat"}]}));
+    workbench
+        .send_json(&json!({"type":"refresh_models","id":7}))
+        .await;
+    let chat_only = workbench
+        .recv_until(Duration::from_secs(10), |frame| {
+            assert_ne!(frame["type"], "error", "{frame}");
+            frame["type"] == "models"
+        })
+        .await;
+    let models = chat_only["models"].as_array().expect("picker models");
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0]["id"], "openai/team/model");
+    assert_eq!(models[1]["id"], "openai-responses/team/model");
+    assert!(models.iter().all(|model| model["kind"] == "chat"));
+    let menu = server.state.menu().latest().expect("menu");
+    assert!(menu.chat_ready);
+    assert_eq!(menu.selected_model.as_deref(), Some("openai/team/model"));
     answer(&mut socket, "after startup").await;
     let turn = collect_turn(&mut socket).await;
     assert_eq!(delta_text(&turn), "echo:after startup");
+    assert_eq!(server.state.agents().active(&session), Some(chat));
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
         assert_eq!(requests.len(), 1, "exactly one completion was dispatched");
-        assert_eq!(requests[0]["model"], "claude-opus-4-6");
+        assert_eq!(requests[0]["model"], "team/model");
     }
     workbench.close().await;
     socket.close().await;

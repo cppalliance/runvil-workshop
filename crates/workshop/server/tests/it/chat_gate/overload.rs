@@ -34,9 +34,8 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
 
     socket.send_json(&json!({ "type": "cancel" })).await;
 
-    // A stop is a stop reason: the chat's pcall takes the dropped round,
-    // and its loop waits on its inbox again, and next_wait refuses error
-    // frames on the way - which asserts exactly the no-error contract.
+    // Cancel drops this round and the driver waits again. next_wait
+    // rejects any intervening error.
     next_wait(&mut socket).await;
     assert_eq!(
         server.state.agents().active(&session),
@@ -45,6 +44,11 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
     );
     answer(&mut socket, "after cancel").await;
     let turn = collect_turn(&mut socket).await;
+    assert!(
+        turn.deltas
+            .iter()
+            .all(|frame| frame["reply"] != delta["reply"])
+    );
     assert_eq!(
         delta_text(&turn),
         "echo:hang\n\nafter cancel",

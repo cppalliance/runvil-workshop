@@ -16,13 +16,9 @@
 //! Status subscribers hear about transitions only - the first probe reports
 //! the initial state ("Connected to gateway" or "Gateway unreachable"),
 //! and after that a status update fires when the answer changes, so a
-//! steady state never spams the status bar. Every transition also feeds
-//! the Model menu's reachability (so `chat_ready` flips with the
-//! gateway), and a transition to reachable (boot's first probe included)
-//! refreshes the gateway's profile state and model catalog into their
-//! buses. If simultaneous startup leaves either source empty, later healthy
-//! ticks retry each source independently until the profile and a selectable
-//! model are both ready, then restore the selection exactly once.
+//! steady state never spams the status bar. Healthy ticks refresh the
+//! Gateway profile controls until they are ready. The server owns chat
+//! discovery and selection independently of the heartbeat.
 //!
 //! The task stops through its [`Heartbeat`] handle: the signal wins the
 //! loop's selects, so shutdown never waits out a tick or an in-flight
@@ -39,7 +35,7 @@ use workshop_support::ReconnectBackoff;
 
 use crate::binding::GatewayBinding;
 use crate::progress::{Ended, Signals, until};
-use crate::refresh::{refresh_catalog, refresh_profiles};
+use crate::refresh::refresh_profiles;
 
 /// The status line announcing that the gateway answers its health probe.
 const CONNECTED_LABEL: &str = "Connected to gateway";
@@ -159,13 +155,9 @@ impl Heartbeat {
 }
 
 /// Spawns the heartbeat loop against `gateway`, reporting transitions
-/// through `push` and publishing reachability to `health` and to the
-/// menu behind `push`, which recomputes `chat_ready` from it. A
-/// transition to reachable - boot's first probe included - refreshes the
-/// gateway's profile state and model catalog through the same handle,
-/// then restores a model selection when none is applied. Healthy ticks
-/// repeat each incomplete refresh independently, covering a gateway whose
-/// health endpoint becomes ready before its catalog or profile state. The first
+/// through `push` and publishing reachability to `health`. Healthy ticks
+/// retry an incomplete profile refresh, covering a Gateway whose health
+/// endpoint becomes ready before its profile state. The first
 /// probe runs immediately; later probes follow `interval` while the
 /// gateway answers and draw from `backoff` while it does not, ending the
 /// loop when the backoff's budget exhausts.
@@ -188,7 +180,7 @@ pub fn spawn(
 }
 
 /// The probe loop: waits out the probe interval, probes health, announces
-/// transitions, refreshes incomplete menu sources, and restores selection
+/// transitions, and refreshes incomplete profile state
 /// until the stop signal or an exhausted backoff budget ends it. Every wait
 /// goes through [`until`], so the stop signal and a replaced binding end
 /// the pass early; a replaced binding restarts with fresh state.
@@ -209,8 +201,6 @@ async fn run(
     'rebind: loop {
         let mut last: Option<bool> = None;
         let mut profiles_ready = false;
-        let mut catalog_ready = false;
-        let mut selection_restored = false;
         loop {
             if let Some(was_reachable) = last {
                 let wait = if was_reachable {
@@ -243,9 +233,6 @@ async fn run(
             }
             health.publish(reachable);
             if last.replace(reachable) != Some(reachable) {
-                // The menu recomputes chat_ready from reachability, so the
-                // verdict feeds it before any slower refresh work below.
-                push.menu().set_gateway_reachable(reachable);
                 if reachable {
                     push.push_status_update(
                         CONNECTED_LABEL,
@@ -262,47 +249,14 @@ async fn run(
             }
             if !reachable {
                 profiles_ready = false;
-                catalog_ready = false;
-                selection_restored = false;
                 continue;
             }
-            if !profiles_ready || !catalog_ready {
-                // All menu state is server-owned and reaches the UI via socket
-                // pushes - the UI fetches nothing on boot - so every transition
-                // into reachable (re)populates the profile state and the model
-                // catalog, retrying either incomplete source on healthy ticks.
-                let refresh = async {
-                    match (profiles_ready, catalog_ready) {
-                        (false, false) => {
-                            (profiles_ready, catalog_ready) = tokio::join!(
-                                refresh_profiles(snapshot.client(), push),
-                                refresh_catalog(snapshot.client(), push)
-                            );
-                        }
-                        (false, true) => {
-                            profiles_ready = refresh_profiles(snapshot.client(), push).await;
-                        }
-                        (true, false) => {
-                            catalog_ready = refresh_catalog(snapshot.client(), push).await;
-                        }
-                        (true, true) => {}
-                    }
-                };
-                match until(refresh, &mut signals).await {
-                    Ok(()) => {}
+            if !profiles_ready {
+                match until(refresh_profiles(snapshot.client(), push), &mut signals).await {
+                    Ok(ready) => profiles_ready = ready,
                     Err(Ended::Stop) => return,
                     Err(Ended::Rebind | Ended::Lost) => continue 'rebind,
                 }
-            }
-            if profiles_ready && catalog_ready && !selection_restored {
-                // A fresh boot has no selection, so restore the remembered
-                // model for the now-known active profile (else the first
-                // catalog model); a reconnect whose selection survived the
-                // outage is a no-op. This branch runs exactly once per
-                // reachable convergence because both readiness facts remain
-                // true.
-                push.menu().restore_selection();
-                selection_restored = true;
             }
         }
     }

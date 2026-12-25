@@ -104,7 +104,7 @@ console.warn = (...args) => warnings.push(args.join(" "));
 
 // --- Guards: the inbound frames /ws handles ------------------------------
 
-const INBOUND = ["models", "status", "workbench"];
+const INBOUND = ["error", "models", "status", "workbench"];
 const fixtureTypes = new Set(Object.values(fixture).map((frame) => frame.type));
 check(
   "every inbound type the workshop socket handles appears in the fixture",
@@ -128,6 +128,8 @@ await assertNoLeaks(lifecycle, async () => {
   const statuses = [];
   const models = [];
   const workbenches = [];
+  const errors = [];
+  socket.onError((frame) => errors.push(frame));
   socket.onStatus((frame) => statuses.push(frame));
   socket.onModels((list) => models.push(list));
   socket.onWorkbench((frame) => workbenches.push(frame));
@@ -153,13 +155,11 @@ await assertNoLeaks(lifecycle, async () => {
     isDeepStrictEqual(workbenches, [fixture.workbench]),
   );
 
-  // The error frame is a refusal answered to an inbound event; the
-  // workshop socket has no emitter for it, so it must not surface as a
-  // push.
   wire.message(fixture.error);
   check(
-    "an error fixture frame does not surface as a push",
-    statuses.length === 1 && models.length === 1 && workbenches.length === 1,
+    "a refusal reaches the error handler with its id, apart from status and model pushes",
+    isDeepStrictEqual(errors, [fixture.error]) &&
+      statuses.length === 1 && models.length === 1 && workbenches.length === 1,
   );
   check("an error fixture frame on /ws warns about nothing", warnings.length === 0);
 
@@ -167,6 +167,7 @@ await assertNoLeaks(lifecycle, async () => {
   // its guard and is dropped, with one warning naming its type.
   for (const type of INBOUND) {
     for (const field of Object.keys(fixture[type]).filter((key) => key !== "type")) {
+      if (type === "error" && field === "id") continue;
       const copy = structuredClone(fixture[type]);
       delete copy[field];
       warnings.length = 0;
@@ -177,7 +178,7 @@ await assertNoLeaks(lifecycle, async () => {
       );
       check(
         `a ${type} frame missing ${field} is dropped without a handler call`,
-        statuses.length === 1 && models.length === 1 && workbenches.length === 1,
+        statuses.length === 1 && models.length === 1 && workbenches.length === 1 && errors.length === 1,
       );
       check(
         `a ${type} frame missing ${field} warns once, naming ${type}`,

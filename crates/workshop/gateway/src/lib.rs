@@ -2,7 +2,7 @@
 //! HTTP client for the Runvil gateway's OpenAI-compatible API
 //! (`client`), the replaceable endpoint binding (`binding`) and
 //! discovery-file resolution (`resolve`), the reachability heartbeat
-//! (`heartbeat`), the catalog and profile refresh the heartbeat and the
+//! (`heartbeat`), the profile refresh the heartbeat and the
 //! server's profile switch share (`refresh`), and the gateway progress
 //! subscriber (`progress`). Every production module is private, and
 //! the crate root's re-exports are the one public path.
@@ -16,9 +16,8 @@
 //!   speaks `reqwest` statuses and raw bodies, and the server maps them
 //!   to HTTP responses.
 //! - A bearer key is never written to logs or `Debug` output.
-//! - Workshop reaches model providers only through the gateway, so no
-//!   vendor credential passes through this crate or reaches the page or
-//!   Lua.
+//! - Workshop handles direct chat credentials in the server, separate
+//!   from Gateway controls.
 //! - User-visible reporting flows through the registry's push facade, and
 //!   the gateway drives the menu through its
 //!   [`MenuPush`](workshop_registry::MenuPush) face, so this crate never
@@ -48,7 +47,7 @@ pub use client::{
 };
 pub use handles::{GatewayHandles, GatewayTaskRegistrations, register, register_tasks};
 pub use heartbeat::{GatewayHealth, Heartbeat, join_status, spawn as spawn_heartbeat};
-pub use refresh::{refresh_catalog, refresh_profiles};
+pub use refresh::refresh_profiles;
 pub use resolve::{GatewaySource, ResolveError, ResolvedGateway, report, resolve};
 pub use version::{
     MIN_GATEWAY, Version, VersionCheck, announce as announce_version, report as report_version,

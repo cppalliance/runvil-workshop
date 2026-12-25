@@ -28,22 +28,23 @@ const VOCABULARY: &[Tiered] = &[
 ];
 /// Tier 0: library Plugins, each the dynamic library of a Plugin whose
 /// code lives in another repository. No internal `workshop-*`
-/// dependencies, and only the server may name one.
+/// dependencies. The server ships them and workshop-tools tests load them.
 const PLUGINS: &[Tiered] = &[
     ("workshop-plugin-std", "plugin-std"),
     ("workshop-plugin-bashkit", "plugin-bashkit"),
     ("workshop-plugin-web", "plugin-web"),
-    ("workshop-plugin-urls", "plugin-urls"),
 ];
 /// Tier 1: domain services. Depend on vocabulary crates only.
 const SERVICES: &[Tiered] = &[
     ("workshop-gateway", "gateway"),
     ("workshop-menu", "menu"),
     ("workshop-status", "status"),
+    ("workshop-tools", "tools"),
 ];
 /// Tier 2: features. Depend on vocabulary and service crates.
 const FEATURES: &[Tiered] = &[
     ("workshop-agents", "agents"),
+    ("workshop-turn", "turn"),
     ("workshop-user-state", "user-state"),
     ("workshop-workspace", "workspace"),
 ];
@@ -132,7 +133,7 @@ fn tier_dependency_violations(root: &Path) -> Vec<String> {
                 continue;
             }
         };
-        for dep in workshop_dependencies(&manifest) {
+        for dep in tier_checked_dependencies(name, &manifest) {
             if dep == name {
                 continue; // self dev-dependency for test fixtures
             }
@@ -147,27 +148,29 @@ fn tier_dependency_violations(root: &Path) -> Vec<String> {
     violations
 }
 
-/// Collects the `workshop-*` dependency names of every kind (normal, dev,
-/// build, and target-specific) declared in a manifest.
-fn workshop_dependencies(manifest: &toml::Value) -> Vec<String> {
+/// Collects the `workshop-*` dependencies subject to the tier table. Only
+/// the tools tests may use library Plugins outside the server. Check each
+/// declaration before deduplication so a dev entry cannot hide a normal one.
+fn tier_checked_dependencies(name: &str, manifest: &toml::Value) -> Vec<String> {
     let mut names = Vec::new();
-    let kinds = ["dependencies", "dev-dependencies", "build-dependencies"];
-    for (_, table) in crate::manifest::dependency_tables(manifest, &kinds) {
-        collect_workshop_deps(table, &mut names);
-    }
-    names
-}
-
-fn collect_workshop_deps(table: &toml::map::Map<String, toml::Value>, names: &mut Vec<String>) {
-    for (key, value) in table {
-        let package = value
-            .get("package")
-            .and_then(toml::Value::as_str)
-            .unwrap_or(key);
-        if package.starts_with("workshop-") && !names.contains(&package.to_owned()) {
-            names.push(package.to_owned());
+    for (section, table) in crate::manifest::dependency_tables(manifest, &crate::product::DEP_KINDS)
+    {
+        let tools_test =
+            name == "workshop-tools" && section.rsplit('.').next() == Some("dev-dependencies");
+        for (key, value) in table {
+            let package = value
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(key);
+            if tools_test && PLUGINS.iter().any(|&(plugin, _)| plugin == package) {
+                continue;
+            }
+            if package.starts_with("workshop-") && !names.iter().any(|dep| dep == package) {
+                names.push(package.to_owned());
+            }
         }
     }
+    names
 }
 
 /// Checks that every workspace crate, unread ones included, inherits

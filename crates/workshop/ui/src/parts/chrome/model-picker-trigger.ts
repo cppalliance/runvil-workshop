@@ -4,9 +4,8 @@
 // surface - check-only selection, 230px wide, at most 320px tall - and
 // picking one sends the select command through the service. The label
 // never updates optimistically - the server owns the selection, so the
-// trigger re-renders only when the service's selection changes. The label
-// shows the selected id alone, so a catalog change leaves it as it is; the
-// menu reads the catalog each time it opens.
+// trigger label follows the workbench snapshot. The menu updates in place
+// as discovery publishes catalogs, even when opened before the first one.
 
 import "./model-picker-trigger.css";
 
@@ -18,9 +17,6 @@ import type { DropdownItem } from "@workshop/look/dropdown";
 
 /** The trigger label when no model is selected. */
 const NO_SELECTION_LABEL = "Select model";
-
-/** The single menu row shown when the catalog is empty. */
-const EMPTY_CATALOG_LABEL = "No models found";
 
 /** The trigger's tooltip. */
 const TRIGGER_TITLE = "Switch Model (Ctrl+/)";
@@ -34,9 +30,12 @@ const TRIGGER_TITLE = "Switch Model (Ctrl+/)";
 export class ModelPickerTrigger extends Disposable {
   /** The trigger button; append it where the picker belongs. */
   readonly element: HTMLButtonElement;
+  /** The empty-catalog action sits under the composer, outside its narrow toolbar. */
+  readonly setup: HTMLElement;
 
   private readonly dropdown: DropdownMenu;
   private readonly labelSlot: HTMLSpanElement;
+  private readonly refreshButton: HTMLButtonElement;
 
   constructor(private readonly modelService: ModelService) {
     super();
@@ -57,6 +56,19 @@ export class ModelPickerTrigger extends Disposable {
 
     this.element.append(this.labelSlot, iconSlot);
 
+    this.setup = document.createElement("div");
+    this.setup.className = "ws-model-setup";
+    this.setup.setAttribute("aria-live", "polite");
+    const help = document.createElement("span");
+    const command = document.createElement("code");
+    command.textContent = "runvil login";
+    help.append("Run ", command, " in a terminal.");
+    this.refreshButton = document.createElement("button");
+    this.refreshButton.type = "button";
+    this.refreshButton.addEventListener("click", this.refresh);
+    this._register(toDisposable(() => this.refreshButton.removeEventListener("click", this.refresh)));
+    this.setup.append(help, this.refreshButton);
+
     this.dropdown = this._register(new DropdownMenu());
 
     const onClick = (): void => this.showMenu();
@@ -65,9 +77,10 @@ export class ModelPickerTrigger extends Disposable {
       toDisposable(() => this.element.removeEventListener("click", onClick)),
     );
 
-    this._register(this.modelService.onDidChangeCurrent(() => this.renderCurrent()));
-
-    this.renderCurrent();
+    this._register(this.modelService.onDidChangeCurrent(() => this.render()));
+    this._register(this.modelService.onDidChangeModels(() => this.render()));
+    this._register(this.modelService.onDidChangeRefreshing(() => this.render()));
+    this.render();
   }
 
   /** Opens the model menu (Ctrl+/); a menu already open stays open. */
@@ -78,32 +91,51 @@ export class ModelPickerTrigger extends Disposable {
   }
 
   private showMenu(): void {
-    const models = this.modelService.models;
-    const current = this.modelService.current;
-    const items: DropdownItem[] =
-      models.length === 0
-        ? [{ label: EMPTY_CATALOG_LABEL, onClick: () => {} }]
-        : models.map((model) => ({
-            label: model.id,
-            selected: model.id === current,
-            onClick: () => this.select(model.id),
-          }));
-    this.dropdown.show(this.element, items, undefined, {
+    this.dropdown.show(this.element, this.items(), undefined, {
       skin: "composer",
       className: "ws-model-menu",
       placement: "above",
+      label: "Chat models",
     });
   }
 
-  private select(id: string): void {
-    // The send result needs no local handling: the selection changes only
-    // when the server's snapshot arrives, so a failed send simply leaves
-    // the label unchanged.
-    this.modelService.setCurrent(id);
+  private readonly refresh = (): void => {
+    // The setup button disappears on success. Keep keyboard focus on the picker.
+    this.element.focus();
+    this.modelService.refresh();
+  };
+
+  private get refreshLabel(): string {
+    return this.modelService.refreshing ? "Refreshing models..." : "Refresh models";
   }
 
-  private renderCurrent(): void {
-    const current = this.modelService.current;
+  private items(): DropdownItem[] {
+    const { models, current } = this.modelService;
+    const items: DropdownItem[] = models.map(({ id }) => ({
+      key: id,
+      label: id,
+      title: id,
+      selected: id === current,
+      onClick: () => this.modelService.setCurrent(id),
+    }));
+    items.push({
+      key: "refresh_models",
+      label: this.refreshLabel,
+      description: models.length === 0 ? "No models found. Run runvil login in a terminal." : undefined,
+      onClick: this.refresh,
+    });
+    return items;
+  }
+
+  private render(): void {
+    const { current, models, refreshing } = this.modelService;
     this.labelSlot.textContent = current === "" ? NO_SELECTION_LABEL : current;
+    this.element.setAttribute("aria-busy", String(refreshing));
+    this.setup.hidden = models.length !== 0;
+    this.refreshButton.disabled = refreshing;
+    this.refreshButton.textContent = this.refreshLabel;
+    if (this.dropdown.isOpen) {
+      this.dropdown.update(this.items());
+    }
   }
 }

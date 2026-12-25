@@ -1,0 +1,22 @@
+[package]
+name = "workshop-turn"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+runvil-client.workspace = true
+runvil-types.workspace = true
+workshop-tools.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+futures-util.workspace = true
+runvil-vfs.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

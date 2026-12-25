@@ -1,19 +1,10 @@
-//! Gateway profile and model-catalog refresh after reachability.
+//! Gateway profile refresh after reachability.
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
-use workshop_protocol::is_chat_capable;
 use workshop_registry::Push;
 
 use crate::client::{GatewayClient, GatewayError, GatewayResponse};
-
-/// The decoded body of `GET /v1/models`, reduced to the catalog array.
-#[derive(Deserialize)]
-struct ModelCatalog {
-    /// Every model record the gateway advertises.
-    data: Vec<Value>,
-}
 
 /// The decoded body of `GET /admin/profiles`.
 #[derive(Deserialize)]
@@ -54,21 +45,6 @@ fn fetch_json<T: DeserializeOwned>(
             None
         }
     }
-}
-
-/// Re-fetches the gateway's model catalog and pushes it to every session.
-///
-/// A failed, declined, or malformed catalog is logged and skipped rather
-/// than pushed: pushing a bad snapshot would clear pickers that still hold
-/// a usable list.
-pub async fn refresh_catalog(client: &GatewayClient, push: &Push) -> bool {
-    let Some(catalog) = fetch_json::<ModelCatalog>(client.list_models().await, "catalog refresh")
-    else {
-        return false;
-    };
-    let selectable = catalog.data.iter().any(is_chat_capable);
-    push.push_models_catalog(catalog.data);
-    selectable
 }
 
 /// Fetches the gateway's profile list and active profile and publishes

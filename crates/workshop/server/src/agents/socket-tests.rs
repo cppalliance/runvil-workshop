@@ -10,10 +10,10 @@ use crate::agents::LaunchRefusal;
 mod frames;
 
 #[test]
-fn an_unusable_gateway_renders_its_own_message_alone() {
+fn shutdown_refusal_renders_its_own_message_alone() {
     assert_eq!(
-        render_message(&LaunchRefusal::GatewayUnusable, true),
-        "agent sessions need a usable gateway binding; check the gateway base URL and key"
+        render_message(&LaunchRefusal::Stopping, true),
+        "the server is shutting down"
     );
 }
 

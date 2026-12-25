@@ -1,10 +1,9 @@
-//! The file gates: the tools a model calls change the files of the chat's
+//! The tool gates: the tools a model calls change the files of the chat's
 //! run. The file tools make, edit, and delete a file, and the shell makes
 //! one that the file tools read. The transcript and the model's next
 //! request hold each answer. Reattaching reads the same calls and results
-//! without issuing another completion. The server gives a run's
-//! filesystem no policy of its own, so the default one, `AllowAll`,
-//! admits each change, and no call here waits for an approval.
+//! without issuing another completion. Web calls exercise the shipped
+//! Plugin's local refusals without contacting an external service.
 
 use super::*;
 use crate::agents::Turn;
@@ -12,69 +11,32 @@ use crate::agents::Turn;
 /// One call of the scripted model: a tool's wire name and its arguments.
 type Call = (&'static str, serde_json::Value);
 
-/// Streams one tool-call round attributed to `model`: the call `id` of
-/// the tool with the wire name `name`, with `arguments`.
-fn call_round(model: &str, id: &str, name: &str, arguments: &serde_json::Value) -> Response {
-    let null = serde_json::Value::Null;
-    let call = json!({ "tool_calls": [{
-        "index": 0, "id": id, "type": "function",
-        "function": { "name": name, "arguments": arguments.to_string() },
-    }] });
-    let mut sse = String::new();
-    for event in [
-        sse_chunk(model, &json!({ "role": "assistant" }), &null),
-        sse_chunk(model, &call, &null),
-        sse_chunk(model, &json!({}), &json!("tool_calls")),
-    ] {
-        sse.push_str(&sse_line(&event));
-    }
-    sse.push_str("data: [DONE]\n\n");
-    ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
-}
-
 /// The scripted mock: the first request gets the first of `calls` as a
 /// round of one tool call, the second request the second, and every
 /// request after the last call streams `echo:done`. Every request body is
 /// captured.
 fn scripted_completions(captured: &CapturedRequests, calls: &[Call], body: &str) -> Response {
     let request: serde_json::Value = serde_json::from_str(body).expect("the request is JSON");
-    let model = request["model"].as_str().unwrap_or("test-model").to_owned();
+    assert_eq!(request["model"], "test-model");
     let round = {
         let mut captured = captured.lock().expect("the capture lock is healthy");
         captured.push(request);
         captured.len() - 1
     };
     match calls.get(round) {
-        Some((name, arguments)) => call_round(&model, &format!("call_{round}"), name, arguments),
-        None => echo_stream(&model, "done"),
+        Some((name, arguments)) => {
+            call_round("test-model", &format!("call_{round}"), name, arguments)
+        }
+        None => echo_stream("test-model", "done"),
     }
 }
 
 /// Spawns the gate server over the scripted mock, with `test-model` in
 /// the retained catalog and selected in the menu.
 async fn spawn_scripted_server(calls: Vec<Call>, mounts: Vec<MountConfig>) -> GateServer {
-    let captured = CapturedRequests::default();
-    let mock = Arc::clone(&captured);
-    let calls = Arc::new(calls);
-    let gateway_url = spawn_gateway(
-        Router::new()
-            .route(
-                "/v1/chat/completions",
-                post(move |body: String| {
-                    let (captured, calls) = (Arc::clone(&mock), Arc::clone(&calls));
-                    async move { scripted_completions(&captured, &calls, &body) }
-                }),
-            )
-            .route("/v1/models", typed_catalog(&["test-model"])),
-    )
-    .await;
-    spawn_over_gateway(
-        &gateway_url,
-        captured,
-        &["test-model"],
-        Some("test-model"),
-        mounts,
-    )
+    spawn_gate(&["test-model"], mounts, move |captured, body| {
+        scripted_completions(captured, &calls, body)
+    })
     .await
 }
 
@@ -99,12 +61,18 @@ fn shown_answers(requests: &[serde_json::Value]) -> Vec<String> {
     requests
         .iter()
         .skip(1)
-        .map(|request| {
-            let last = request["messages"]
+        .enumerate()
+        .map(|(index, request)| {
+            let messages = request["messages"]
                 .as_array()
-                .and_then(|messages| messages.last())
                 .expect("a request holds messages");
+            let [.., assistant, last] = messages.as_slice() else {
+                panic!("a tool answer must follow its call");
+            };
+            assert_eq!(assistant["role"], "assistant");
+            assert_eq!(assistant["tool_calls"][0]["id"], format!("call_{index}"));
             assert_eq!(last["role"], "tool", "the request ends with a tool message");
+            assert_eq!(last["tool_call_id"], assistant["tool_calls"][0]["id"]);
             last["content"]
                 .as_str()
                 .expect("a tool message holds text")
@@ -131,6 +99,28 @@ async fn run_turn(server: &GateServer, socket: &mut JsonSocket, text: &str) -> (
         "the model reads each answer in its next request as the transcript shows it"
     );
     (session, turn)
+}
+
+#[tokio::test]
+async fn web_tools_return_local_refusals_to_the_model() {
+    let server = spawn_scripted_server(
+        vec![
+            ("web_search", json!({"query": "docs"})),
+            ("web_fetch", json!({"url": "https://127.0.0.1/"})),
+        ],
+        Vec::new(),
+    )
+    .await;
+    let mut socket = connect_chat(&server.ws_base).await;
+    let (_, turn) = run_turn(&server, &mut socket, "check the docs").await;
+    let results = tool_results(&turn);
+    assert_eq!(results.len(), 2);
+    assert!(
+        results[0].contains("host offers no web search"),
+        "{results:?}"
+    );
+    assert!(results[1].contains("ip literal"), "{results:?}");
+    socket.close().await;
 }
 
 /// GATE 15 - changing files with the file tools. The model's `Write`

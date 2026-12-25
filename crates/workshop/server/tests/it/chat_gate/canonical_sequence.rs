@@ -4,8 +4,7 @@
 
 use super::*;
 
-/// GATE 11 - the operator's message. The chat reads it through
-/// `tasks.receive()`: the log shows each wait on its inbox as
+/// GATE 11 - the operator's message. The log shows each wait as
 /// `awaiting_input`, the message frames as the operator's `user_message`
 /// rather than a tool result, and the model receives the text as typed.
 #[tokio::test]
@@ -160,13 +159,9 @@ async fn gate_a_conversation_round_advertises_the_file_tools() {
     socket.close().await;
 }
 
-/// GATE 14 - the shell. The chat requires the `bash` Pack and offers it
-/// between `std` and `web`, so each round's tool list holds `Shell`
-/// itself, after the file tools and before the web tools. A tool the
-/// model could only find through the discovery tools would not be in
-/// the list.
+/// GATE 14 - native chat renders Packs in Pack id order: bash, std, web.
 #[tokio::test]
-async fn gate_a_conversation_round_advertises_the_shell_after_the_file_tools() {
+async fn gate_a_conversation_round_advertises_the_shell_in_pack_order() {
     let server = spawn_chat_server(&["test-model"]).await;
     let mut socket = connect_chat(&server.ws_base).await;
     let _session = launch_chat(&mut socket).await;
@@ -193,19 +188,19 @@ async fn gate_a_conversation_round_advertises_the_shell_after_the_file_tools() {
         };
         let shell = place("Shell");
         for wire in ["Read", "ListDir", "Grep"] {
-            assert!(place(wire) < shell, "{wire} comes before Shell: {names:?}");
-        }
-        for wire in ["web_fetch", "web_search"] {
             assert!(shell < place(wire), "Shell comes before {wire}: {names:?}");
+            for web in ["web_fetch", "web_search"] {
+                assert!(
+                    place(wire) < place(web),
+                    "{wire} comes before {web}: {names:?}"
+                );
+            }
         }
     }
     socket.close().await;
 }
 
-/// GATE 12 - web tools. The chat's `## Conversation` section offers the
-/// `web` Pack, so the rounds its model loop sends advertise the
-/// Pack's fetch and search tools; an offer above that heading would not
-/// reach them.
+/// GATE 12 - native chat offers the web Pack's fetch and search tools.
 #[tokio::test]
 async fn gate_a_conversation_round_advertises_the_web_tools() {
     let server = spawn_chat_server(&["test-model"]).await;

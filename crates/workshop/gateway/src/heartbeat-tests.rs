@@ -148,7 +148,7 @@ async fn shutdown_cancels_a_stalled_refresh() {
     let app = axum::Router::new()
         .route("/health", get(|| async { StatusCode::OK }))
         .route(
-            "/v1/models",
+            "/admin/profiles",
             get({
                 let refreshing = Arc::clone(&refreshing);
                 move || {
@@ -157,7 +157,6 @@ async fn shutdown_cancels_a_stalled_refresh() {
                 }
             }),
         )
-        .route("/admin/profiles", get(std::future::pending::<StatusCode>))
         .route("/admin/status", get(std::future::pending::<StatusCode>));
     let base_url = serve(app).await;
     let mut recorder = StatusRecorder::new();
@@ -170,7 +169,7 @@ async fn shutdown_cancels_a_stalled_refresh() {
     );
 
     assert_eq!(recorder.next_label().await, CONNECTED_LABEL);
-    notified(&refreshing, "catalog refresh reaches gateway").await;
+    notified(&refreshing, "profile refresh reaches Gateway").await;
     tokio::time::timeout(Duration::from_secs(5), heartbeat.shutdown())
         .await
         .expect("shutdown cancels stalled refresh");

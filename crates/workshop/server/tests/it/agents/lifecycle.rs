@@ -226,12 +226,16 @@ async fn prompt_files_neither_shadow_chat_nor_create_a_launch_target() {
 #[tokio::test]
 async fn chat_setup_failure_releases_the_socket_and_notifies_other_tabs() {
     let dir = tempfile::TempDir::new().expect("tempdir");
-    // The embedded chat requires the shipped Packs.
-    let config = test_config(&echo_gateway().await, dir.path());
-    let (state, base) = spawn_router(&config).await;
-    state
-        .catalog()
-        .publish(vec![json!({"id":"test-model","object":"model"})]);
+    // An empty Plugin directory is valid. A broken library fails setup
+    // after the launch acknowledgement and before the first wait.
+    let plugins = dir.path().join("broken-plugins");
+    std::fs::create_dir(&plugins).expect("fixture directory");
+    let library = format!("broken{}", std::env::consts::DLL_SUFFIX);
+    std::fs::write(plugins.join(library), b"invalid library").expect("fixture library");
+    let mut config = chat_config(dir.path());
+    config.agents.plugins = Some(plugins);
+    let provider = agent_provider(post(echo_completions)).await;
+    let (_state, base) = spawn_direct_router(&config, &provider).await;
     let mut socket = connect(&base).await;
     let mut other = connect(&base).await;
     let session = launch(&mut socket).await;
@@ -262,7 +266,8 @@ async fn a_fresh_process_reopens_the_workspace_with_empty_chat_history() {
     const STATE_DIR: &str = "WORKSHOP_TEST_STATE_DIR";
     if let Ok(session) = std::env::var(PRIOR_SESSION) {
         let dir = std::path::PathBuf::from(std::env::var_os(STATE_DIR).expect("test directory"));
-        let (base, state) = serve_agents_in(&echo_gateway().await, &dir).await;
+        let provider = agent_provider(post(echo_completions)).await;
+        let (base, state) = serve_agents_in(&provider, &dir).await;
         assert!(
             state.reopen_last_workspace().await,
             "the same workspace reopens"

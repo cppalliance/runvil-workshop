@@ -1,6 +1,6 @@
 // The shared model-selection state. App-aware and DOM-free: the
 // composition root constructs one instance, injecting the socket's
-// select command and catalog push, and the agent toolbar's model picker
+// model commands and catalog push, and the agent toolbar's model picker
 // reads it through the service registry; consumers read the state
 // directly or subscribe to the change events.
 //
@@ -9,9 +9,8 @@
 // nothing. State changes only when the server's workbench snapshot
 // arrives - whoever handles the socket's onWorkbench calls
 // applySelected(frame.selected), which never sends, so a snapshot can
-// never echo back onto the wire. The catalog follows the injected
-// onModels push, so a gateway returning after an outage heals a
-// boot-time empty catalog in place.
+// never echo back onto the wire. A refresh requests another catalog;
+// the current catalog stays usable while discovery runs.
 
 import { Emitter, type Event } from "@workshop/platform/event";
 import { Disposable } from "@workshop/platform/lifecycle";
@@ -25,6 +24,10 @@ import { createServiceToken, type ServiceToken } from "@workshop/platform/servic
 export class ModelService extends Disposable {
   private _models: readonly CatalogModel[] = [];
   private _current = "";
+  private _refreshing = false;
+
+  private readonly _onDidChangeRefreshing = this._register(new Emitter<boolean>());
+  readonly onDidChangeRefreshing = this._onDidChangeRefreshing.event;
 
   private readonly _onDidChangeModels = this._register(
     new Emitter<readonly CatalogModel[]>(),
@@ -43,10 +46,12 @@ export class ModelService extends Disposable {
    * @param onModels The socket's catalog push (WorkshopSocket.onModels);
    * when given, the service subscribes itself, so a pushed catalog
    * refreshes the state without composition-root wiring.
+   * @param sendRefresh Requests a fresh catalog over the same socket.
    */
   constructor(
     private readonly sendSelect: (id: string) => boolean,
     onModels?: Event<readonly CatalogModel[]>,
+    private readonly sendRefresh: () => boolean = () => false,
   ) {
     super();
     if (onModels !== undefined) {
@@ -64,12 +69,38 @@ export class ModelService extends Disposable {
     return this._current;
   }
 
+  /** A catalog can change before the matching selection snapshot arrives. */
+  get hasSelectedModel(): boolean {
+    return this._current !== "" && this._models.some((model) => model.id === this._current);
+  }
+
+  get refreshing(): boolean {
+    return this._refreshing;
+  }
+
+  /** All tabs share the server's one outstanding refresh per connection. */
+  refresh(): void {
+    if (!this._refreshing && this.sendRefresh()) {
+      this._refreshing = true;
+      this._onDidChangeRefreshing.fire(true);
+    }
+  }
+
+  /** A full catalog, refusal or disconnect releases the refresh control. */
+  finishRefresh(): void {
+    if (this._refreshing) {
+      this._refreshing = false;
+      this._onDidChangeRefreshing.fire(false);
+    }
+  }
+
   /**
    * Records a catalog. The selection is untouched: the server owns it and
    * reconciles it against the new catalog in its next workbench snapshot.
    */
   setModels(entries: readonly CatalogModel[]): void {
     this._models = entries;
+    this.finishRefresh();
     this._onDidChangeModels.fire(entries);
   }
 

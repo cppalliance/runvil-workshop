@@ -14,10 +14,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use runvil::model::ModelRole;
-use runvil::packs::{PackId, PackRef};
-use runvil::prompt::RoleRequirements;
-use runvil::{Prompt, ToolInfo};
+use runvil_engine_types::packs::{PackId, PackRef};
+use runvil_prompt::{Prompt, RoleRequirements};
+use runvil_types::{ModelRole, ToolInfo};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
@@ -52,7 +51,7 @@ struct ContractResponse<'a> {
     max_tool_iterations: Option<u32>,
     /// The declared Packs, in declaration order.
     uses: Vec<PackDto<'a>>,
-    /// The declared model roles, sorted by label.
+    /// The declared model roles, in [`ModelRole::ALL`] order.
     models: Vec<ModelDto>,
 }
 

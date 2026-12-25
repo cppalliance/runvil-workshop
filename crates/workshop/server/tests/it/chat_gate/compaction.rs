@@ -50,7 +50,7 @@ fn compacting_completions(captured: &CapturedRequests, body: &str) -> Response {
         .lock()
         .expect("the capture lock is healthy")
         .push(request.clone());
-    let model = request["model"].as_str().unwrap_or("test-model").to_owned();
+    let model = request["model"].as_str().expect("upstream model name");
     let messages = request["messages"]
         .as_array()
         .expect("the request includes a messages array");
@@ -66,68 +66,13 @@ fn compacting_completions(captured: &CapturedRequests, body: &str) -> Response {
         return (StatusCode::BAD_REQUEST, axum::Json(refusal)).into_response();
     }
     if is_summary_request(&request) {
-        return reply_stream(&model, "summary");
+        return reply_stream(model, "summary");
     }
     let last = messages
         .last()
         .and_then(|message| message["content"].as_str())
         .expect("the request includes a user message");
-    echo_stream(&model, last)
-}
-
-/// Spawns the gate server over the compacting mock, with `test-model` in
-/// the retained catalog and selected in the menu.
-async fn spawn_compacting_server() -> GateServer {
-    let captured = CapturedRequests::default();
-    let mock = Arc::clone(&captured);
-    let gateway_url = spawn_gateway(
-        Router::new()
-            .route(
-                "/v1/chat/completions",
-                post(move |body: String| {
-                    let captured = Arc::clone(&mock);
-                    async move { compacting_completions(&captured, &body) }
-                }),
-            )
-            .route("/v1/models", typed_catalog(&["test-model"])),
-    )
-    .await;
-    spawn_over_gateway(
-        &gateway_url,
-        captured,
-        &["test-model"],
-        Some("test-model"),
-        Vec::new(),
-    )
-    .await
-}
-
-/// Collects frames until the `agent_message` event holding `reply`
-/// arrives, refusing error frames and any wait on the inbox before it.
-/// Any other message, such as the summary round's own reply, is skipped.
-async fn collect_reply(socket: &mut JsonSocket, reply: &str) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let frame = socket.recv_json().await;
-            match frame["type"].as_str() {
-                Some("agent_event")
-                    if frame["event"]["kind"] == "agent_message"
-                        && frame["event"]["content"] == reply =>
-                {
-                    break;
-                }
-                Some("agent_event") if is_awaiting(&frame) => {
-                    panic!("the chat waits again only after the reply: {frame}")
-                }
-                Some("error") => {
-                    panic!("no error frame may come between the reply's frames: {frame}")
-                }
-                _ => {}
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("the turn delivers the reply `{reply:.40}` within the deadline"));
+    echo_stream(model, last)
 }
 
 /// GATE 13 - context overflow. Once the conversation outgrows the
@@ -136,13 +81,11 @@ async fn collect_reply(socket: &mut JsonSocket, reply: &str) {
 /// answers on the retry; every later turn answers the same way.
 #[tokio::test]
 async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
-    let server = spawn_compacting_server().await;
+    let server = spawn_gate(&["test-model"], Vec::new(), compacting_completions).await;
     let mut socket = connect_chat(&server.ws_base).await;
     let _session = launch_chat(&mut socket).await;
 
-    // The typed catalog's 200,000-token window keeps the precheck quiet,
-    // so only the mock's message limit overflows: from turn 3 on, the
-    // uncompacted history carries more than four messages. The long turn
+    // From turn 3 on the uncompressed request exceeds four messages. The long turn
     // is two-byte characters, so its capped excerpt must end on a
     // character boundary for the summary request to be valid UTF-8.
     let long = "é".repeat(50_000);
@@ -161,7 +104,14 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
                 "the overflowed round surfaces as a failed model turn: {error}"
             );
         }
-        collect_reply(&mut socket, &format!("echo:{input}")).await;
+        let turn = collect_turn(&mut socket).await;
+        assert!(turn.waits.is_empty());
+        let expected = format!("echo:{input}");
+        assert_eq!(delta_text(&turn), expected, "the summary stays private");
+        assert_eq!(
+            turn.events.last().expect("reply")["event"]["content"],
+            expected
+        );
     }
 
     {
@@ -174,8 +124,10 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
         let summaries: Vec<usize> = (0..requests.len())
             .filter(|&index| is_summary_request(&requests[index]))
             .collect();
-        assert_eq!(summaries.len(), 2, "each overflowing turn summarizes once");
-        for index in summaries {
+        assert_eq!(summaries, [3, 6], "each overflowing turn summarizes once");
+        for (index, previous, current) in [(3, "second", "third"), (6, "third", "fourth")] {
+            assert_eq!(requests[index]["model"], "test-model");
+            assert!(requests[index].get("tools").is_none());
             for (_, content) in role_content_pairs(&requests[index]) {
                 assert!(
                     content.len() < 4_000,
@@ -187,15 +139,14 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
             let retry = requests
                 .get(index + 1)
                 .expect("the retried round follows the summary request");
-            let first = role_content_pairs(retry)
-                .into_iter()
-                .next()
-                .expect("the retried round sends messages");
-            assert_eq!(first.0, "user", "the retry opens with the summary record");
-            assert!(
-                first.1.starts_with(SUMMARY),
-                "the retry opens with the summary of the earlier turns: {}",
-                first.1
+            assert_eq!(
+                role_content_pairs(retry),
+                [
+                    pair("user", &format!("{SUMMARY}summary\n\n{previous}")),
+                    pair("assistant", &format!("echo:{previous}")),
+                    pair("user", current),
+                ],
+                "the retry keeps the last two turns after the private summary"
             );
         }
     }

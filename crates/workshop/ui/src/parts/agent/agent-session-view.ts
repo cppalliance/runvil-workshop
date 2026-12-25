@@ -69,7 +69,7 @@ interface PopupError {
  * through; a view built without one mounts none. The box is always
  * editable; send stays disabled until the agent first waits or works and
  * again once its run ends, and a configured model service marks the send
- * action blocked until its current selection is non-empty. A send hands
+ * action blocked until its selected model is available. A send hands
  * the operator's message to the service, clears the box on success, and
  * pins the feed to the bottom.
  */
@@ -136,6 +136,9 @@ export class AgentSessionView extends Disposable {
     const outer = document.createElement("div");
     outer.className = "ws-agent-session__outer";
     outer.appendChild(chatBox.element);
+    if (this.toolbar !== null) {
+      outer.appendChild(this.toolbar.modelSetup);
+    }
     this.element.append(this.transcript.element, outer);
 
     // Element-owned listeners die with the elements; only service
@@ -180,6 +183,7 @@ export class AgentSessionView extends Disposable {
     this._register(this.service.onDidChangeStarted(() => this.renderInputState()));
     if (this.modelService !== undefined) {
       this._register(this.modelService.onDidChangeCurrent(() => this.renderInputState()));
+      this._register(this.modelService.onDidChangeModels(() => this.renderInputState()));
     }
 
     /* Dictation port: setup opens a Realtime socket even before a press.
@@ -272,7 +276,7 @@ export class AgentSessionView extends Disposable {
       action: generating
         ? "stop"
         : this.service.started
-          ? this.modelService === undefined || this.modelService.current !== ""
+          ? this.modelService?.hasSelectedModel !== false
             ? "send"
             : "send-blocked"
           : "idle",
@@ -392,7 +396,8 @@ export class AgentSessionView extends Disposable {
     if (this.sessionRetry !== null) {
       error.tryAgain = "enabled";
     } else if (this.lastUserText() !== null) {
-      error.tryAgain = this.service.started ? "enabled" : "disabled";
+      error.tryAgain =
+        this.service.started && this.modelService?.hasSelectedModel !== false ? "enabled" : "disabled";
     }
     this.chatBox.update({ error });
   }
@@ -404,7 +409,7 @@ export class AgentSessionView extends Disposable {
       return;
     }
     const text = this.lastUserText();
-    if (text === null || !this.service.started) {
+    if (text === null || !this.service.started || this.modelService?.hasSelectedModel === false) {
       return;
     }
     // this.stt.discardIfRecording();
@@ -426,8 +431,13 @@ export class AgentSessionView extends Disposable {
     if (text === "") {
       return;
     }
-    if (this.modelService !== undefined && this.modelService.current === "") {
-      this.status.showLocal("Select a model before sending.", "info");
+    if (this.modelService?.hasSelectedModel === false) {
+      this.status.showLocal(
+        this.modelService.models.length === 0
+          ? "Run runvil login in a terminal, then choose Refresh models."
+          : "Select a model before sending.",
+        "info",
+      );
       return;
     }
     // Dictation port: read before discarding, which restores the pre-take text.

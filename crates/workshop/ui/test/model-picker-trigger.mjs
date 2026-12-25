@@ -2,16 +2,16 @@
 // button showing the selected model's id and a 9px chevron, with the tooltip
 // "Switch Model (Ctrl+/)". Clicking (or open(), which Ctrl+/ calls) opens a
 // DropdownMenu of the ModelService catalog on the composer's menu surface with
-// a check-only selection, 230px wide and at most 320px tall, reading "No models
-// found" when the catalog is empty; picking one sends the select command
+// a check-only selection, 230px wide and at most 320px tall. Empty catalogs
+// offer login guidance and refresh; picking a model sends the select command
 // through the service and leaves the label for the server's confirming
 // snapshot. The trigger re-renders when the service's selection changes (a
 // catalog change leaves the label alone); dispose()
 // closes an open menu and unsubscribes. The stylesheet's side - 20px tall, a
 // 4px radius, 6px side padding, 13px/18px secondary text, an 8% hover fill, the
 // chevron at 0.7 - is read from the source text. The service under test is a
-// real ModelService with a recording send function - its constructor takes
-// nothing else. Runs under the shared leak check: an undisposed trigger or
+// real ModelService with recording send functions. Runs under the shared
+// leak check: an undisposed trigger or
 // service fails.
 // Run: node test/model-picker-trigger.mjs
 import { readFile, writeFile } from "node:fs/promises";
@@ -134,8 +134,9 @@ await assertNoLeaks(lifecycle, async () => {
     check("clicking the trigger opens the dropdown", menuEl() !== null);
     const items = menuItems();
     check(
-      "the dropdown lists the catalog in order",
-      items.length === 2 &&
+      "the dropdown lists the catalog in order and keeps Refresh models available",
+      items.length === 3 &&
+        items[2]?.textContent === "Refresh models" &&
         items[0]?.querySelector(".menu-item__label")?.textContent === "alpha" &&
         items[1]?.querySelector(".menu-item__label")?.textContent === "beta",
     );
@@ -176,23 +177,57 @@ await assertNoLeaks(lifecycle, async () => {
 
   {
     const sent = [];
-    const service = new ModelService((id) => (sent.push(id), true));
+    let refreshes = 0;
+    const service = new ModelService(
+      (id) => (sent.push(id), true),
+      undefined,
+      () => (++refreshes, true),
+    );
     const trigger = new ModelPickerTrigger(service);
-    document.body.appendChild(trigger.element);
+    document.body.append(trigger.element, trigger.setup);
+    const button = trigger.setup.querySelector("button");
+    check(
+      "an empty picker offers a terminal command and a dedicated refresh button",
+      !trigger.setup.hidden && trigger.setup.querySelector("code")?.textContent === "runvil login" &&
+        button?.textContent === "Refresh models" && !button.disabled,
+    );
     trigger.element.click();
     const items = menuItems();
     check(
-      "an empty catalog lists a single no-models row",
-      items.length === 1 && items[0]?.textContent === "No models found",
+      "the empty menu also offers refresh and login guidance",
+      items.length === 1 && items[0]?.querySelector(".menu-item__label")?.textContent === "Refresh models" &&
+        items[0].textContent.includes("runvil login"),
     );
     items[0]?.click();
     check(
-      "the no-models row is inert",
-      sent.length === 0 && menuEl() === null,
+      "refresh requests discovery, focuses the trigger, and guards against duplicate requests",
+      refreshes === 1 && sent.length === 0 && menuEl() === null &&
+        document.activeElement === trigger.element && button.disabled,
     );
+    service.setModels([]);
+    check("an empty response lets the user retry", !button.disabled && !trigger.setup.hidden);
+    button.click();
+    trigger.open();
+    const menu = menuEl();
+    service.setModels([{ id: "west/chat" }, { id: "east/chat" }]);
+    service.applySelected("west/chat");
+    check(
+      "discovery updates the open menu and removes the setup message",
+      refreshes === 2 && menu === menuEl() && trigger.setup.hidden &&
+        menuItems()[0]?.getAttribute("aria-current") === "true" &&
+        menuItems()[1]?.textContent === "east/chat",
+    );
+    menuItems()[1].click();
+    check("selection sends the entire endpoint/model slug", sent.join() === "east/chat");
+    check("the trigger waits for server confirmation", labelOf(trigger) === "west/chat");
+    service.applySelected("east/chat");
+    check("the server's selection reaches the picker", labelOf(trigger) === "east/chat");
     trigger.dispose();
+    button.click();
+    check("disposing the picker unwires refresh", refreshes === 2);
     service.dispose();
     trigger.element.remove();
+    trigger.setup.remove();
   }
 
   // --- Selection sends the command through the service ------------------------

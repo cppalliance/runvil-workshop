@@ -43,7 +43,8 @@ const bundle = await esbuild.build({
       export { CONTEXT_KEY_SERVICE } from "@workshop/platform/context-key-service";
       export { KeybindingsRegistry } from "@workshop/platform/keybinding-registry";
       export { resolvePanelContent } from "@workshop/platform/panel-registry";
-      export { getService } from "@workshop/platform/service-registry";
+      export { getService, registerService } from "@workshop/platform/service-registry";
+      export { ModelService, MODEL_SERVICE } from "./src/services/model-service.ts";
       export { KeybindingDispatcher } from "./src/parts/layout/keybinding-dispatcher.ts";
       export { bindActiveEditorKey, groupOfZone, initZones, openInZone } from "./src/parts/layout/zones.ts";
       export { createPanelComponent, createPanelTabComponent, PANEL_TAB } from "./src/parts/layout/panel-types.ts";
@@ -166,6 +167,9 @@ const {
   KeybindingsRegistry,
   resolvePanelContent,
   getService,
+  registerService,
+  ModelService,
+  MODEL_SERVICE,
   KeybindingDispatcher,
   bindActiveEditorKey,
   groupOfZone,
@@ -477,6 +481,13 @@ check(
     groupOfZone("right").api.isVisible === false &&
     contextKeys.getValue("auxiliaryBarVisible") === false,
 );
+
+let refreshes = 0;
+const models = new ModelService(() => true, undefined, () => (++refreshes, true));
+registerService(MODEL_SERVICE, () => models);
+await Commands.execute("composer.refreshModels");
+check("Refresh models works with the chat pane closed", refreshes === 1);
+models.setModels([{ id: "local/chat" }]);
 
 // With no chat open, Open Chat opens one, reveals the zone, and focuses its composer.
 await Commands.execute("workbench.action.chat.open");

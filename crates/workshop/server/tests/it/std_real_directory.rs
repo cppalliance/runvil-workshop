@@ -17,11 +17,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use runvil::effect::{ToolCallOrigin, ToolCaller};
-use runvil::harness::{HostResources, PluginReport, insert_plugin_dir};
-use runvil::plugin::{Pack, PackRegistry, ToolContext, ToolFiles};
-use runvil::vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
-use runvil::{BoxFuture, OutputTrust, ToolId, ToolOutput};
+use harness_plugin_loader::{HostResources, insert_plugin_dir};
+use runvil_engine_types::tools::{OutputTrust, ToolCallOrigin, ToolCaller, ToolId, ToolOutput};
+use runvil_plugin::{Pack, PackRegistry, ToolContext, ToolFiles};
+use runvil_types::BoxFuture;
+use runvil_vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
 
 use crate::common::plugin_dir;
@@ -75,14 +75,13 @@ fn seeded_directory() -> tempfile::TempDir {
     directory
 }
 
-/// One run's instance of the Pack `runvil/std`, made by the std Plugin's
-/// library, loaded from the Plugin directory the tests share. The report
-/// keeps the Plugin loaded, so it comes back with the Pack.
+/// One run's instance of the Pack `runvil/std`, loaded from the Plugin
+/// directory the tests share. The Pack keeps its Plugin loaded.
 #[expect(
     clippy::expect_used,
     reason = "test helpers fail by panicking with the invariant named"
 )]
-fn std_pack() -> (Arc<dyn Pack>, PluginReport) {
+fn std_pack() -> Arc<dyn Pack> {
     let mut packs = PackRegistry::new();
     // The file tools work on the run's files alone, so the Plugins of the
     // directory get empty resources.
@@ -90,13 +89,12 @@ fn std_pack() -> (Arc<dyn Pack>, PluginReport) {
     assert!(report.failures().is_empty(), "{:?}", report.failures());
     let (_info, id, factory) = packs
         .into_entries()
-        .find(|(info, _, _)| info.fqn == "runvil/std")
+        .find(|(info, _, _)| info.fqn.as_ref() == "runvil/std")
         .expect("the std Plugin inserts its Pack");
-    let pack = factory
+    factory
         .expect("the Pack is usable")
         .new_pack(&id)
-        .expect("the Pack instance is made");
-    (pack, report)
+        .expect("the Pack instance is made")
 }
 
 /// Drives a future to its output, polling again after each `Pending`.
@@ -144,7 +142,7 @@ fn list_find_read_a_window_and_read_the_next_one_by_the_trailer_offset() {
     let access = vfs
         .acquire(Origin::new("std real directory"))
         .expect("the run acquires the filesystem");
-    let (pack, _report) = std_pack();
+    let pack = std_pack();
 
     let listing = call(&*pack, &access, "dir", json!({ "target_directory": "/" }));
     assert_eq!(listing.trust(), OutputTrust::Trusted);
@@ -203,7 +201,7 @@ fn write_makes_a_file_str_replace_edits_it_and_delete_removes_it() {
     let access = vfs
         .acquire(Origin::new("std real directory"))
         .expect("the run acquires the filesystem");
-    let (pack, _report) = std_pack();
+    let pack = std_pack();
     let note = directory.path().join("notes").join("todo.md");
     let on_disk = || std::fs::read_to_string(&note).expect("the real file is read");
 

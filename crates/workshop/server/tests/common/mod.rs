@@ -1,7 +1,7 @@
 //! Shared helpers for the workshop server integration tests: an in-process
 //! spawn fixture over [`workshop_server::spawn`], a router-level fixture
-//! over composed state, the SSE echo and typed catalog mock gateways
-//! serve, a typed JSON WebSocket client over tokio-tungstenite, and the
+//! over composed state, a loopback OpenAI provider, a typed JSON
+//! WebSocket client over tokio-tungstenite, and the
 //! `/agents/ws` connect-and-launch pair.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions and
@@ -17,15 +17,17 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
-use axum::http::header;
+use axum::Router;
+use axum::http::{StatusCode, header};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{MethodRouter, get};
+use axum::routing::MethodRouter;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use workshop_server::fixtures::state_with_gateway;
+use workshop_server::fixtures::{state_with_direct, state_with_gateway};
 use workshop_server::{
     AgentsConfig, AppState, Config, GatewayConfig, ResolvedGateway, ServerConfig, ServerHandle,
     router,
@@ -35,10 +37,8 @@ use workshop_server::{
 /// for a slow CI runner, far below any test's own deadline.
 pub(crate) const RECV_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The name of each library Plugin Workshop ships, as Cargo names its
-/// library: the std Plugin's, the bashkit Plugin's, the web Plugin's, and
-/// the urls Plugin's.
-const PLUGIN_LIBRARIES: [&str; 4] = ["plugin_std", "plugin_bashkit", "plugin_web", "plugin_urls"];
+/// The three native tool libraries shipped with chat.
+const PLUGIN_LIBRARIES: [&str; 3] = ["plugin_std", "plugin_bashkit", "plugin_web"];
 
 /// A Plugin directory that holds the library of each Plugin Workshop
 /// ships and nothing else, for a server whose agents declare `std`,
@@ -62,7 +62,7 @@ pub(crate) fn plugin_dir() -> PathBuf {
 fn make_plugin_dir() -> PathBuf {
     let exe = std::env::current_exe().expect("the test executable has a path");
     let beside = exe.parent().expect("the test executable has a directory");
-    let directory = beside.join("workshop-server-plugins");
+    let directory = beside.join("workshop-server-chat-plugins");
     std::fs::create_dir_all(&directory).expect("the Plugin directory is made");
     for library in PLUGIN_LIBRARIES {
         let file = format!("{DLL_PREFIX}{library}{DLL_SUFFIX}");
@@ -258,6 +258,62 @@ pub(crate) async fn serve_router(state: &AppState) -> String {
     format!("ws://{addr}")
 }
 
+/// Chat has a separate provider endpoint. Keep Gateway controls pointed at
+/// a different, unused loopback port so they cannot serve a chat request.
+pub(crate) fn chat_config(state_dir: &Path) -> Config {
+    let mut config = test_config("http://127.0.0.1:1", state_dir);
+    config.agents.plugins = Some(plugin_dir());
+    config
+}
+
+const PROVIDER_KEY: &str = "mock-direct-key";
+
+/// Start the full router with an in-memory login and real model discovery.
+pub(crate) async fn spawn_direct_router(config: &Config, base_url: &str) -> (AppState, String) {
+    let state = state_with_direct(config, base_url, PROVIDER_KEY)
+        .await
+        .expect("the fixture provider lists chat models");
+    let base = serve_router(&state).await;
+    (state, base)
+}
+
+/// Both discovery and inference must authenticate with the fixture login.
+async fn authorize_provider(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Result<Response, StatusCode> {
+    if request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        == Some(PROVIDER_KEY)
+    {
+        Ok(next.run(request).await)
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+/// Serve only OpenAI's model listing and chat completions on loopback.
+pub(crate) async fn spawn_provider(models: MethodRouter, completions: MethodRouter) -> String {
+    let provider = Router::new()
+        .route("/v1/models", models)
+        .route("/v1/chat/completions", completions)
+        .layer(middleware::from_fn(authorize_provider));
+    let (addr, _task) = workshop_support::fixtures::serve(provider).await;
+    format!("http://{addr}/v1")
+}
+
+/// The provider lists upstream names. Workshop adds the route prefix.
+pub(crate) fn provider_models(ids: &[&str]) -> serde_json::Value {
+    let data: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"id": id, "object": "model", "context": 200_000}))
+        .collect();
+    json!({"object": "list", "data": data})
+}
+
 /// One SSE data line holding `event`.
 pub(crate) fn sse_line(event: &serde_json::Value) -> String {
     format!("data: {event}\n\n")
@@ -270,6 +326,9 @@ pub(crate) fn sse_chunk(
     finish: &serde_json::Value,
 ) -> serde_json::Value {
     json!({
+        "id": "chatcmpl-fixture",
+        "object": "chat.completion.chunk",
+        "created": 1,
         "model": model,
         "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }],
     })
@@ -301,23 +360,28 @@ pub(crate) fn echo_stream(model: &str, text: &str) -> Response {
     ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
 }
 
-/// The typed `/v1/models` route a launch resolves the menu selection
-/// through, listing `ids` in order. Every entry is a chat model whose
-/// window clears the built-in chat's declared minimum, so a test pins
-/// the Host's wiring rather than a refused binding.
-pub(crate) fn typed_catalog(ids: &'static [&'static str]) -> MethodRouter {
-    get(move || async move {
-        let data: Vec<serde_json::Value> = ids
-            .iter()
-            .map(|id| {
-                json!({
-                    "id": id, "object": "model", "kind": "chat", "description": id,
-                    "context": 200_000, "thinking": "never",
-                })
-            })
-            .collect();
-        axum::Json(json!({ "object": "list", "data": data }))
-    })
+/// A single function call, streamed in the provider's Chat Completions format.
+pub(crate) fn call_round(
+    model: &str,
+    id: &str,
+    name: &str,
+    arguments: &serde_json::Value,
+) -> Response {
+    let null = serde_json::Value::Null;
+    let call = json!({ "tool_calls": [{
+        "index": 0, "id": id, "type": "function",
+        "function": { "name": name, "arguments": arguments.to_string() },
+    }] });
+    let mut sse = String::new();
+    for event in [
+        sse_chunk(model, &json!({ "role": "assistant" }), &null),
+        sse_chunk(model, &call, &null),
+        sse_chunk(model, &json!({}), &json!("tool_calls")),
+    ] {
+        sse.push_str(&sse_line(&event));
+    }
+    sse.push_str("data: [DONE]\n\n");
+    ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
 }
 
 /// A typed JSON WebSocket client: JSON and control frames out, JSON frames

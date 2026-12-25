@@ -30,13 +30,13 @@ export interface StatusFrame {
   busy: boolean;
 }
 
-/** One entry of the gateway's model catalog, as fetched or pushed. */
+/** A model's id is its full endpoint/model slug. */
 export interface CatalogModel {
   id: string;
   description?: string;
 }
 
-/** A pushed model catalog, sent when the gateway comes back after an outage. */
+/** A complete model catalog, including an empty list after failed discovery. */
 export interface ModelsFrame {
   type: "models";
   models: CatalogModel[];
@@ -45,9 +45,8 @@ export interface ModelsFrame {
 /**
  * One pushed workbench snapshot: the server-owned Model-menu state.
  * Absent options are `null`, never omitted keys - every push is the
- * complete menu state. The server computes `chat_ready` (catalog
- * non-empty, a model selected, no switch in flight, gateway reachable);
- * the UI never derives it. `switching` names the target when it is a
+ * complete menu state. The server computes `chat_ready`.
+ * `switching` names the target when it is a
  * profile; `switch_in_flight` is true for any in-flight target,
  * including no profile.
  */
@@ -75,6 +74,11 @@ export interface WorkbenchFrame {
 export interface SelectModelFrame {
   type: "select_model";
   model: string;
+}
+
+/** Ask Workshop to reread the provider configuration and publish a catalog. */
+export interface RefreshModelsFrame {
+  type: "refresh_models";
 }
 
 /**
@@ -438,8 +442,11 @@ const isAgentEvent = shape<AgentEvent>({
   metrics: optional(isCallMetrics),
 });
 
+const isErrorFrame = frame<ErrorFrame>("error", { message: isString, id: isAnything });
+
 /** Guards for the frames /ws delivers, keyed by `type`. */
 export const WORKSHOP_FRAME_GUARDS = {
+  error: isErrorFrame,
   status: frame<StatusFrame>("status", {
     label: isString,
     description: isString,
@@ -480,7 +487,7 @@ export const AGENT_FRAME_GUARDS = {
     content: isString,
     reply: isNumber,
   }),
-  error: frame<ErrorFrame>("error", { message: isString, id: isAnything }),
+  error: isErrorFrame,
   discarded: frame<DiscardedFrame>("discarded", { session: isString }),
   discard_refused: frame<DiscardRefusedFrame>("discard_refused", {
     session: isString,

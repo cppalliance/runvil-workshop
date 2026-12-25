@@ -105,6 +105,35 @@ await assertNoLeaks(lifecycle, () => {
     service.dispose();
   }
 
+  {
+    const states = [];
+    let attempts = 0;
+    const service = new ModelService(() => true, undefined, () => ++attempts > 1);
+    service.onDidChangeRefreshing((busy) => states.push(busy));
+    service.refresh();
+    check("a failed send permits immediate retry", !service.refreshing && states.length === 0);
+    service.refresh();
+    service.refresh();
+    check("tabs share one pending refresh", attempts === 2 && service.refreshing);
+    service.finishRefresh();
+    check("a refusal or disconnect frees the refresh control", !service.refreshing);
+    service.refresh();
+    service.setModels([]);
+    check("an empty result still settles refresh", !service.refreshing);
+    service.refresh();
+    service.applySelected("east/chat");
+    check("an early selection waits for its catalog", !service.hasSelectedModel);
+    service.setModels([{ id: "east/chat" }, { id: "west/chat" }]);
+    check("the matching catalog makes the confirmed model available", service.hasSelectedModel);
+    service.setModels([{ id: "west/chat" }]);
+    check(
+      "a replacement catalog waits for reconciliation even if the short names match",
+      !service.hasSelectedModel && service.current === "east/chat",
+    );
+    check("each pending refresh settles once", states.join() === "true,false,true,false,true,false");
+    service.dispose();
+  }
+
   // --- Disposed subscriptions receive nothing ---------------------------------
 
   {

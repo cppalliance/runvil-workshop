@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web", "crates/workshop/plugin-urls"]
+members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
 # crates/workshop is a manifestless container holding Workshop's crates.
 # Cargo prunes excluded subtrees from member globs, so a "crates/workshop/*"
 # glob beside the exclude below would match nothing; the container crates
@@ -10,7 +10,7 @@ exclude = ["crates/workshop"]
 # the server it embeds, and the server's facade: the rest compile on a
 # fresh macOS or Linux clone with no Node install and no Tauri system
 # packages. The desktop app is an explicit choice: `cargo build -p workshop`.
-default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web", "crates/workshop/plugin-urls"]
+default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
 
 [workspace.package]
 version = "0.3.1"
@@ -19,48 +19,42 @@ license = "BSL-1.0"
 repository = "https://github.com/cppalliance/runvil-workshop"
 
 [workspace.dependencies]
-# The Engine and the Harness, from their own repository, pinned by commit:
-# the `runvil` facade, which is the one crate a Host depends on, the
-# standard Gateway client, and the mcp Plugin, the one Rust Plugin that
-# Workshop links in. All three name one commit, because two commits would
-# be two copies of every type the crates share. `version` beside `git`
-# keeps cargo-deny's wildcard check quiet.
-runvil = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
-harness-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
-plugin-mcp = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "223ee143ff0c18b45277b0fcc68ad333fcddd64d" }
-# The safe layer over the C Plugin contract, version 0.11, from its own
-# repository, pinned by commit. Only the library Plugin crates under
-# `crates/workshop/` name it, for `export_plugin!`. The commit is the one
-# runvil-core pins the contract's `runvil-plugin-sys` at: that crate
-# sets `links`, so Cargo refuses two commits of the contract in one build.
-runvil-plugin-sdk = { version = "0.11.0", git = "https://github.com/cppalliance/runvil-plugin-api", rev = "651222ab5983b478bdcd775b36d76eeaee90de2b" }
+# The native client, Plugin loader and prompt types share one Agent commit
+# so that Cargo resolves a single copy of their common types. The `version`
+# beside each `git` keeps cargo-deny's wildcard check quiet.
+harness-plugin-loader = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-engine-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-keys = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-plugin = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-prompt = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+runvil-vfs = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "e3861dd8c62fe2b45635fbd386c1335609751315" }
+# The library wrappers and the linked MCP Plugin use the same SDK as the
+# loader. Its `runvil-plugin-sys` sets `links`, so Cargo checks the pin.
+runvil-plugin-sdk = { version = "0.14.0", git = "https://github.com/cppalliance/runvil-plugin-api", rev = "71ec7c01a1301587c0e1ae07197a781739fe290a" }
+# workshop-tools supplies the entry point for the linked MCP client.
+plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-mcp", rev = "5f2668a5c014c82b68d559b1dd465e27b829a3b7", default-features = false }
 # The std Plugin, from its own repository, pinned by commit, which must be
 # built against the contract commit above. default-features off drops its
 # own export of `runvil_plugin`, which `workshop-plugin-std` makes instead.
 # The key is `std-plugin` because that crate's own library is named
 # `plugin_std`, the name of the file Workshop ships.
-std-plugin = { package = "plugin-std", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-std", rev = "870c7e18b5f110a7568bc1ca8d96a92f67885895", default-features = false }
+std-plugin = { package = "plugin-std", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-std", rev = "c3826b4566ae4148898f1d56881dd2eaa15acb4a", default-features = false }
 # The bashkit Plugin, from its own repository, pinned by commit and built
 # against the same contract commit. default-features off drops its own
 # export of `runvil_plugin`, which `workshop-plugin-bashkit` makes
 # instead. The key is `bashkit-plugin` for the reason std's is
 # `std-plugin`: the crate's own library has the name of the file Workshop
 # ships, `plugin_bashkit`.
-bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-bashkit", rev = "b4f7e708eb17c6865a81a21d16306def95932b64", default-features = false }
+bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-bashkit", rev = "e4c3ed6cf3ee7bca61b2981908ddc973463b8fe2", default-features = false }
 # The web Plugin, from its own repository, pinned by commit and built
 # against the same contract commit. default-features off drops its own
 # export of `runvil_plugin`, which `workshop-plugin-web` makes instead.
 # The key is `web-plugin` for the reason std's is `std-plugin`: the
 # crate's own library has the name of the file Workshop ships,
 # `plugin_web`.
-web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "144aace4c41889488a62752fe7488d4f380b2966", default-features = false }
-# The urls Plugin, from its own repository, pinned by commit and built
-# against the same contract commit. default-features off drops its own
-# export of `runvil_plugin`, which `workshop-plugin-urls` makes instead.
-# The key is `urls-plugin` for the reason std's is `std-plugin`: the
-# crate's own library has the name of the file Workshop ships,
-# `plugin_urls`.
-urls-plugin = { package = "plugin-urls", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-urls", rev = "17c368eda83b624693866a44151ae3d4af0396a0", default-features = false }
+web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "6cd3e91a94f4aa619502ec5e825e18a4b4682d4f", default-features = false }
 workshop-gateway-discovery = { path = "crates/workshop/gateway-discovery" }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
@@ -69,6 +63,8 @@ workshop-menu = { path = "crates/workshop/menu" }
 workshop-protocol = { path = "crates/workshop/protocol" }
 workshop-status = { path = "crates/workshop/status" }
 workshop-support = { path = "crates/workshop/support" }
+workshop-tools = { path = "crates/workshop/tools" }
+workshop-turn = { path = "crates/workshop/turn" }
 workshop-registry = { path = "crates/workshop/registry" }
 workshop-workspace = { path = "crates/workshop/workspace" }
 workshop-agents = { path = "crates/workshop/agents" }
@@ -76,7 +72,6 @@ workshop-user-state = { path = "crates/workshop/user-state" }
 workshop-plugin-std = { path = "crates/workshop/plugin-std" }
 workshop-plugin-bashkit = { path = "crates/workshop/plugin-bashkit" }
 workshop-plugin-web = { path = "crates/workshop/plugin-web" }
-workshop-plugin-urls = { path = "crates/workshop/plugin-urls" }
 # default-features off: build-xtask's doctest scan reads only the core
 # event stream, never the `html` renderer or the `getopts` binary.
 pulldown-cmark = { version = "0.12", default-features = false }

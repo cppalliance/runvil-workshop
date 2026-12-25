@@ -4,14 +4,12 @@
 use std::error::Error;
 use std::path::Path;
 
-use runvil::vfs::{Access, FileType, Origin, VfsError, VfsRef};
-use workshop_registry::Registry;
+use runvil_vfs::{Access, FileType, Origin, VfsError, VfsRef};
+use serde_json::json;
 use workshop_support::MountConfig;
 
 use crate::agents::mounted as mount_configs;
-use crate::agents::tests::{
-    BASHKIT_LIBRARY, STD_LIBRARY, plugin_dir_of, run_prompt_over, server_host, serving,
-};
+use crate::agents::tests::{BASHKIT_LIBRARY, STD_LIBRARY, call, tools_for};
 #[cfg(windows)]
 use crate::agents::{C_DRIVE_MOUNT, C_DRIVE_SOURCE};
 
@@ -67,25 +65,6 @@ fn assert_dir_unchanged(dir: &Path) -> Outcome {
     assert_eq!(text, TEXT, "the page is as it was");
     assert!(!dir.join("new.md").exists());
     Ok(())
-}
-
-async fn run_mapped_prompt(
-    test: &str,
-    library: &str,
-    prompt: &str,
-    vfs: VfsRef,
-) -> Result<String, Box<dyn Error>> {
-    let (plugins, _library) = plugin_dir_of(test, library);
-    let host = server_host(
-        serving(prompt),
-        &Registry::new(),
-        None,
-        Some(plugins.path()),
-    );
-    match run_prompt_over(host, vfs).await {
-        Ok(Ok(final_text)) => Ok(final_text),
-        result => Err(format!("the prompt did not complete: {result:?}").into()),
-    }
 }
 
 #[test]
@@ -175,126 +154,66 @@ fn a_drives_root_maps_read_only_like_any_directory() -> Outcome {
     Ok(())
 }
 
-const PROMPT: &str = r"---
-name: sees-the-mapping
-description: lists and reads a mapped directory
-runvil: 0
-uses: [std]
----
-
-## Only
-
-```lua
-local listing = tools.call('std/dir', { target_directory = '/_runvil' })
-local page = tools.call('std/read', { path = '/_runvil/test/hello.md' })
-return listing .. '\n' .. page
-```
-";
-
 #[tokio::test]
-async fn a_prompt_sees_the_directory_mapped_under_the_runvil_mount() -> Outcome {
+async fn the_file_tools_list_and_read_the_mapped_directory() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
-    let final_text = run_mapped_prompt(
+    let (_plugins, tools) = tools_for(
         "sees-the-mapping",
-        STD_LIBRARY,
-        PROMPT,
+        &[STD_LIBRARY],
         mounted(directory.path()),
-    )
-    .await?;
-    assert!(final_text.contains("  - test/"), "{final_text}");
-    assert!(
-        final_text.contains("# Hello from a local page"),
-        "{final_text}"
     );
+    let listing = call(&tools, "ListDir", json!({"target_directory": "/_runvil"})).await?;
+    assert!(listing.contains("  - test/"), "{listing}");
+    let page = call(&tools, "Read", json!({"path": format!("{MOUNT}/{PAGE}")})).await?;
+    assert_eq!(page, TEXT);
     Ok(())
 }
-
-const CHANGING_PROMPT: &str = r"---
-name: changes-the-mapping
-description: tries to change a mapped directory
-runvil: 0
-uses: [std]
----
-
-## Only
-
-```lua
-local function refused(tool, arguments)
-  local ok, answer = pcall(tools.call, tool, arguments)
-  return ok and 'changed' or answer.message
-end
-return table.concat({
-  refused('std/write', { path = '/_runvil/test/new.md', contents = 'new' }),
-  refused('std/replace', { path = '/_runvil/test/hello.md', old_string = 'Hello', new_string = 'Goodbye' }),
-  refused('std/rm', { path = '/_runvil/test/hello.md' }),
-}, '\n')
-```
-";
 
 #[tokio::test]
 async fn the_file_tools_change_nothing_under_the_mapping() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
-    let final_text = run_mapped_prompt(
+    let (_plugins, tools) = tools_for(
         "changes-the-mapping",
-        STD_LIBRARY,
-        CHANGING_PROMPT,
+        &[STD_LIBRARY],
         mounted(directory.path()),
-    )
-    .await?;
-
-    let refusals: Vec<&str> = final_text.lines().collect();
-    assert_eq!(refusals.len(), 3, "one line for each tool: {final_text}");
-    for (refusal, path) in refusals.iter().zip([
-        "/_runvil/test/new.md",
-        "/_runvil/test/hello.md",
-        "/_runvil/test/hello.md",
-    ]) {
-        assert!(
-            refusal.ends_with(&format!("{path} is served read-only and cannot change")),
-            "{refusal}"
+    );
+    for (name, args) in [
+        (
+            "Write",
+            json!({"path": format!("{MOUNT}/new.md"), "contents":"new"}),
+        ),
+        (
+            "StrReplace",
+            json!({"path": format!("{MOUNT}/{PAGE}"), "old_string":"Hello", "new_string":"Goodbye"}),
+        ),
+        ("Delete", json!({"path": format!("{MOUNT}/{PAGE}")})),
+    ] {
+        let path = args["path"].as_str().expect("file path").to_owned();
+        // The std Pack returns a read-only refusal as model-visible text.
+        let refusal = call(&tools, name, args).await?;
+        assert_eq!(
+            refusal,
+            format!("{path} is served read-only and cannot change"),
+            "{name}"
         );
+        assert_dir_unchanged(directory.path())?;
     }
-    assert_dir_unchanged(directory.path())
+    Ok(())
 }
-
-const CHANGING_SHELL_PROMPT: &str = r#"---
-name: shells-into-the-mapping
-description: tries to change a mapped directory with the shell
-runvil: 0
-uses: [bash]
----
-
-## Only
-
-```lua
-return tools.call('bash/shell', {
-  command = 'echo new > /_runvil/test/new.md; echo "write $?"; '
-    .. 'rm /_runvil/test/hello.md; echo "remove $?"; '
-    .. 'echo kept > /scratch.txt; cat /scratch.txt',
-})
-```
-"#;
 
 #[tokio::test]
 async fn the_shell_changes_nothing_under_the_mapping_and_writes_beside_it() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
     let vfs = mounted(directory.path());
-    let final_text = run_mapped_prompt(
-        "shells-into-the-mapping",
-        BASHKIT_LIBRARY,
-        CHANGING_SHELL_PROMPT,
-        vfs.clone(),
-    )
-    .await?;
-
-    assert!(
-        final_text.contains("```\nwrite 1\nremove 1\nkept\n"),
-        "{final_text}"
-    );
+    let (_plugins, tools) = tools_for("shells-into-the-mapping", &[BASHKIT_LIBRARY], vfs.clone());
+    let text = call(&tools, "Shell", json!({
+        "command": "echo new > /_runvil/test/new.md; echo \"write $?\"; rm /_runvil/test/hello.md; echo \"remove $?\"; echo kept > /scratch.txt; cat /scratch.txt"
+    })).await?;
+    assert!(text.contains("```\nwrite 1\nremove 1\nkept\n"), "{text}");
     for path in ["/_runvil/test/new.md", "/_runvil/test/hello.md"] {
         assert!(
-            final_text.contains(&format!("{path} is served read-only and cannot change\n")),
-            "{final_text}"
+            text.contains(&format!("{path} is served read-only and cannot change\n")),
+            "{text}"
         );
     }
     assert_dir_unchanged(directory.path())?;
@@ -306,41 +225,26 @@ async fn the_shell_changes_nothing_under_the_mapping_and_writes_beside_it() -> O
     Ok(())
 }
 
-const SHELL_PROMPT: &str = r"---
-name: shells-over-the-mappings
-description: reads two mapped directories with the shell
-runvil: 0
-uses: [bash]
----
-
-## Only
-
-```lua
-return tools.call('bash/shell', {
-  command = 'ls /; cat /c/other.md /_runvil/test/hello.md',
-})
-```
-";
-
 #[tokio::test]
 async fn the_shell_reads_two_directories_mapped_into_its_run() -> Outcome {
     let first = dir_with_file(PAGE, TEXT)?;
     let second = dir_with_file(OTHER_PAGE, OTHER_TEXT)?;
     let vfs = mounted_all(&[(MOUNT, first.path()), (OTHER_MOUNT, second.path())]);
-    let final_text = run_mapped_prompt(
-        "shells-over-the-mappings",
-        BASHKIT_LIBRARY,
-        SHELL_PROMPT,
-        vfs,
+    let (_plugins, tools) = tools_for("shells-over-the-mappings", &[BASHKIT_LIBRARY], vfs);
+    let text = call(
+        &tools,
+        "Shell",
+        json!({
+            "command": "ls /; cat /c/other.md /_runvil/test/hello.md"
+        }),
     )
     .await?;
-
     assert!(
-        final_text.contains(
+        text.contains(
             "Exit code: 0\n\nCommand output:\n\n```\n_runvil\nc\n# Hello from another page\n\
              # Hello from a local page\n```"
         ),
-        "{final_text}"
+        "{text}"
     );
     Ok(())
 }

@@ -252,6 +252,14 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
         Some(packages(&[VOCABULARY]))
     );
     assert_eq!(
+        allowed_dependencies("workshop-tools"),
+        Some(packages(&[VOCABULARY]))
+    );
+    assert_eq!(
+        allowed_dependencies("workshop-turn"),
+        Some(packages(&[VOCABULARY, SERVICES]))
+    );
+    assert_eq!(
         allowed_dependencies("workshop-workspace"),
         Some(packages(&[VOCABULARY, SERVICES]))
     );
@@ -267,7 +275,6 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
         "workshop-plugin-std",
         "workshop-plugin-bashkit",
         "workshop-plugin-web",
-        "workshop-plugin-urls",
     ] {
         assert_eq!(
             allowed_dependencies(plugin),
@@ -276,4 +283,34 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
         );
     }
     assert_eq!(allowed_dependencies("gateway"), None);
+}
+
+#[test]
+fn only_tools_tests_may_load_library_plugins_outside_the_server() {
+    let manifest = toml::from_str(
+        "[dev-dependencies]\n\
+         workshop-plugin-web.workspace = true\n\
+         workshop-plugin-std.workspace = true\n\
+         workshop-turn.workspace = true\n\
+         [build-dependencies]\n\
+         workshop-plugin-bashkit.workspace = true\n\
+         [target.'cfg(windows)'.dependencies]\n\
+         web = { package = \"workshop-plugin-web\", path = \"../plugin-web\" }\n",
+    )
+    .expect("fixture manifest");
+    let mut checked = tier_checked_dependencies("workshop-tools", &manifest);
+    checked.sort();
+    assert_eq!(
+        checked,
+        [
+            "workshop-plugin-bashkit",
+            "workshop-plugin-web",
+            "workshop-turn"
+        ]
+    );
+    assert!(
+        tier_checked_dependencies("workshop-turn", &manifest)
+            .iter()
+            .any(|dep| dep == "workshop-plugin-std")
+    );
 }

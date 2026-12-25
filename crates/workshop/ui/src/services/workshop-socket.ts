@@ -1,7 +1,7 @@
 // The persistent workshop socket: one WebSocket to /ws delivers the
 // server's downstream JSON - unsolicited status, catalog, and workbench
-// pushes - and the inbound selection events (select_model,
-// switch_profile) the agent toolbar's picker and future profile surfaces
+// pushes - and the inbound menu events (select_model, refresh_models,
+// switch_profile) the agent toolbar's picker and profile surfaces
 // send. Chat goes over the /agents/ws socket (agent-socket.ts). The
 // frame shapes themselves live in protocol.ts.
 
@@ -9,7 +9,9 @@ import { Emitter, type Event } from "@workshop/platform/event";
 import { Disposable, toDisposable } from "@workshop/platform/lifecycle";
 import {
   type CatalogModel,
+  type ErrorFrame,
   narrowFrame,
+  type RefreshModelsFrame,
   type SelectModelFrame,
   type StatusFrame,
   type SwitchProfileFrame,
@@ -31,12 +33,13 @@ function defaultUrl(): string {
 export const BOOT_QUEUE_CAP = 32;
 
 type QueuedPush =
+  | { kind: "error"; frame: ErrorFrame }
   | { kind: "status"; frame: StatusFrame }
   | { kind: "models"; models: CatalogModel[] }
   | { kind: "workbench"; frame: WorkbenchFrame };
 
 /**
- * Unsolicited server pushes (status, models, workbench) that arrive before `ready()`
+ * Server pushes (status, models, workbench and errors) that arrive before `ready()`
  * is called are held in a queue bounded at `BOOT_QUEUE_CAP` (drop-oldest)
  * and replayed in arrival order when the composition root declares itself
  * ready - handlers attached at different points of boot would otherwise
@@ -49,6 +52,10 @@ export class WorkshopSocket extends Disposable {
   private readonly backoff = new ReconnectBackoff();
   private isReady = false;
   private readonly bootQueue: QueuedPush[] = [];
+
+  private readonly _onError = this._register(new Emitter<ErrorFrame>());
+  /** Discovery can fail at boot as well as in response to a menu action. */
+  readonly onError: Event<ErrorFrame> = this._onError.event;
 
   private readonly _onStatus = this._register(new Emitter<StatusFrame>());
   /** Fires for every unsolicited status frame; subscribing returns the severing disposable. */
@@ -165,6 +172,10 @@ export class WorkshopSocket extends Disposable {
     return this.sendFrame({ type: "select_model", model: id } satisfies SelectModelFrame);
   }
 
+  refreshModels(): boolean {
+    return this.sendFrame({ type: "refresh_models" } satisfies RefreshModelsFrame);
+  }
+
   /**
    * Sends one `switch_profile` event frame selecting a gateway profile,
    * or no profile for `null` (an explicit `null` name on the wire). The
@@ -199,10 +210,10 @@ export class WorkshopSocket extends Disposable {
       // A non-JSON frame is ignored; keep reading.
       return;
     }
-    // Error frames answer menu events; the server's status frames report
-    // the user-visible outcome, so they have no guard and drop silently.
     const frame = narrowFrame(WORKSHOP_FRAME_GUARDS, parsed, "/ws");
-    if (frame?.type === "status") {
+    if (frame?.type === "error") {
+      this.deliverPush({ kind: "error", frame });
+    } else if (frame?.type === "status") {
       this.deliverPush({ kind: "status", frame });
     } else if (frame?.type === "models") {
       this.deliverPush({ kind: "models", models: frame.models });
@@ -224,7 +235,9 @@ export class WorkshopSocket extends Disposable {
   }
 
   private emitPush(push: QueuedPush): void {
-    if (push.kind === "status") {
+    if (push.kind === "error") {
+      this._onError.fire(push.frame);
+    } else if (push.kind === "status") {
       this._onStatus.fire(push.frame);
     } else if (push.kind === "models") {
       this._onModels.fire(push.models);

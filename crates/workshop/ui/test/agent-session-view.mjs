@@ -1248,13 +1248,14 @@ await assertNoLeaks(lifecycle, async () => {
       wire.responses.length === 0 && input.getText() === "keep this draft",
     );
     check(
-      "click submission without a model shows the exact local selection status",
+      "the empty catalog explains how to configure and refresh models",
       isDeepStrictEqual(status.local.at(-1), {
-        label: "Select a model before sending.",
+        label: "Run runvil login in a terminal, then choose Refresh models.",
         severity: "info",
-      }),
+      }) && view.element.querySelector(".ws-model-setup button")?.textContent === "Refresh models",
     );
 
+    modelService.setModels([{ id: "local/alpha" }]);
     editorEl.dispatchEvent(
       new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
     );
@@ -1269,7 +1270,7 @@ await assertNoLeaks(lifecycle, async () => {
       status.local[1]?.severity === "info",
     );
 
-    modelService.applySelected("alpha");
+    modelService.applySelected("local/alpha");
     check(
       "selection arrival immediately lifts the send control gate",
       send.getAttribute("aria-disabled") === "false" && send.getAttribute("data-action") === "send",
@@ -1278,6 +1279,27 @@ await assertNoLeaks(lifecycle, async () => {
     check(
       "a later model selection makes the pending draft immediately submittable",
       isDeepStrictEqual(wire.responses, ["keep this draft"]) && input.getText() === "",
+    );
+
+    wire.fire.event("user_message", "keep this draft");
+    wire.fire.error("provider unavailable");
+    const retry = view.element.querySelector(".ws-chat-error__retry");
+    modelService.setModels([]);
+    retry.click();
+    check(
+      "the disappearing catalog blocks retry even before the selection clears",
+      retry.disabled && wire.responses.length === 1 && !view.element.querySelector(".ws-model-setup").hidden,
+    );
+    modelService.applySelected(null);
+    modelService.setModels([{ id: "other/alpha" }]);
+    check("retry waits for the server's replacement selection", retry.disabled);
+    modelService.applySelected("other/alpha");
+    input.setText("next draft");
+    retry.click();
+    check(
+      "retry works after recovery and preserves the next draft",
+      isDeepStrictEqual(wire.responses, ["keep this draft", "keep this draft"]) &&
+        input.getText() === "next draft" && view.element.querySelector(".ws-chat-error") === null,
     );
 
     view.dispose();
@@ -1367,8 +1389,8 @@ await assertNoLeaks(lifecycle, async () => {
     toolbar?.querySelector(".ws-model-picker-trigger")?.click();
     const modelItems = [...document.querySelectorAll(".menu-item")];
     check(
-      "the picker dropdown lists the catalog",
-      modelItems.length === 2 &&
+      "the picker dropdown lists the catalog and refresh action",
+      modelItems.length === 3 && modelItems[2]?.textContent === "Refresh models" &&
       modelItems[1]?.querySelector(".menu-item__label")?.textContent === "beta",
     );
     modelItems[1]?.click();

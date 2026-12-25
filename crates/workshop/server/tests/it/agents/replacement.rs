@@ -1,42 +1,34 @@
-//! Gateway replacement against a live agent conversation: the Harness
-//! holds no gateway, so a replacement published while `chat` waits on its
-//! inbox retires nothing, and the next message's round reaches the
-//! replacement.
+//! Gateway replacement must leave a live chat on its direct provider.
+
+use workshop_server::fixtures::{gateway_updater, replace_gateway, spawn_gateway};
 
 use super::*;
 
-/// A gateway that records each completion body into `requests` and echoes
-/// the last user message, with the typed catalog every test selects from.
-fn recording_gateway(requests: Arc<Mutex<Vec<serde_json::Value>>>) -> Router {
-    with_typed_catalog(Router::new().route(
-        "/v1/chat/completions",
-        post(move |body: String| {
-            let requests = Arc::clone(&requests);
-            async move {
-                record_request(&requests, &body);
-                echo_completions(body).await
-            }
-        }),
-    ))
+fn recording_completions(requests: Arc<Mutex<Vec<serde_json::Value>>>) -> MethodRouter {
+    post(move |body: String| async move {
+        record_request(&requests, &body);
+        echo_completions(body).await
+    })
 }
 
 #[tokio::test]
-async fn a_replacement_published_while_chat_waits_leaves_the_wait_and_answers_on_the_replacement() {
+async fn replacing_the_gateway_preserves_the_wait_and_direct_provider() {
     let original_requests = Arc::new(Mutex::new(Vec::new()));
-    let original = spawn_gateway(recording_gateway(Arc::clone(&original_requests))).await;
-    let (base, _dir, state) = spawn_agent_server_for_gateway(original).await;
-    state
-        .menu()
-        .set_selected("test-model")
-        .expect("the retained catalog holds test-model");
+    let original = agent_provider(recording_completions(Arc::clone(&original_requests))).await;
+    let (base, _dir, state) = spawn_agent_server_for_provider(original).await;
     let mut socket = connect(&base).await;
     let session = launch(&mut socket).await;
     next_wait(&mut socket).await;
     let original_chat = state.agents().active(&session).expect("ready chat");
 
     let replacement_requests = Arc::new(Mutex::new(Vec::new()));
-    let replacement = spawn_gateway(recording_gateway(Arc::clone(&replacement_requests))).await;
-    replace_gateway(&state, &replacement, 1_757_000_000);
+    let replacement = spawn_gateway(Router::new().route(
+        "/v1/chat/completions",
+        recording_completions(Arc::clone(&replacement_requests)),
+    ))
+    .await;
+    replace_gateway(&gateway_updater(&state), &replacement, "replacement-key")
+        .expect("Gateway replacement publishes");
 
     // The chat still waits on its inbox, so the next message answers it.
     answer(&mut socket, "after replacement").await;
@@ -55,20 +47,20 @@ async fn a_replacement_published_while_chat_waits_leaves_the_wait_and_answers_on
         .await;
     assert_eq!(reply["event"]["content"], "echo:after replacement");
     assert!(
-        original_requests
+        replacement_requests
             .lock()
             .expect("the request capture lock is healthy")
             .is_empty(),
-        "the original gateway receives no post-publication round"
+        "chat bypasses the Gateway"
     );
     {
-        let requests = replacement_requests
+        let requests = original_requests
             .lock()
             .expect("the request capture lock is healthy");
         assert_eq!(
             requests.len(),
             1,
-            "the next message's round reaches the replacement"
+            "the original provider serves the next round with its own key"
         );
         assert_eq!(requests[0]["model"], "test-model");
     }

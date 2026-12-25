@@ -1,63 +1,34 @@
-//! The buffered gateway relay: the `/v1/models` catalog passthrough and
-//! the helper that shapes gateway error envelopes for the wire.
+//! Explicit direct model refresh for HTTP callers and the shared picker.
 
+use axum::Json;
 use axum::extract::State;
-use axum::http::{StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use workshop_protocol::{Activity, ErrorEnvelope};
-use workshop_support::{LEAK_DETAIL, envelope_response, render_message};
+use serde_json::json;
+use workshop_protocol::ErrorEnvelope;
+use workshop_support::envelope_response;
 
+use crate::direct::{Direct, model_record};
 use crate::websocket::SocketState;
 
-/// Relays the gateway's model catalog to the caller verbatim.
-///
-/// While the heartbeat reports the gateway down, the route
-/// short-circuits: it answers 502 with a user-visible message instead of
-/// fetching the catalog.
 pub(super) async fn models(State(state): State<SocketState>) -> Response {
-    // An unregistered gateway subsystem reads as the health flag's
-    // optimistic default; a registered one short-circuits while down.
-    if state.health().is_some_and(|health| !health.is_reachable()) {
-        return envelope(StatusCode::BAD_GATEWAY, "Gateway unreachable");
-    }
-    let push = state.push();
-    push.push_status_update(
-        "Loading models...",
-        "fetching the gateway model catalog",
-        Activity::General,
-    );
-    let Some(gateway) = state.gateway_snapshot() else {
-        return envelope(StatusCode::BAD_GATEWAY, "Gateway unreachable");
+    let Some(direct) = state.registry().state::<Direct>() else {
+        return unavailable("The direct model service is unavailable.".into());
     };
-    match gateway.client().list_models().await {
-        Ok(upstream) => {
-            if upstream.status.is_success() {
-                push.push_idle();
-            } else {
-                push.push_failure(
-                    format!("Gateway error: {}", upstream.status),
-                    "GET /v1/models answered a non-success status",
-                    Activity::General,
-                );
-            }
-            (
-                upstream.status,
-                [(header::CONTENT_TYPE, "application/json")],
-                upstream.body,
-            )
-                .into_response()
+    match direct.refresh().await {
+        Ok(models) => {
+            let data: Vec<_> = models.iter().map(model_record).collect();
+            Json(json!({"object": "list", "data": data})).into_response()
         }
-        Err(error) => {
-            push.push_failure("Connection lost", error.to_string(), Activity::General);
-            envelope(StatusCode::BAD_GATEWAY, render_message(&error, LEAK_DETAIL))
-        }
+        Err(message) => unavailable(message),
     }
 }
 
-/// Renders one `gateway_unreachable` envelope at `status`.
-fn envelope(status: StatusCode, message: impl Into<String>) -> Response {
-    let envelope = ErrorEnvelope::new(message.into(), "gateway_unreachable");
-    envelope_response(status, &envelope)
+fn unavailable(message: String) -> Response {
+    envelope_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        &ErrorEnvelope::new(message, "models_unavailable"),
+    )
 }
 
 #[cfg(test)]

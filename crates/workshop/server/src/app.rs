@@ -37,6 +37,7 @@ use workshop_user_state::UserStateStore;
 use workshop_workspace::Workspace;
 
 use crate::agents::{self, AgentSessions};
+use crate::direct::Direct;
 use crate::websocket::SocketState;
 use crate::workshop_socket::{self, WorkshopSocketState};
 use crate::{assets, cross_site, routes};
@@ -177,9 +178,7 @@ impl AppState {
         self.backoff.clone()
     }
 
-    /// The catalog bus, which the heartbeat publishes the refreshed model
-    /// catalog to on a gateway reconnect and every `/ws` session forwards
-    /// from.
+    /// Direct model snapshots, published on startup and explicit refresh.
     #[must_use]
     pub fn catalog(&self) -> CatalogBus {
         self.menu_handles().catalog().clone()
@@ -280,7 +279,7 @@ pub fn state_with_gateway(
     config: &Config,
     gateway: &ResolvedGateway,
 ) -> Result<AppState, StateError> {
-    compose(config, gateway, None, None)
+    compose(config, gateway, None, None, Direct::new())
 }
 
 /// [`state_with_gateway`] with the profile switch's sidecar restart bound
@@ -297,7 +296,7 @@ pub fn state_with_gateway_and_restart_bound(
     gateway: &ResolvedGateway,
     restart_bound: Duration,
 ) -> Result<AppState, StateError> {
-    compose(config, gateway, None, Some(restart_bound))
+    compose(config, gateway, None, Some(restart_bound), Direct::new())
 }
 
 /// [`state_with_gateway`] with one subsystem's `register` call removed:
@@ -314,29 +313,28 @@ pub fn state_with_gateway_omitting(
     gateway: &ResolvedGateway,
     omit: Omit,
 ) -> Result<AppState, StateError> {
-    compose(config, gateway, Some(omit), None)
+    compose(config, gateway, Some(omit), None, Direct::new())
 }
 
 /// The composition root behind [`state_with_gateway`]; `omit` removes one
 /// subsystem's `register` call for the boot-failure test, and
 /// `restart_bound` replaces the `/ws` socket's sidecar restart bound when
 /// given.
-fn compose(
+pub(crate) fn compose(
     config: &Config,
     gateway: &ResolvedGateway,
     omit: Option<Omit>,
     restart_bound: Option<Duration>,
+    direct: Direct,
 ) -> Result<AppState, StateError> {
     let status = StatusBus::new();
     let catalog = CatalogBus::new();
-    // The per-profile model memory lives in the state directory; a bad
-    // or missing memory file costs the memory, never startup.
     let state_dir = &config.server.state_dir;
     // A crash between an atomic write's temp file and its rename
     // orphans the temp; boot is the one moment the directory is
     // known and quiet, so it is swept here.
     workshop_support::sweep_orphaned_temps(state_dir);
-    let menu = MenuBus::new(catalog.clone(), Some(state_dir));
+    let menu = MenuBus::direct(catalog.clone());
     // The subsystems self-register: consumers reach their channels,
     // sinks, state handles, routes, and tasks through the registry's
     // collections instead of by name.
@@ -355,6 +353,9 @@ fn compose(
         registrations.hold(regs.catalog_sink);
         registrations.hold(regs.menu_sink);
         registrations.hold(regs.state);
+    }
+    for guard in direct.register(&registry) {
+        registrations.hold(guard);
     }
 
     let push = registry.push();
@@ -433,6 +434,7 @@ fn compose(
     // type, instead of panicking later at first use.
     registry.require::<StatusBus>()?;
     registry.require::<MenuHandles>()?;
+    registry.require::<Direct>()?;
     registry.require::<GatewayHandles>()?;
     registry.require::<AgentSessions>()?;
     registry.require::<Workspace>()?;

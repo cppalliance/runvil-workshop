@@ -8,14 +8,15 @@
 //! chat model: the menu validates the id against the retained catalog and
 //! publishes the fresh workbench snapshot, handled inline because a map
 //! lookup and a broadcast send cost microseconds; an unknown model is
-//! refused with an `error` frame. `{"type":"switch_profile","name":...}`
+//! refused with an `error` frame. `{"type":"refresh_models"}` reloads
+//! direct credentials and publishes a new picker. `{"type":"switch_profile","name":...}`
 //! selects a gateway profile (`null` selects no profile): `begin_switch`
-//! publishes the pending snapshot (`switching` set, `chat_ready` false)
+//! publishes the pending snapshot (`switching` set)
 //! before the frame handler returns, and the selection itself runs on
 //! its own task - it persists the selection on the gateway, restarts a
 //! supervised sidecar when the gateway must reload, reports each step as
-//! determinate status-bar progress, refetches the profile state and model
-//! catalog, and settles the menu. A second switch while one runs is
+//! determinate status-bar progress, refetches the profile state, and
+//! settles the menu. A second switch while one runs is
 //! refused with an `error` frame. Both events echo an `id` on their
 //! refusals when the frame included one. A frame that is not a
 //! well-formed menu event is answered with an `error` frame and the
@@ -48,16 +49,17 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use futures_util::future::BoxFuture;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize as _;
 use serde_json::Value;
-use workshop_gateway::{
-    GatewayClient, GatewaySnapshot, SwitchResponse, refresh_catalog, refresh_profiles,
-};
+use workshop_gateway::{GatewayClient, GatewaySnapshot, SwitchResponse, refresh_profiles};
 use workshop_menu::{CatalogBus, MenuBus, MenuHandles, SwitchOutcome};
 use workshop_protocol::{Activity, SelectModelFrame, SwitchProfileFrame};
 use workshop_registry::{Push, Registration, Registry, RouteRegistrarAdapter, StatusChannel};
 use workshop_support::recv_or_pending;
 
+use crate::direct::Direct;
 use crate::error::AppError;
 use crate::websocket::{SocketState, encode_frame, forward_broadcast, send_error, send_frame};
 
@@ -149,6 +151,9 @@ pub(crate) fn register(registry: &Registry, state: &WorkshopSocketState) -> Regi
 /// Connection ids for log correlation, handed out in connection order.
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
+// Poll discovery alongside socket I/O, with at most one request per session.
+type Refresh = BoxFuture<'static, (Option<Value>, Result<(), String>)>;
+
 /// Logs the connection close when the connection task ends, however it
 /// ends, so the connection loop's exit paths need no cleanup calls.
 struct ConnectionLog {
@@ -220,7 +225,11 @@ async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
     {
         return;
     }
+    if let Some(message) = state.registry().state::<Direct>().and_then(|d| d.failure()) {
+        send_error(&mut socket, None, message).await;
+    }
 
+    let mut refresh = FuturesUnordered::<Refresh>::new();
     // The buses close only when the server state tears down; a closed bus
     // drops its receiver, which leaves its branch pending rather than
     // spinning the loop on `Closed`. An unregistered bus has no receiver
@@ -253,9 +262,15 @@ async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
                 })
                 .await
             }
+            Some((id, result)) = refresh.next(), if !refresh.is_empty() => {
+                if let Err(message) = result {
+                    send_error(&mut socket, id.as_ref(), message).await;
+                }
+                true
+            }
             inbound = socket.recv() => match inbound {
                 Some(Ok(Message::Text(text))) => {
-                    handle_frame(&state, &text, &mut socket).await;
+                    handle_frame(&state, &text, &mut socket, &mut refresh).await;
                     true
                 }
                 // Binary frames are ignored here; pings and pongs are answered by
@@ -274,10 +289,15 @@ async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
     }
 }
 
-/// Handles one inbound text frame: `select_model` and `switch_profile`
+/// Handles one inbound text frame: model selection, refresh and profile controls
 /// drive the Model menu, and anything else is answered with an `error`
 /// frame. Refusals echo the frame's `id` when it included one.
-async fn handle_frame(state: &WorkshopSocketState, text: &str, socket: &mut WebSocket) {
+async fn handle_frame(
+    state: &WorkshopSocketState,
+    text: &str,
+    socket: &mut WebSocket,
+    refresh: &mut FuturesUnordered<Refresh>,
+) {
     let frame: Value = match serde_json::from_str(text) {
         Ok(frame) => frame,
         Err(error) => {
@@ -289,6 +309,20 @@ async fn handle_frame(state: &WorkshopSocketState, text: &str, socket: &mut WebS
     // Absent and null both mean untagged.
     let id = frame.get("id").filter(|id| !id.is_null());
     match frame.get("type").and_then(Value::as_str) {
+        Some("refresh_models") => {
+            let Some(direct) = state.registry().state::<Direct>() else {
+                send_error(socket, id, "The direct model service is unavailable.").await;
+                return;
+            };
+            if !refresh.is_empty() {
+                send_error(socket, id, "A model refresh is already in progress.").await;
+                return;
+            }
+            let id = id.cloned();
+            refresh.push(Box::pin(
+                async move { (id, direct.refresh().await.map(|_| ())) },
+            ));
+        }
         Some("select_model") => {
             let Ok(request) = SelectModelFrame::deserialize(&frame) else {
                 send_error(socket, id, "select_model needs a \"model\" string").await;
@@ -339,7 +373,7 @@ async fn handle_frame(state: &WorkshopSocketState, text: &str, socket: &mut WebS
             send_error(
                 socket,
                 id,
-                "unknown frame type; expected \"select_model\" or \"switch_profile\"",
+                "unknown frame type; expected \"select_model\", \"refresh_models\" or \"switch_profile\"",
             )
             .await;
         }
@@ -348,7 +382,7 @@ async fn handle_frame(state: &WorkshopSocketState, text: &str, socket: &mut WebS
 
 /// Runs one profile selection to its end and settles the menu: the
 /// selection persisted and served (through a sidecar restart when the
-/// gateway asks for one) refetches the profile state and model catalog
+/// gateway asks for one) refetches the profile state
 /// through the serving gateway and completes; a selection a LAN gateway
 /// must be restarted by hand to load settles deferred, the running
 /// profile unchanged; a failure restores the truthful pre-switch state
@@ -458,12 +492,7 @@ async fn run_switch(
 
     match result {
         Ok(Some(client)) => {
-            // The settled snapshot reads a fresh catalog and profile list
-            // from the gateway that now serves the selection.
-            tokio::join!(
-                refresh_profiles(&client, push),
-                refresh_catalog(&client, push)
-            );
+            refresh_profiles(&client, push).await;
             menu.finish_switch(SwitchOutcome::Completed);
             push.push_idle();
         }
@@ -486,10 +515,7 @@ async fn run_switch(
             // heartbeat reports the outage and repopulates the menu when
             // a generation does appear.
             if gateway_serves && let Some(current) = state.gateway_snapshot() {
-                tokio::join!(
-                    refresh_profiles(current.client(), push),
-                    refresh_catalog(current.client(), push)
-                );
+                refresh_profiles(current.client(), push).await;
             }
             menu.finish_switch(SwitchOutcome::Failed);
             push.push_failure("Profile switch failed", message, Activity::General);

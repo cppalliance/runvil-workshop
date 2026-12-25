@@ -1,7 +1,7 @@
 //! Protocol refusals over `/agents/ws`: every malformed or out-of-turn
 //! frame is an error frame, the socket survives its refusals, a message
-//! before the run starts is refused, a launch with no usable gateway is
-//! refused, and a resume must name a conversation in this server.
+//! before the run starts is refused, a missing login is reported on input,
+//! and a resume must name a conversation in this server.
 
 use super::*;
 
@@ -34,42 +34,55 @@ async fn a_resume_of_an_unknown_id_is_refused_and_opens_no_file() {
 }
 
 #[tokio::test]
-async fn a_launch_with_no_usable_gateway_is_refused_with_the_refusal_text() {
-    let (base, _dir, state) = spawn_agent_server().await;
-    replace_fixture_gateway(&gateway_updater(&state), "http://127.0.0.1:9", "")
-        .expect("a keyless replacement still publishes");
-    let mut socket = connect(&base).await;
-
-    socket
-        .send_json(&json!({ "type": "launch", "agent": "chat" }))
+async fn missing_login_reports_the_same_recovery_steps_on_refresh_and_input() {
+    // The fixture build's default loader returns empty credentials. An
+    // explicit loopback URL would itself configure a keyless provider.
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let (state, base) = crate::common::spawn_router(&chat_config(dir.path())).await;
+    let mut picker = JsonSocket::connect(&format!("{base}/ws")).await;
+    picker
+        .send_json(&json!({"type":"refresh_models","id":42}))
         .await;
+    let error = picker
+        .recv_until(Duration::from_secs(10), |frame| frame["id"] == 42)
+        .await;
+    assert_eq!(error["type"], "error");
+    let message = error["message"].as_str().expect("login diagnostic");
+    assert!(message.contains("runvil login") && message.contains("Refresh models"));
+    assert!(!state.menu().latest().expect("menu").chat_ready);
+    let mut socket = connect(&base).await;
+    let session = launch(&mut socket).await;
+    next_wait(&mut socket).await;
+    answer(&mut socket, "hello").await;
     let frame = socket
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "error")
         .await;
-    assert!(
-        frame["message"]
-            .as_str()
-            .is_some_and(|message| message.contains(
-                "agent sessions need a usable gateway binding; check the gateway base URL and key"
-            )),
-        "a gateway with an empty key refuses the launch: {frame}"
-    );
+    assert_eq!(frame["message"], message);
+    next_wait(&mut socket).await;
+    assert!(state.agents().active(&session).is_some());
+    picker.close().await;
     socket.close().await;
 }
 
-#[tokio::test]
-async fn a_message_before_the_run_starts_is_refused_with_an_error_frame() {
+#[test]
+fn a_message_before_the_run_starts_is_refused_with_an_error_frame() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .expect("test runtime")
+        .block_on(input_during_setup());
+}
+
+async fn input_during_setup() {
     let (base, _dir, state) = spawn_agent_server().await;
-    // With no chat-capable model in the catalog, the launched run waits in
-    // the server broker before announcing readiness.
-    state.catalog().publish(vec![]);
     let mut socket = connect(&base).await;
+    // Keep the single blocking worker occupied while the driver queues
+    // Plugin setup. This pins the pre-ready interval without a timing race.
+    let (release, held) = std::sync::mpsc::channel();
+    let worker = tokio::task::spawn_blocking(move || held.recv_timeout(Duration::from_secs(10)));
     let session = launch(&mut socket).await;
-    assert_eq!(
-        state.agents().active(&session),
-        None,
-        "the run waits for a chat-capable model"
-    );
+    assert_eq!(state.agents().active(&session), None);
 
     answer(&mut socket, "too early").await;
     let refusal = socket
@@ -79,6 +92,11 @@ async fn a_message_before_the_run_starts_is_refused_with_an_error_frame() {
         refusal["message"], "The agent is not taking messages yet, so your message was not sent.",
         "a message before the run starts is refused out loud: {refusal}"
     );
+    release.send(()).expect("release setup");
+    worker.await.expect("worker joins").expect("released");
+    next_wait(&mut socket).await;
+    answer(&mut socket, "ready").await;
+    assert_eq!(delta_text(&collect_turn(&mut socket).await), "echo:ready");
     socket.close().await;
 }
 

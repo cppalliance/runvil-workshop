@@ -27,6 +27,31 @@ pub use crate::app::test_helpers::spawn_gateway;
 #[cfg(feature = "test-fixtures")]
 pub use workshop_gateway::test_gateway::{ValidatedGateway, run_validated_gateway_fixture_process};
 
+/// Builds a router fixture and loads its direct catalog before returning.
+/// `base_url` is the OpenAI API root, including `/v1`; the fixture serves
+/// `GET /v1/models` and `POST /v1/chat/completions`. Gateway controls still
+/// use `config.gateway`. Fixtures never open the machine's credential store.
+///
+/// # Errors
+/// Rejects non-loopback roots, invalid keys, setup and discovery failures.
+#[cfg(feature = "test-fixtures")]
+pub async fn state_with_direct(
+    config: &Config,
+    base_url: &str,
+    api_key: &str,
+) -> Result<AppState, String> {
+    let gateway = crate::ResolvedGateway::from_config(&config.gateway);
+    let direct = crate::direct::Direct::fixture(base_url, api_key)?;
+    let state = crate::app::compose(config, &gateway, None, None, direct)
+        .map_err(|error| error.to_string())?;
+    let direct = state
+        .registry()
+        .require::<crate::direct::Direct>()
+        .map_err(|error| error.to_string())?;
+    direct.refresh().await?;
+    Ok(state)
+}
+
 /// Returns the embedding binary's restricted Gateway publisher from fixture state.
 #[cfg(feature = "test-fixtures")]
 #[must_use]

@@ -3,9 +3,9 @@
 //! bus, and the per-profile model memory persisted in the state directory.
 //!
 //! The server owns all Model-menu state and the UI only renders it; in
-//! particular `chat_ready` is computed here - a chat-capable model
-//! selected, no switch in flight, gateway reachable - and never derived
-//! client-side. Like the catalog bus, the channel is a tokio broadcast:
+//! particular `chat_ready` is computed here. Direct chat depends only on
+//! a valid catalog selection; Gateway profiles have separate controls.
+//! Like the catalog bus, the channel is a tokio broadcast:
 //! publishing never blocks, a publish with no sessions is a no-op, and a
 //! lagging session skips ahead - every push is a complete snapshot, so an
 //! overwritten one loses nothing. The bus also retains the newest push,
@@ -52,6 +52,8 @@ const MENU_CHANNEL_CAPACITY: usize = 8;
 pub struct MenuBus {
     bus: RetainedBus<WorkbenchSnapshot>,
     state: Arc<Mutex<MenuState>>,
+    // Direct selections belong to the provider catalog, not a Gateway profile.
+    direct: bool,
     // Selections are validated against the retained catalog and
     // `chat_ready` reads its emptiness, so the menu holds its own handle.
     catalog: CatalogBus,
@@ -196,6 +198,16 @@ pub enum SwitchOutcome {
 }
 
 impl MenuBus {
+    /// A chat picker whose first model is the preferred direct model.
+    /// A refresh preserves a still-listed selection across profile changes.
+    #[must_use]
+    pub fn direct(catalog: CatalogBus) -> Self {
+        Self {
+            direct: true,
+            ..Self::new(catalog, None)
+        }
+    }
+
     /// Creates a bus with no subscribers, an empty ring, and no snapshot,
     /// loading the per-profile model memory from `state_dir` when one is
     /// given. A missing, unreadable, or corrupt memory file means "no
@@ -206,6 +218,7 @@ impl MenuBus {
         let last_selected = memory_path.as_deref().map(load_memory).unwrap_or_default();
         Self {
             bus: RetainedBus::new(MENU_CHANNEL_CAPACITY),
+            direct: false,
             state: Arc::new(Mutex::new(MenuState {
                 profiles: Vec::new(),
                 active: None,
@@ -239,10 +252,10 @@ impl MenuBus {
     /// Returns [`MenuRefusal::UnknownModel`] when `id` is not in the
     /// current catalog; the refused selection is not applied.
     pub fn set_selected(&self, id: &str) -> Result<(), MenuRefusal> {
+        let mut state = self.lock_state();
         if !self.catalog_has(id) {
             return Err(MenuRefusal::UnknownModel { id: id.to_owned() });
         }
-        let mut state = self.lock_state();
         let MenuState {
             active,
             selected_model,
@@ -253,6 +266,7 @@ impl MenuBus {
         *selected_model = Some(id.to_owned());
         let pending = active
             .as_deref()
+            .filter(|_| !self.direct)
             .and_then(|profile| remember(last_selected, memory, profile, id));
         self.publish(&state);
         drop(state);
@@ -261,8 +275,7 @@ impl MenuBus {
     }
 
     /// Marks a switch to profile `name` - or to no profile, for `None` -
-    /// as in flight and publishes a fresh snapshot; `chat_ready` is false
-    /// until the switch finishes. The wire snapshot names the target
+    /// as in flight and publishes a fresh snapshot. The wire snapshot names the target
     /// profile while one is being selected and holds `null` for a
     /// switch to no profile; `switch_in_flight` is true for either.
     ///
@@ -286,7 +299,7 @@ impl MenuBus {
 
     /// Ends the in-flight switch and publishes a fresh snapshot. On
     /// [`SwitchOutcome::Completed`] the target becomes the active
-    /// selection and the model selection moves to the remembered model
+    /// selection. For a profile-backed picker the selection moves to the remembered model
     /// for the target profile when the catalog still holds that model,
     /// else to the first catalog model; a switch to no profile selects
     /// the first catalog model. On [`SwitchOutcome::Deferred`] and
@@ -299,12 +312,15 @@ impl MenuBus {
             return;
         };
         let pending = if outcome == SwitchOutcome::Completed {
-            let models = self.catalog_models();
             state.active = match target {
                 SwitchTarget::Profile(profile) => Some(profile),
                 SwitchTarget::NoProfile => None,
             };
-            state.select_for_profile(&models)
+            if self.direct {
+                None
+            } else {
+                state.select_for_profile(&self.catalog_models())
+            }
         } else {
             None
         };
@@ -324,7 +340,7 @@ impl MenuBus {
     /// outage changes nothing.
     pub fn restore_selection(&self) {
         let mut state = self.lock_state();
-        if state.selected_model.is_some() {
+        if self.direct || state.selected_model.is_some() {
             return;
         }
         let models = self.catalog_models();
@@ -340,6 +356,9 @@ impl MenuBus {
     /// Records the heartbeat's verdict on the gateway and publishes a
     /// fresh snapshot; `chat_ready` is false while the gateway is down.
     pub fn set_gateway_reachable(&self, reachable: bool) {
+        if self.direct {
+            return;
+        }
         let mut state = self.lock_state();
         state.gateway_reachable = reachable;
         self.publish(&state);
@@ -371,6 +390,9 @@ impl MenuBus {
         {
             state.selected_model = None;
         }
+        if self.direct && state.selected_model.is_none() {
+            state.selected_model = first_model_id(&self.catalog_models());
+        }
         let snapshot = self.snapshot(&state);
         if self.latest().as_ref() != Some(&snapshot) {
             self.send(snapshot);
@@ -401,8 +423,7 @@ impl MenuBus {
             selected_model: state.selected_model.clone(),
             chat_ready: catalog_has_chat
                 && state.selected_model.is_some()
-                && state.switching.is_none()
-                && state.gateway_reachable,
+                && (self.direct || (state.switching.is_none() && state.gateway_reachable)),
         }
     }
 

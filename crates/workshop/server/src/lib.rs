@@ -64,6 +64,7 @@ mod agents;
 mod app;
 mod assets;
 mod cross_site;
+mod direct;
 mod error;
 mod routes;
 mod serve;

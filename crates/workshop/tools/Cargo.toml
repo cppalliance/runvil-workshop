@@ -1,0 +1,29 @@
+[package]
+name = "workshop-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+harness-plugin-loader.workspace = true
+plugin-mcp.workspace = true
+runvil-client.workspace = true
+runvil-plugin.workspace = true
+runvil-plugin-sdk.workspace = true
+runvil-types.workspace = true
+runvil-vfs.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true
+# Cargo builds the same dynamic libraries the server ships beside the tests.
+workshop-plugin-std.workspace = true
+workshop-plugin-bashkit.workspace = true
+workshop-plugin-web.workspace = true
+
+[lints]
+workspace = true

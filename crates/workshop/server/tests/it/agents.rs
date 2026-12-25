@@ -1,8 +1,8 @@
 //! End-to-end agent-session tests over the `/agents/ws` socket: launch,
 //! the full turn cycle with reply-id coalescing and indexed durable
-//! frames, a message that steers a running turn, reconnect history, the
+//! frames, a message queued during a running turn, reconnect history, the
 //! stop, conversation isolation, status-bus order, backoff reset, and
-//! teardown - all in-process against an SSE mock gateway.
+//! teardown - all in-process against a loopback OpenAI provider.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
 // the helpers they share; failing a test by panicking with the invariant
@@ -18,21 +18,22 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::response::Response;
-use axum::routing::post;
+use axum::routing::{MethodRouter, get, post};
 use serde_json::json;
 
-use workshop_server::fixtures::{gateway_updater, replace_gateway as replace_fixture_gateway};
-use workshop_server::{AgentsConfig, AppState, Config};
+use workshop_server::AppState;
 
 use crate::common::{
-    JsonSocket, connect_agents, echo_stream, launch, plugin_dir, spawn_gateway, spawn_router,
-    test_config, typed_catalog,
+    JsonSocket, chat_config, connect_agents, echo_stream, launch, provider_models,
+    spawn_direct_router, spawn_provider,
 };
 
 /// Streams `echo:<last user message>` from `test-model` as an SSE
 /// completion.
 async fn echo_completions(body: String) -> Response {
     let body: serde_json::Value = serde_json::from_str(&body).expect("the request is JSON");
+    assert_eq!(body["model"], "test-model");
+    assert_eq!(body["stream"], true);
     let text = body["messages"]
         .as_array()
         .and_then(|messages| messages.last())
@@ -41,14 +42,13 @@ async fn echo_completions(body: String) -> Response {
     echo_stream("test-model", text)
 }
 
-/// Adds the typed `/v1/models` catalog holding every id these tests
-/// select; a mock without this route fails the launch with the reported
-/// catalog-fetch cause.
-fn with_typed_catalog(router: Router) -> Router {
-    router.route(
-        "/v1/models",
-        typed_catalog(&["model-a", "model-b", "model-c", "test-model"]),
+/// Include another model so that the selected slug differs from the default.
+async fn agent_provider(completions: MethodRouter) -> String {
+    spawn_provider(
+        get(|| async { axum::Json(provider_models(&["model-a", "test-model"])) }),
+        completions,
     )
+    .await
 }
 
 /// Records one completion body for endpoint and binding assertions.
@@ -59,53 +59,26 @@ fn record_request(requests: &Mutex<Vec<serde_json::Value>>, body: &str) {
         .push(serde_json::from_str(body).expect("the request is JSON"));
 }
 
-/// The built-in chat over an echoing gateway with `test-model` selected.
+/// The built-in chat over an echoing provider with `openai/test-model` selected.
 async fn spawn_agent_server() -> (String, tempfile::TempDir, AppState) {
-    spawn_agent_server_for_gateway(echo_gateway().await).await
+    spawn_agent_server_for_provider(agent_provider(post(echo_completions)).await).await
 }
 
-async fn echo_gateway() -> String {
-    spawn_gateway(with_typed_catalog(
-        Router::new().route("/v1/chat/completions", post(echo_completions)),
-    ))
-    .await
-}
-
-/// Binds the workshop router to an injected Gateway endpoint.
-async fn spawn_agent_server_for_gateway(base_url: String) -> (String, tempfile::TempDir, AppState) {
+async fn spawn_agent_server_for_provider(
+    base_url: String,
+) -> (String, tempfile::TempDir, AppState) {
     let dir = tempfile::TempDir::new().expect("tempdir");
     let (base, state) = serve_agents_in(&base_url, dir.path()).await;
     (base, dir, state)
 }
 
 async fn serve_agents_in(base_url: &str, state_dir: &Path) -> (String, AppState) {
-    let config = Config {
-        agents: AgentsConfig {
-            plugins: Some(plugin_dir()),
-            ..AgentsConfig::default()
-        },
-        ..test_config(base_url, state_dir)
-    };
-    let (state, base) = spawn_router(&config).await;
-    // A run starts only once the retained catalog has a chat-capable
-    // model, so the catalog lands before any test launches.
-    state
-        .catalog()
-        .publish(vec![json!({ "id": "test-model", "object": "model" })]);
-    // The Gateway's catalog lists `model-a` first, so a run with no
-    // selection would bind that model. The menu selects `test-model`, the
-    // one model the test prompts run on.
+    let (state, base) = spawn_direct_router(&chat_config(state_dir), base_url).await;
     state
         .menu()
-        .set_selected("test-model")
-        .expect("the selected model is in the retained catalog");
+        .set_selected("openai/test-model")
+        .expect("the provider listed the selected model");
     (base, state)
-}
-
-/// Publishes `base_url` as the next complete Gateway generation.
-fn replace_gateway(state: &AppState, base_url: &str, _epoch: u64) {
-    replace_fixture_gateway(&gateway_updater(state), base_url, "replacement-key")
-        .expect("the replacement Gateway publishes");
 }
 
 async fn connect(base: &str) -> JsonSocket {
@@ -170,7 +143,9 @@ pub(crate) async fn collect_turn(socket: &mut JsonSocket) -> Turn {
                         break;
                     }
                 }
-                Some("error") => panic!("no error frame may come between a turn's frames: {frame}"),
+                Some("error" | "session_ended") => {
+                    panic!("unexpected frame during a turn: {frame}")
+                }
                 // Status frames interleave freely.
                 _ => {}
             }

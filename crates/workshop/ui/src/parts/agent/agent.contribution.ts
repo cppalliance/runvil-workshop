@@ -44,6 +44,8 @@ import type { Result } from "../../services/error-catalog";
 import { KeybindingsRegistry, KeybindingWeight } from "@workshop/platform/keybinding-registry";
 import { MenuId, Menus } from "@workshop/platform/menu-registry";
 import { registerPanelType } from "@workshop/platform/panel-registry";
+import { getService } from "@workshop/platform/service-registry";
+import { MODEL_SERVICE } from "../../services/model-service";
 import { onDidClosePanel, onWillClosePanel } from "../layout/panel-close";
 import { openInZone } from "../layout/zones";
 import {
@@ -189,6 +191,13 @@ addAction({
   precondition: AGENT_ACTIVE,
   keybinding: { keybinding: "ctrlcmd+/", weight: KeybindingWeight.BuiltinExtension },
   run: () => openModelMenu(),
+});
+
+addAction({
+  id: "composer.refreshModels",
+  title: "Refresh models",
+  f1: true,
+  run: () => getService(MODEL_SERVICE).refresh(),
 });
 
 // Ctrl+] and Ctrl+[ are CodeMirror's indent chords too. The dispatcher

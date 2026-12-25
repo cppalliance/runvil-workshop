@@ -1,65 +1,43 @@
-//! Recovery gates: a live chat's wait answering on a replacement Gateway,
-//! a failed completion the chat survives, and a selection lost while the
-//! chat waits.
+//! Recovery gates: failed discovery, a failed completion and the loss of
+//! a selected model while chat waits.
 
 use super::*;
 
 #[tokio::test]
-async fn a_live_chat_wait_answers_on_the_replacement_port_and_key() {
+async fn a_live_chat_survives_failed_discovery_and_recovers_after_refresh() {
     let server = spawn_chat_server(&["test-model"]).await;
     let mut socket = connect_chat(&server.ws_base).await;
     let session = launch_chat(&mut socket).await;
     next_wait(&mut socket).await;
     let original_chat = server.state.agents().active(&session).expect("ready chat");
 
-    let replacement_captured = CapturedRequests::default();
-    let captured = Arc::clone(&replacement_captured);
-    let replacement = spawn_gateway(Router::new().route(
-        "/v1/chat/completions",
-        post(move |headers: axum::http::HeaderMap, body: String| {
-            let captured = Arc::clone(&captured);
-            async move {
-                if headers
-                    .get(header::AUTHORIZATION)
-                    .and_then(|value| value.to_str().ok())
-                    != Some("Bearer replacement-key")
-                {
-                    return StatusCode::UNAUTHORIZED.into_response();
-                }
-                gate_completions(&captured, &body)
-            }
-        }),
-    ))
-    .await;
-    replace_gateway(
-        &gateway_updater(&server.state),
-        &replacement,
-        "replacement-key",
-    )
-    .expect("the replacement publishes");
-
-    // The run the original gateway served still waits on its inbox, and
-    // the next message's round goes to the replacement port under the
-    // replacement key.
-    answer(&mut socket, "after gateway recovery").await;
-    let turn = collect_turn(&mut socket).await;
-    assert_eq!(delta_text(&turn), "echo:after gateway recovery");
+    server.set_listing(provider_models(&[]));
+    let failure = server.refresh(StatusCode::SERVICE_UNAVAILABLE).await;
+    answer(&mut socket, "during outage").await;
+    let error = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "error")
+        .await;
+    assert_eq!(error["message"], failure["error"]["message"]);
     assert!(
-        server
-            .captured
-            .lock()
-            .expect("the original capture lock is healthy")
-            .is_empty(),
-        "the old endpoint receives no post-publication completion"
+        error["message"]
+            .as_str()
+            .expect("diagnostic")
+            .contains("Refresh models")
     );
-    assert_eq!(
-        replacement_captured
-            .lock()
-            .expect("the replacement capture lock is healthy")
-            .len(),
-        1,
-        "the replacement endpoint and bearer complete the next turn"
-    );
+    next_wait(&mut socket).await;
+    assert!(server.captured.lock().expect("captures").is_empty());
+
+    server.set_listing(provider_models(&["replacement"]));
+    let refreshed = server.refresh(StatusCode::OK).await;
+    assert_eq!(refreshed["data"][0]["id"], "openai/replacement");
+    answer(&mut socket, "after recovery").await;
+    let turn = collect_turn(&mut socket).await;
+    assert_eq!(delta_text(&turn), "echo:during outage\n\nafter recovery");
+    {
+        let requests = server.captured.lock().expect("captures");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["model"], "replacement");
+    }
     assert_eq!(
         server.state.agents().active(&session),
         Some(original_chat),
@@ -88,10 +66,8 @@ async fn gate_model_failure_surfaces_an_error_and_the_next_input_works() {
         "the failed model call surfaces as an error frame naming the boundary: {error}"
     );
 
-    // The pcall'd failure never kills the program: the loop returns to
-    // tasks.receive() and the next turn is a normal one. The failed input
-    // stays in the retained message list, so the projection joins the two
-    // consecutive user utterances with a blank line.
+    // The failed input stays in history. Chat Completions joins consecutive
+    // user messages with a blank line.
     next_wait(&mut socket).await;
     answer(&mut socket, "recovered").await;
     let turn = collect_turn(&mut socket).await;
@@ -105,40 +81,39 @@ async fn gate_model_failure_surfaces_an_error_and_the_next_input_works() {
     socket.close().await;
 }
 
-/// GATE 7 - selection-loss recovery, unified-runtime semantics: the run's
-/// model is the dropdown selection bound at launch, so a selection that
-/// vanishes while the chat waits skips nothing - the frozen binding drives
-/// the next turn to completion, and the same run keeps serving turns
-/// until a close ends it.
+/// GATE 7 - if refresh removes the menu pick, the first available model
+/// takes over. Switching back keeps the same transcript and model history.
 #[tokio::test]
-async fn gate_selection_loss_leaves_the_runs_frozen_binding_untouched() {
+async fn gate_selection_loss_uses_the_new_default_and_preserves_history() {
     let server = spawn_chat_server(&["test-model"]).await;
     let mut socket = connect_chat(&server.ws_base).await;
     let session = launch_chat(&mut socket).await;
 
     next_wait(&mut socket).await;
-    server.state.catalog().publish(Vec::new());
-    server.state.menu().reconcile_catalog();
-    answer(&mut socket, "accepted before loss").await;
-
-    // The selection is gone, but the run's binding was frozen at launch:
-    // the turn after the loss dispatches and completes, and no error frame
-    // surfaces.
+    server.set_listing(provider_models(&["fallback"]));
+    let refreshed = server.refresh(StatusCode::OK).await;
+    assert_eq!(refreshed["data"][0]["id"], "openai/fallback");
+    assert!(
+        server
+            .state
+            .menu()
+            .set_selected("openai/test-model")
+            .is_err()
+    );
+    answer(&mut socket, "after loss").await;
     let turn = collect_turn(&mut socket).await;
-    assert_eq!(delta_text(&turn), "echo:accepted before loss");
+    assert_eq!(delta_text(&turn), "echo:after loss");
     assert!(
         server.state.agents().active(&session).is_some(),
         "the launched session remains registered"
     );
 
-    server
-        .state
-        .catalog()
-        .publish(vec![json!({ "id": "test-model", "object": "model" })]);
+    server.set_listing(provider_models(&["fallback", "test-model"]));
+    server.refresh(StatusCode::OK).await;
     server
         .state
         .menu()
-        .set_selected("test-model")
+        .set_selected("openai/test-model")
         .expect("the retained model can be selected for recovery");
     next_wait(&mut socket).await;
     answer(&mut socket, "recovered after selection").await;
@@ -146,22 +121,18 @@ async fn gate_selection_loss_leaves_the_runs_frozen_binding_untouched() {
     assert_eq!(
         delta_text(&turn),
         "echo:recovered after selection",
-        "the same run answers the next input on its frozen binding"
+        "the same run answers the next input on the restored selection"
     );
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
-        assert_eq!(
-            requests.len(),
-            2,
-            "both turns reach the gateway on the frozen model"
-        );
-        assert_eq!(requests[0]["model"], "test-model");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0]["model"], "fallback");
         assert_eq!(requests[1]["model"], "test-model");
         assert_eq!(
             role_content_pairs(&requests[1]),
             vec![
-                pair("user", "accepted before loss"),
-                pair("assistant", "echo:accepted before loss"),
+                pair("user", "after loss"),
+                pair("assistant", "echo:after loss"),
                 pair("user", "recovered after selection"),
             ],
             "the same run retains its message list across the selection loss"

@@ -34,6 +34,35 @@ fn snapshot(menu: &MenuBus) -> WorkbenchSnapshot {
 }
 
 #[test]
+fn direct_selection_survives_gateway_outages_and_switches_until_its_route_disappears() {
+    let catalog = catalog_of(&["office/preferred", "office/team/pick"]);
+    let menu = MenuBus::direct(catalog.clone());
+    menu.reconcile_catalog();
+    assert_eq!(
+        snapshot(&menu).selected_model.as_deref(),
+        Some("office/preferred")
+    );
+    menu.set_selected("office/team/pick").unwrap();
+    menu.set_gateway_reachable(false);
+    menu.begin_switch(Some("coding")).unwrap();
+    assert!(snapshot(&menu).chat_ready);
+    menu.finish_switch(SwitchOutcome::Completed);
+    menu.set_profiles(vec!["coding".into()], Some("coding".into()));
+    menu.reconcile_catalog();
+    assert_eq!(
+        snapshot(&menu).selected_model.as_deref(),
+        Some("office/team/pick")
+    );
+    catalog.publish(vec![serde_json::json!({"id": "lab/next"})]);
+    menu.reconcile_catalog();
+    assert_eq!(snapshot(&menu).selected_model.as_deref(), Some("lab/next"));
+    catalog.publish(Vec::new());
+    menu.reconcile_catalog();
+    assert!(!snapshot(&menu).chat_ready);
+    assert!(snapshot(&menu).selected_model.is_none());
+}
+
+#[test]
 fn a_known_model_selects_and_publishes_the_snapshot() {
     let menu = menu_of(&["model-a", "model-b"]);
     menu.set_selected("model-b")

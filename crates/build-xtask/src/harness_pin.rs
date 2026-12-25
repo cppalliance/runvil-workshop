@@ -1,15 +1,11 @@
-//! The pin on the crates this workspace takes from runvil-core, the
-//! repository that holds the Engine and the Harness. Those crates arrive
-//! as git dependencies, which the product matrix cannot see, so this check
-//! reads the manifests instead: crates here reach the Engine and the
-//! Harness only through the public crates in [`HARNESS_PUBLIC`], all at
-//! one commit. Runs as part of `cargo test -p build-xtask` and
-//! `cargo xtask tidy`.
+//! The pin on the Agent crates Workshop takes from runvil-core. The product
+//! matrix cannot see git dependencies, so this check reads the manifests
+//! instead. Runs as part of `cargo test -p build-xtask` and `cargo xtask tidy`.
 //!
 //! The rules:
 //!
 //! 1. An entry of the root `[workspace.dependencies]` that comes from the
-//!    repository names one of the three public crates, by its `package`
+//!    repository names one of [`AGENT_PUBLIC`], by its `package`
 //!    field when it has one and by its key otherwise.
 //! 2. Each such entry pins a `rev`; a `branch` or a `tag` does not count.
 //! 3. The entries name one `rev` between them, because two commits are two
@@ -22,14 +18,21 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-/// The repository that holds the Engine and the Harness.
-const HARNESS_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
+/// The Agent repository.
+const AGENT_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
-/// The three crates of that repository a crate here may depend on: the
-/// Harness facade, which is the one crate a Host depends on, the standard
-/// Gateway client, and the mcp Plugin, the one Rust Plugin Workshop links
-/// in.
-const HARNESS_PUBLIC: [&str; 3] = ["runvil", "harness-client", "plugin-mcp"];
+/// The native client, Plugin loader, prompt parser and their shared types.
+/// The linked MCP Plugin comes from its own repository.
+const AGENT_PUBLIC: [&str; 8] = [
+    "harness-plugin-loader",
+    "runvil-client",
+    "runvil-engine-types",
+    "runvil-keys",
+    "runvil-plugin",
+    "runvil-prompt",
+    "runvil-types",
+    "runvil-vfs",
+];
 
 /// Runs the four rules over the root manifest's `[workspace.dependencies]`
 /// and every workspace member's manifest. A root manifest that cannot be
@@ -68,14 +71,14 @@ fn workspace_violations(path: &Path) -> Vec<String> {
     let mut violations = Vec::new();
     let mut revs = BTreeSet::new();
     for (key, entry) in entries {
-        if !from_harness(entry) {
+        if !from_agent(entry) {
             continue;
         }
         let package = entry
             .get("package")
             .and_then(toml::Value::as_str)
             .unwrap_or(key);
-        if !HARNESS_PUBLIC.contains(&package) {
+        if !AGENT_PUBLIC.contains(&package) {
             violations.push(format!(
                 "[workspace.dependencies] {key}: {package} comes from runvil-core; crates \
                  here may take only {} from it",
@@ -116,7 +119,7 @@ fn member_violations(root: &Path) -> Vec<String> {
             crate::manifest::dependency_tables(&krate.manifest, &crate::product::DEP_KINDS);
         for (_, table) in tables {
             for (dep, entry) in table {
-                if from_harness(entry) {
+                if from_agent(entry) {
                     violations.push(format!(
                         "{}: {dep} names runvil-core directly; required \
                          {dep}.workspace = true",
@@ -129,11 +132,11 @@ fn member_violations(root: &Path) -> Vec<String> {
     violations
 }
 
-/// Whether a dependency entry's `git` names [`HARNESS_REPOSITORY`]. The
+/// Whether a dependency entry's `git` names [`AGENT_REPOSITORY`]. The
 /// URLs are compared without a trailing `/` or `.git` and without regard
 /// to ASCII case, since each of those spellings reaches the same
 /// repository.
-fn from_harness(entry: &toml::Value) -> bool {
+fn from_agent(entry: &toml::Value) -> bool {
     entry
         .get("git")
         .and_then(toml::Value::as_str)
@@ -141,13 +144,13 @@ fn from_harness(entry: &toml::Value) -> bool {
             let url = git.to_ascii_lowercase();
             let url = url.strip_suffix('/').unwrap_or(&url);
             let url = url.strip_suffix(".git").unwrap_or(url);
-            url.eq_ignore_ascii_case(HARNESS_REPOSITORY)
+            url.eq_ignore_ascii_case(AGENT_REPOSITORY)
         })
 }
 
-/// [`HARNESS_PUBLIC`] as a violation lists it: `a, b, and c`.
+/// [`AGENT_PUBLIC`] as a violation lists it: `a, b, and c`.
 fn public_crates() -> String {
-    let [rest @ .., last] = HARNESS_PUBLIC;
+    let [rest @ .., last] = AGENT_PUBLIC;
     format!("{}, and {last}", rest.join(", "))
 }
 
