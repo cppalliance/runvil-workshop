@@ -38,13 +38,10 @@
     reason = "test helpers fail by panicking with the invariant named"
 )]
 
-use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use run_journal::Journal;
-use runvil::harness::RunId;
 use serde_json::{Value, json};
 
 use crate::live::{STEP, gateway, launched, live_server};
@@ -186,7 +183,7 @@ async fn own_gateway(base_url: &str, key: &str) -> OwnGateway {
 async fn a_gateway_killed_mid_run_ends_the_run_with_one_error_and_workshop_keeps_running() {
     let (base_url, key) = gateway();
     let mut own = own_gateway(&base_url, &key).await;
-    let (base, dir, _state) = live_server(&[("long", LONG_MD), ("quiet", QUIET_MD)]).await;
+    let (base, _dir, _state) = live_server(&[("long", LONG_MD), ("quiet", QUIET_MD)]).await;
     let mut socket = launched(&base, "long").await;
     socket
         .recv_until(STEP, |frame| {
@@ -208,30 +205,11 @@ async fn a_gateway_killed_mid_run_ends_the_run_with_one_error_and_workshop_keeps
         "the client learns the round failed: {failed}"
     );
 
-    let journals = dir.path().join("harness").join("conversations");
-    let records = tokio::time::timeout(STEP, async {
-        loop {
-            if let Ok(entries) = std::fs::read_dir(&journals)
-                && let Some(entry) = entries
-                    .filter_map(Result::ok)
-                    .find(|entry| entry.path().extension() == Some(OsStr::new("db")))
-                && let Ok(Some(journal)) = Journal::open_existing(&entry.path()).await
-                && let Ok(None) = journal.unfinished().await
-                && let Ok(records) = journal.records(RunId::from_raw(1)).await
-            {
-                return records;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the cut-off run is recorded as ended within the deadline");
-    assert!(
-        records
-            .iter()
-            .any(|record| record.payload["kind"] == "run_failed"),
-        "the run ends with one error: {records:?}"
-    );
+    socket
+        .recv_until(STEP, |frame| {
+            frame["type"] == "agent_event" && frame["event"]["kind"] == "run_ended"
+        })
+        .await;
     socket.close().await;
 
     // Workshop still serves: it lists its agents, accepts a launch, and

@@ -1,6 +1,6 @@
 //! End-to-end agent-session tests over the `/agents/ws` socket: launch,
 //! the full turn cycle with reply-id coalescing and indexed durable
-//! frames, a message that steers a running turn, reconnect replay, the
+//! frames, a message that steers a running turn, reconnect history, the
 //! stop, conversation isolation, status-bus order, backoff reset, and
 //! teardown - all in-process against an SSE mock gateway.
 
@@ -181,7 +181,7 @@ pub(crate) async fn answer(socket: &mut JsonSocket, text: &str) {
 
 /// Everything one turn produced, collected until its completed reply
 /// event: the delta frames, the durable event frames, and apart from
-/// them the `awaiting_input` events on the way, which only a replay puts
+/// them the `awaiting_input` events on the way, which only a reconnect puts
 /// ahead of a turn: live, the wait that leads into a turn was read before
 /// its message was sent.
 pub(crate) struct Turn {

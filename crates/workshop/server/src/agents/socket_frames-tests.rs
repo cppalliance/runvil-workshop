@@ -60,7 +60,6 @@ fn entry(index: u64, reply: Option<u64>, event: &Event) -> SessionEvent {
         index,
         reply,
         event: serde_json::to_value(event).expect("an engine event serializes"),
-        replayed: false,
     }
 }
 
@@ -85,7 +84,6 @@ fn framed_entries_take_gap_free_wire_indices_past_unframed_ones() {
             index: 2,
             reply: None,
             event: serde_json::json!({ "kind": "from_a_later_build" }),
-            replayed: false,
         },
         entry(3, Some(1), &again),
     ];
@@ -114,13 +112,13 @@ fn framed_entries_take_gap_free_wire_indices_past_unframed_ones() {
 fn an_entry_below_the_cursor_moves_neither_cursor() {
     let (mut cursor, mut framed) = (5, 3);
 
-    let replayed = advance(
+    let duplicate = advance(
         &mut cursor,
         &mut framed,
         &entry(4, None, &operator_message("seen")),
     );
 
-    assert_eq!(replayed, None, "an entry already read never frames twice");
+    assert_eq!(duplicate, None, "an entry already read never frames twice");
     assert_eq!((cursor, framed), (5, 3));
 }
 

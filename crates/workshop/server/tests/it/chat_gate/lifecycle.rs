@@ -1,23 +1,11 @@
 //! Run lifecycle gates: the dropdown's pick serving each next round, and
 //! delayed startup convergence on the server broker's catalog wait.
 
-use runvil::harness::RecordKind;
-
 use super::*;
-
-async fn answered_models(server: &GateServer, session: &str, run: RunId) -> Vec<String> {
-    conversation_records(server, session, run)
-        .await
-        .iter()
-        .filter(|record| record.kind == RecordKind::Answer)
-        .filter_map(|record| record.payload.pointer("/Chat/Ok/model"))
-        .map(|model| model.as_str().expect("a round's model is text").to_owned())
-        .collect()
-}
 
 /// GATE 3 - model switch. The dropdown's pick is read at each round, so
 /// a model picked between turns serves the live run's next round, and
-/// that round's reply event and its answer in the journal name it.
+/// the transcript keeps each round's own model across a reattach.
 #[tokio::test]
 async fn gate_a_model_picked_between_turns_serves_the_next_round() {
     let server = spawn_chat_server(&["model-a", "model-b"]).await;
@@ -56,16 +44,28 @@ async fn gate_a_model_picked_between_turns_serves_the_next_round() {
         );
     }
 
-    let run = server
-        .state
-        .agents()
-        .run_id(&session)
-        .expect("the conversation's run has begun");
-    assert!(server.state.agents().close(&session), "the session closes");
+    next_wait(&mut socket).await;
+    socket.send_json(&json!({"type":"close"})).await;
+    socket
+        .send_json(&json!({"type":"resume","session":session}))
+        .await;
+    let ack = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert_eq!(ack["session"], session);
+    for model in ["model-a", "model-b"] {
+        let history = collect_turn(&mut socket).await;
+        assert!(history.deltas.is_empty());
+        assert_eq!(
+            history.events.last().expect("previous reply")["event"]["model"],
+            model
+        );
+    }
+    next_wait(&mut socket).await;
     assert_eq!(
-        answered_models(&server, &session, run).await,
-        ["model-a", "model-b"],
-        "each round's answer record names the model that served it"
+        server.captured.lock().expect("request lock").len(),
+        2,
+        "reattachment sends no completion"
     );
     socket.close().await;
 }

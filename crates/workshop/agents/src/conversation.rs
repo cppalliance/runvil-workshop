@@ -8,22 +8,21 @@
 //! reconnecting client reads [`Conversation::transcript`] past its last
 //! seen index. Deltas go out on their own broadcast, stamped with their
 //! round's id, and never enter the transcript. The operator's messages go
-//! to the run's main chain through its Harness control; while a resumed
-//! run replays its journal, they wait until the run takes messages. Its
-//! channels close when the run ends.
+//! to the run's main chain through its Harness control. Its channels
+//! close when the run ends.
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use runvil::event::Event;
 use runvil::harness::{IntoShared, Record, RunId, RunMeta, RunRecorder, StopAt};
-use runvil::ids::RoundId;
+use runvil::ids::{ChainId, RoundId, TaskId};
 use runvil::{BoxFuture, Error, Harness, RunControl, RunReport};
 use tokio::sync::{broadcast, watch};
 
 use crate::protocol::{ConversationId, Delta, DeltaKind, SessionEvent};
 use crate::state::{FailureKind, SessionFailure, SessionState};
-use crate::table::{self, Table};
+use crate::table::Table;
 use crate::transcript::Transcript;
 
 /// Capacity of a conversation's event broadcast. The broadcast is the
@@ -79,77 +78,10 @@ struct Core {
     /// The run the recorder began for this conversation.
     run: Mutex<Option<RunId>>,
     /// Where the operator's messages and a stop go.
-    input: Mutex<Input>,
+    control: Mutex<Option<RunControl>>,
     unrecorded: Mutex<Option<String>>,
     /// The table the conversation leaves when it ends.
     table: Weak<Table>,
-}
-
-/// Where the operator's messages go, as the run stands.
-enum Input {
-    /// A fresh launch before its run has its Harness, and a run whose
-    /// replay failed or that ended: a message is refused.
-    Waiting,
-    /// A reopened conversation from its start, and every run from the
-    /// time it has its Harness, until the run takes messages: each
-    /// message waits here, in order, and so does a stop, since one
-    /// delivered during the replay would land among the recorded
-    /// messages the replay delivers.
-    Held {
-        messages: Vec<String>,
-        stopped: bool,
-    },
-    /// The run takes the operator's messages and a stop through its
-    /// control.
-    Open(RunControl),
-    Closed,
-}
-
-impl Input {
-    fn hold(&mut self) {
-        if matches!(self, Input::Waiting) {
-            *self = Input::Held {
-                messages: Vec::new(),
-                stopped: false,
-            };
-        }
-    }
-
-    /// Opens the run to the operator's messages through `control`, after
-    /// it takes a held stop and then each held message in the order they
-    /// were sent, or, with no `control`, drops the held messages and
-    /// refuses each later one. Returns how many held messages it dropped.
-    fn open(&mut self, control: Option<RunControl>) -> usize {
-        let (held, stopped) = match std::mem::replace(self, Input::Closed) {
-            Input::Held { messages, stopped } => (messages, stopped),
-            Input::Waiting | Input::Open(_) | Input::Closed => (Vec::new(), false),
-        };
-        let Some(control) = control else {
-            return held.len();
-        };
-        if stopped {
-            control.stop_round();
-        }
-        let mut dropped = 0;
-        for text in held {
-            if !control.send(text) {
-                dropped += 1;
-            }
-        }
-        *self = Input::Open(control);
-        dropped
-    }
-
-    /// Refuses each later message when the run ended while its messages
-    /// were held. Returns how many held messages it dropped.
-    fn drop_held(&mut self) -> usize {
-        let Input::Held { messages, .. } = &*self else {
-            return 0;
-        };
-        let dropped = messages.len();
-        *self = Input::Closed;
-        dropped
-    }
 }
 
 /// A conversation's live senders.
@@ -168,16 +100,12 @@ fn closed<T: Clone>() -> broadcast::Receiver<T> {
 impl Conversation {
     /// A conversation with nothing reported yet, which leaves `table`
     /// when it ends.
-    pub(crate) fn new(id: ConversationId, agent: String, table: Weak<Table>, held: bool) -> Self {
+    pub(crate) fn new(id: ConversationId, agent: String, table: Weak<Table>) -> Self {
         let channels = Channels {
             events: broadcast::channel(EVENT_CAPACITY).0,
             deltas: broadcast::channel(DELTA_CAPACITY).0,
             errors: broadcast::channel(ERROR_CAPACITY).0,
         };
-        let mut input = Input::Waiting;
-        if held {
-            input.hold();
-        }
         Self {
             core: Arc::new(Core {
                 id,
@@ -186,7 +114,7 @@ impl Conversation {
                 channels: Mutex::new(Some(channels)),
                 state: watch::Sender::new(SessionState::Alive),
                 run: Mutex::new(None),
-                input: Mutex::new(input),
+                control: Mutex::new(None),
                 unrecorded: Mutex::new(None),
                 table,
             }),
@@ -261,46 +189,25 @@ impl Conversation {
         self.core.transcript.since(from)
     }
 
-    /// Sends the operator's `text` to the run and returns true, or returns
-    /// false, dropping the text, before a fresh launch's run is handed its
-    /// Harness, after a failed replay, and once the run has ended. A
-    /// reopened conversation holds the text from its start, in order with
-    /// the others sent then, until the run takes messages, and drops what
-    /// it holds when the replay fails or the conversation ends first.
-    ///
-    /// The text goes to the run's main-chain inbox: it answers the agent
-    /// waiting on its inbox, or steers the turn the agent is working on.
-    /// True means the run accepted it, not that the agent read it.
+    /// Sends `text` to the main-chain inbox, including while a turn
+    /// runs. The Harness queues accepted messages in delivery order.
     #[must_use]
     pub fn send_input(&self, text: String) -> bool {
-        match &mut *lock(&self.core.input) {
-            Input::Waiting | Input::Closed => false,
-            Input::Held { messages, .. } => {
-                messages.push(text);
-                true
-            }
-            Input::Open(control) => control.send(text),
-        }
+        let control = lock(&self.core.control);
+        self.state() == SessionState::Alive
+            && control.as_ref().is_some_and(|control| control.send(text))
     }
 
-    /// Whether the run has taken the operator's messages, so a message it
-    /// refuses now means it ended.
+    /// Whether the run reached its inbox control or already ended.
     #[must_use]
     pub fn input_opened(&self) -> bool {
-        matches!(*lock(&self.core.input), Input::Open(_) | Input::Closed)
+        lock(&self.core.control).is_some() || self.state() != SessionState::Alive
     }
 
-    /// Stops the round in flight: the run drops every effect in flight
-    /// and goes on. A message already sent stays queued for the agent's
-    /// next read of its inbox. While a replay holds the run's input, the
-    /// stop waits and goes out before the messages held with it. A stop
-    /// before a fresh launch's run is handed its Harness, after a failed
-    /// replay, or after the run ended, is dropped.
+    /// Stops only the round in flight. Queued input stays in the inbox.
     pub fn stop_round(&self) {
-        match &mut *lock(&self.core.input) {
-            Input::Open(control) => control.stop_round(),
-            Input::Held { stopped, .. } => *stopped = true,
-            Input::Waiting | Input::Closed => {}
+        if let Some(control) = lock(&self.core.control).as_ref() {
+            control.stop_round();
         }
     }
 
@@ -324,31 +231,17 @@ impl Conversation {
     /// setup takes a recorder: the recorder itself, an `Arc` of it, or
     /// an `Arc<dyn RunRecorder>`.
     #[must_use]
-    pub fn recorder(
-        &self,
-        inner: impl IntoShared<dyn RunRecorder>,
-        replaying: impl Fn() -> bool + Send + Sync + 'static,
-    ) -> Arc<dyn RunRecorder> {
+    pub fn recorder(&self, inner: impl IntoShared<dyn RunRecorder>) -> Arc<dyn RunRecorder> {
         Arc::new(ConversationRecorder {
             conversation: self.clone(),
             inner: inner.into_shared(),
-            replaying: Arc::new(replaying),
         })
     }
 
-    /// Makes the Harness `harness` resolves to and runs it, or reports
-    /// the message of a Harness that could not be made as a run with no
-    /// recorded end (`FailureKind::Unrecorded`). The run takes the
-    /// operator's messages once the future made beside the Harness
-    /// resolves `true`, and each message sent before that waits for it,
-    /// but a fresh launch refuses each one sent before its Harness is
-    /// made; `false` drops them and refuses each later one. A close drops
-    /// both the making and the run, and the conversation ends with no
-    /// report.
-    pub async fn run_harness<L: Future<Output = bool>>(
-        &self,
-        harness: impl Future<Output = Result<(Harness, L), String>>,
-    ) {
+    /// Builds and drives the Harness until it ends or a close cancels
+    /// the conversation. A setup failure reaches the socket as a
+    /// terminal [`FailureKind::Unrecorded`] report.
+    pub async fn run_harness(&self, harness: impl Future<Output = Result<Harness, String>>) {
         let _ending = Ending(self);
         tokio::select! {
             biased;
@@ -359,11 +252,8 @@ impl Conversation {
         }
     }
 
-    async fn make_and_run<L: Future<Output = bool>>(
-        &self,
-        harness: impl Future<Output = Result<(Harness, L), String>>,
-    ) {
-        let (harness, live) = match harness.await {
+    async fn make_and_run(&self, harness: impl Future<Output = Result<Harness, String>>) {
+        let harness = match harness.await {
             Ok(made) => made,
             Err(message) => {
                 tracing::warn!(
@@ -372,31 +262,12 @@ impl Conversation {
                     %message,
                     "the agent's run could not be made"
                 );
-                if let Some(undelivered) = undelivered(lock(&self.core.input).drop_held()) {
-                    self.report(FailureKind::RunFailed, undelivered);
-                }
                 self.report(FailureKind::Unrecorded, message);
                 return;
             }
         };
-        let control = harness.control();
-        lock(&self.core.input).hold();
-        let mut run = std::pin::pin!(harness.run());
-        let result = tokio::select! {
-            biased;
-            live = live => {
-                let dropped = lock(&self.core.input).open(live.then_some(control));
-                if let Some(message) = undelivered(dropped) {
-                    self.report(FailureKind::RunFailed, message);
-                }
-                run.await
-            }
-            result = &mut run => result,
-        };
-        if let Some(message) = undelivered(lock(&self.core.input).drop_held()) {
-            self.report(FailureKind::RunFailed, message);
-        }
-        self.take_report(result);
+        *lock(&self.core.control) = Some(harness.control());
+        self.take_report(harness.run().await);
     }
 
     fn take_report(&self, result: Result<RunReport, Error>) {
@@ -466,14 +337,11 @@ impl Conversation {
     /// channels close, and the conversation leaves its table.
     fn end(&self) {
         if let Some(table) = self.core.table.upgrade() {
-            let mut table = table::lock(&table);
-            if table.get(&self.core.id) == Some(self) {
-                table.remove(&self.core.id);
-            }
+            table.remove(&self.core.id);
         }
         lock(&self.core.channels).take();
-        let mut input = lock(&self.core.input);
-        *input = Input::Closed;
+        let mut control = lock(&self.core.control);
+        control.take();
         self.core.state.send_modify(|state| *state = state.done());
     }
 }
@@ -485,7 +353,6 @@ impl Conversation {
 struct ConversationRecorder {
     conversation: Conversation,
     inner: Arc<dyn RunRecorder>,
-    replaying: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl RunRecorder for ConversationRecorder {
@@ -508,14 +375,19 @@ impl RunRecorder for ConversationRecorder {
         event: &'a Event,
     ) -> BoxFuture<'a, Result<(), Error>> {
         Box::pin(async move {
-            let replaying = (self.replaying)();
             self.inner.append_event(run, record, event).await?;
             // The program survives a failed round or tool dispatch (the
             // built-in chat pcalls `models.loop` and returns to waiting), so
             // the run never fails and only the conversation can tell the
             // client.
             match event {
-                _ if replaying => {}
+                Event::InboxMessage {
+                    provenance, text, ..
+                } if provenance.task == TaskId::from(ChainId::root()) => {
+                    if let Some(table) = self.conversation.core.table.upgrade() {
+                        table.message(self.conversation.id(), text);
+                    }
+                }
                 Event::ModelTurnFailed { section, .. } => self.conversation.report(
                     FailureKind::ModelTurnFailed,
                     format!("Model turn failed in agent `{section}`"),
@@ -526,18 +398,15 @@ impl RunRecorder for ConversationRecorder {
                 ),
                 _ => {}
             }
-            self.conversation
-                .core
-                .transcript
-                .push(event, replaying, |entry| {
-                    if let Some(channels) = lock(&self.conversation.core.channels).as_ref()
-                        && channels.events.receiver_count() > 0
-                    {
-                        // No receiver means no client is attached; the transcript
-                        // already holds the entry, so a late client reads it there.
-                        let _ = channels.events.send(entry.clone());
-                    }
-                });
+            self.conversation.core.transcript.push(event, |entry| {
+                if let Some(channels) = lock(&self.conversation.core.channels).as_ref()
+                    && channels.events.receiver_count() > 0
+                {
+                    // No receiver means no client is attached; the transcript
+                    // already holds the entry, so a late client reads it there.
+                    let _ = channels.events.send(entry.clone());
+                }
+            });
             Ok(())
         })
     }
@@ -576,15 +445,6 @@ impl Drop for Ending<'_> {
     }
 }
 
-fn undelivered(dropped: usize) -> Option<String> {
-    match dropped {
-        0 => None,
-        1 => Some("1 message sent while the conversation resumed was not delivered".to_owned()),
-        _ => Some(format!(
-            "{dropped} messages sent while the conversation resumed were not delivered"
-        )),
-    }
-}
 /// Locks one of the core's slots. Every write is one store, so a poisoned
 /// lock still holds a usable value.
 fn lock<T>(slot: &Mutex<T>) -> MutexGuard<'_, T> {

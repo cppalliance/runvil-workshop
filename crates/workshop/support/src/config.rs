@@ -155,9 +155,7 @@ impl fmt::Debug for GatewayConfig {
 pub struct ServerConfig {
     /// Address the workshop server binds to.
     pub bind: String,
-    /// Directory holding the server's persistent state: the journal of
-    /// each agent conversation sits under `state_dir/harness/conversations`, and the
-    /// per-profile model memory and boot orphan sweep anchor here.
+    /// Directory holding persistent preferences and workspace state.
     /// Defaults to the config file's own directory (`Config::parse`
     /// anchors the empty default there).
     pub state_dir: PathBuf,
@@ -202,7 +200,7 @@ pub struct AgentsConfig {
     /// Real directories every agent run sees, read-only, each at its `at`
     /// path; a mount nests under a shallower one whatever their order. A
     /// model that reads a mounted file sends its text to the model's
-    /// provider, writes it into the journal, and can pass it
+    /// provider, keeps it in chat history, and can pass it
     /// to any tool the run holds, web fetch included.
     pub mounts: Vec<MountConfig>,
 }

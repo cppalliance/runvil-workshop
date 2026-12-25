@@ -5,31 +5,112 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use tokio::sync::watch;
+
 use crate::conversation::Conversation;
 use crate::protocol::ConversationId;
+use crate::state::SessionState;
 
-/// The running conversations by id, shared with each conversation so an
-/// ended one removes itself.
-pub(crate) type Table = Mutex<HashMap<ConversationId, Conversation>>;
+struct Entry {
+    conversation: Conversation,
+    last_message: u64,
+    title: Option<String>,
+}
 
-/// Locks `table`. Every mutation is one insert or remove, so a poisoned
-/// lock still holds a usable map.
-pub(crate) fn lock(table: &Table) -> MutexGuard<'_, HashMap<ConversationId, Conversation>> {
-    table.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Default)]
+struct Index {
+    entries: HashMap<ConversationId, Entry>,
+    sequence: u64,
+}
+
+pub(crate) struct Table {
+    index: Mutex<Index>,
+    changes: watch::Sender<()>,
+}
+
+impl Table {
+    fn lock(&self) -> MutexGuard<'_, Index> {
+        self.index.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Update the list at delivery, independent of socket or status
+    /// subscribers that can lag behind the transcript.
+    pub(crate) fn message(&self, id: &ConversationId, text: &str) {
+        let mut index = self.lock();
+        index.sequence += 1;
+        let sequence = index.sequence;
+        let Some(entry) = index.entries.get_mut(id) else {
+            return;
+        };
+        let mut changed = entry.last_message == 0 || entry.last_message != sequence - 1;
+        entry.last_message = sequence;
+        if entry.title.is_none() {
+            entry.title = conversation_title(text);
+            changed |= entry.title.is_some();
+        }
+        drop(index);
+        if changed {
+            self.changes.send_replace(());
+        }
+    }
+
+    pub(crate) fn remove(&self, id: &ConversationId) {
+        self.lock().entries.remove(id);
+        self.changes.send_replace(());
+    }
+}
+
+/// A title is the first nonblank message, with whitespace folded and
+/// the length bounded in characters so a paste cannot bloat every list.
+fn conversation_title(text: &str) -> Option<String> {
+    let mut title = String::new();
+    let mut space = false;
+    let mut remaining = 120;
+    for ch in text.chars() {
+        if ch.is_whitespace() {
+            space = !title.is_empty();
+            continue;
+        }
+        if space {
+            if remaining < 2 {
+                break;
+            }
+            title.push(' ');
+            remaining -= 1;
+            space = false;
+        }
+        title.push(ch);
+        remaining -= 1;
+        if remaining == 0 {
+            break;
+        }
+    }
+    (!title.is_empty()).then_some(title)
 }
 
 /// Workshop's running conversations, keyed by the id each launch mints.
 /// Cheap to clone; every clone is the same table.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Conversations {
     table: Arc<Table>,
+}
+
+impl Default for Conversations {
+    fn default() -> Self {
+        Self {
+            table: Arc::new(Table {
+                index: Mutex::default(),
+                changes: watch::Sender::new(()),
+            }),
+        }
+    }
 }
 
 impl fmt::Debug for Conversations {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Conversations")
-            .field("running", &lock(&self.table).len())
+            .field("running", &self.table.lock().entries.len())
             .finish()
     }
 }
@@ -51,30 +132,72 @@ impl Conversations {
             ConversationId::fresh(),
             agent.into(),
             Arc::downgrade(&self.table),
-            false,
         );
-        lock(&self.table).insert(conversation.id().clone(), conversation.clone());
+        self.table.lock().entries.insert(
+            conversation.id().clone(),
+            Entry {
+                conversation: conversation.clone(),
+                last_message: 0,
+                title: None,
+            },
+        );
         conversation
-    }
-
-    /// Opens a conversation running the agent `agent` under `id`, as
-    /// [`open`](Self::open) does, unless a conversation with this id
-    /// runs.
-    #[must_use]
-    pub fn reopen(&self, id: ConversationId, agent: impl Into<String>) -> Option<Conversation> {
-        let mut table = lock(&self.table);
-        if table.contains_key(&id) {
-            return None;
-        }
-        let conversation = Conversation::new(id, agent.into(), Arc::downgrade(&self.table), true);
-        table.insert(conversation.id().clone(), conversation.clone());
-        Some(conversation)
     }
 
     /// The running conversation with this id, when one exists.
     #[must_use]
     pub fn get(&self, id: &ConversationId) -> Option<Conversation> {
-        lock(&self.table).get(id).cloned()
+        self.table
+            .lock()
+            .entries
+            .get(id)
+            .map(|entry| entry.conversation.clone())
+    }
+
+    /// Subscribe before reading the list so a concurrent change wakes the reader.
+    #[must_use]
+    pub fn subscribe_lists(&self) -> watch::Receiver<()> {
+        self.table.changes.subscribe()
+    }
+
+    /// Conversations with operator input, most recently messaged first.
+    #[must_use]
+    pub fn list(&self) -> Vec<(Conversation, String)> {
+        let mut rows: Vec<_> = self
+            .table
+            .lock()
+            .entries
+            .values()
+            .filter(|entry| {
+                entry.last_message != 0 && entry.conversation.state() == SessionState::Alive
+            })
+            .map(|entry| {
+                (
+                    entry.last_message,
+                    entry.conversation.clone(),
+                    entry
+                        .title
+                        .clone()
+                        .unwrap_or_else(|| entry.conversation.agent().to_owned()),
+                )
+            })
+            .collect();
+        rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
+        rows.into_iter()
+            .map(|(_, conversation, title)| (conversation, title))
+            .collect()
+    }
+
+    /// Drop every running conversation during server shutdown, including
+    /// those waiting for a model and those detached from all sockets.
+    pub async fn close_all(&self) {
+        let entries = std::mem::take(&mut self.table.lock().entries);
+        for entry in entries.values() {
+            entry.conversation.close();
+        }
+        for entry in entries.into_values() {
+            entry.conversation.ended().await;
+        }
     }
 
     /// Ends the conversation with this id: its run is dropped unended, and
@@ -88,5 +211,45 @@ impl Conversations {
         };
         conversation.close();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversation_title_normalizes_whitespace_and_truncates_cleanly() {
+        assert_eq!(conversation_title("   \n\t  "), None);
+        assert_eq!(
+            conversation_title("\n  line one\n\t line two  \n").as_deref(),
+            Some("line one line two")
+        );
+        assert_eq!(
+            conversation_title(&format!("{} tail", "é".repeat(119))),
+            Some("é".repeat(119))
+        );
+        assert_eq!(
+            conversation_title(&format!("{} bc", "a".repeat(118))),
+            Some(format!("{} b", "a".repeat(118)))
+        );
+    }
+
+    #[test]
+    fn the_list_follows_operator_input_and_keeps_the_first_nonblank_title() {
+        let sessions = Conversations::new();
+        let first = sessions.open("chat");
+        let second = sessions.open("chat");
+        assert!(sessions.list().is_empty());
+        sessions.table.message(first.id(), "   ");
+        assert_eq!(sessions.list()[0].1, "chat");
+        sessions.table.message(second.id(), "two");
+        assert_eq!(sessions.list()[0].0, second);
+        sessions.table.message(first.id(), "one");
+        sessions.table.message(first.id(), "next");
+        assert_eq!(
+            sessions.list(),
+            [(first, "one".to_owned()), (second, "two".to_owned())]
+        );
     }
 }

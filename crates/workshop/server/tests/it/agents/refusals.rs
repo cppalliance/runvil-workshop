@@ -1,13 +1,12 @@
 //! Protocol refusals over `/agents/ws`: every malformed or out-of-turn
 //! frame is an error frame, the socket survives its refusals, a message
 //! before the run starts is refused, a launch with no usable gateway is
-//! refused, and a resume that names no unfinished conversation is refused
-//! and opens no journal.
+//! refused, and a resume must name a conversation in this server.
 
 use super::*;
 
 #[tokio::test]
-async fn a_resume_of_an_id_with_no_unfinished_journal_is_refused_and_opens_no_file() {
+async fn a_resume_of_an_unknown_id_is_refused_and_opens_no_file() {
     let (base, dir, _state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
     let unminted = "0".repeat(32);
@@ -29,7 +28,7 @@ async fn a_resume_of_an_id_with_no_unfinished_journal_is_refused_and_opens_no_fi
     }
     assert!(
         !dir.path().join("harness").exists(),
-        "a refused resume opens no journal"
+        "a refused resume leaves the state directory alone"
     );
     socket.close().await;
 }

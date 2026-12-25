@@ -1,6 +1,6 @@
 //! The turn cycle over `/agents/ws`: the agent's waits on its inbox and a
 //! full turn's deltas and indexed durable events, a message that steers a
-//! turn while its tool call runs, reconnect replay ending on the agent's
+//! turn while its tool call runs, reconnect history ending on the agent's
 //! wait, and a stop that keeps the conversation's run and its wait.
 
 use axum::http::header;
@@ -302,7 +302,7 @@ async fn a_message_sent_while_a_tool_call_runs_is_a_user_message_the_next_reques
 }
 
 #[tokio::test]
-async fn reconnect_replays_the_log_and_ends_on_the_agents_wait() {
+async fn reconnect_reads_the_log_and_ends_on_the_agents_wait() {
     let (base, _dir, _state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
     let session = launch_echo(&mut socket).await;
@@ -322,20 +322,20 @@ async fn reconnect_replays_the_log_and_ends_on_the_agents_wait() {
         frame["type"], "agent_session",
         "attach is acknowledged: {frame}"
     );
-    let replayed = collect_turn(&mut socket).await;
+    let history = collect_turn(&mut socket).await;
     assert_eq!(
-        replayed.waits,
+        history.waits,
         [opening],
-        "the replay opens with the wait the first message answered"
+        "the history opens with the wait the first message answered"
     );
     assert_eq!(
-        replayed.events, live.events,
-        "reconnect replays the persisted entries byte-alike: same indices, stamps, events"
+        history.events, live.events,
+        "reconnect reads the same in-memory entries: same indices, stamps, events"
     );
     assert_eq!(
         next_wait(&mut socket).await,
         pending,
-        "the replayed log ends on the agent's wait for its next message"
+        "the transcript ends on the agent's wait for its next message"
     );
 
     // The reattached session is live: the next message runs a full turn.

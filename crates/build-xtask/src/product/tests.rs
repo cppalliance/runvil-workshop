@@ -113,14 +113,19 @@ fn desktop_dependency_on_unprefixed_crate_inside_workshop_container_is_reported(
         root.path(),
         "workshop/app",
         "workshop",
-        "[dependencies]\nrun-journal = { path = \"../run-journal\" }\n",
+        "[dependencies]\nprivate-feature = { path = \"../private-feature\" }\n",
     );
-    write_crate(root.path(), "workshop/run-journal", "run-journal", "");
+    write_crate(
+        root.path(),
+        "workshop/private-feature",
+        "private-feature",
+        "",
+    );
     let violations = product_boundary_violations(root.path());
     assert_eq!(
         violations,
         [
-            "workshop depends on run-journal: on the desktop-app boundary, workshop may depend on workshop crates only through workshop-server-api"
+            "workshop depends on private-feature: on the desktop-app boundary, workshop may depend on workshop crates only through workshop-server-api"
         ]
     );
 }

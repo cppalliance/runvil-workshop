@@ -419,6 +419,7 @@ fn compose(
         let regs = agents::register(&registry, &socket_state, &agent_sessions);
         registrations.hold(regs.routes);
         registrations.hold(regs.agents);
+        registrations.hold(regs.shutdown);
     }
 
     let mut ws_state = WorkshopSocketState::new(registry.clone(), cross_site::origin_allowed);

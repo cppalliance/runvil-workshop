@@ -14,8 +14,7 @@
 //! which serves the `/agents/ws` agent-session socket and the
 //! `/v1/models` catalog relay, owns that socket's wire frames in
 //! `agents::wire`, builds each conversation's run over `workshop-agents`,
-//! the conversation layer, and records each conversation's run in its
-//! own journal of `run-journal`), the `/ws` workshop socket in
+//! the conversation layer, and keeps its history in memory), the `/ws` workshop socket in
 //! `workshop_socket` (the two sockets share `websocket`), the
 //! domain services (`workshop-gateway`, `workshop-status`,
 //! `workshop-menu`), and the vocabulary crates (`workshop-protocol`,
@@ -32,7 +31,7 @@
 //!   `workshop-status`), the feature crates (`workshop-agents`,
 //!   `workshop-user-state`, `workshop-workspace`),
 //!   the Harness's public crates `runvil` and `harness-client`,
-//!   the Plugin crate `plugin-mcp`, the journal crate `run-journal`,
+//!   the Plugin crate `plugin-mcp`,
 //!   and `workshop-plugin-std`, `workshop-plugin-bashkit`,
 //!   `workshop-plugin-web`, and `workshop-plugin-urls`, the libraries of
 //!   the std Plugin, the bashkit Plugin, the web Plugin, and the urls

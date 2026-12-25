@@ -2,12 +2,11 @@
 //! conversation at a time.
 //!
 //! On connect the server pushes the discovered agent list and the
-//! conversations a journal holds unfinished. The client then sends
+//! conversations with input in this process. The client then sends
 //! `{"type":"launch","agent":"..."}` to start a conversation,
 //! `{"type":"attach","session":"..."}` to reattach to a running one, or
-//! `{"type":"resume","session":"..."}` to reopen a listed one from its
-//! journal - conversations outlive sockets, so a reconnect replays the
-//! conversation's transcript from index zero, the agent's waits on its
+//! `{"type":"resume","session":"..."}` to attach by a listed id.
+//! Both read the in-memory transcript from index zero, the agent's waits on its
 //! inbox (`awaiting_input`) included. While attached, the loop streams
 //! three families: durable `agent_event` frames drained from the
 //! conversation's transcript by a per-client cursor (the event broadcast
@@ -23,14 +22,13 @@
 //! operator's message to the run whenever the operator sends it: an
 //! accepted message dispatches the turn (the Thinking status push), and a
 //! refused one is answered with an error frame saying whether the run has
-//! ended or not started yet; a message sent while a resumed run replays
-//! its journal is accepted and waits until the run takes messages;
+//! ended or not started yet.
 //! `{"type":"cancel"}` stops the round in
 //! flight - a stop reason, never an error: a message already sent stays
 //! queued for the agent, and the frames that follow are the same run's
 //! own. `{"type":"close"}` releases this socket's hold on the attached
-//! conversation, which ends in this process once no other socket holds
-//! it, and its run stays open in its journal.
+//! conversation. The final tab stops the current round; the conversation
+//! stays available until discard, run completion or server shutdown.
 //! `{"type":"discard","session":"..."}` deletes a conversation that no
 //! other socket holds, and every agent socket then gets the list again;
 //! a refused one is answered with
@@ -151,7 +149,7 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
             // the error frame precedes the next `awaiting_input` on the
             // wire; inbound next keeps the socket read at all times, so a
             // cancel lands while a stream runs hot, except while a discard
-            // or a resume waits for a closing run, at most 5 s; deltas
+            // waits for a closing run, at most 5 s; deltas
             // before the event drain, so when a whole round sits queued
             // the chunks flush before the durable event that supersedes
             // them; the event drain last loses nothing, because the cursor
@@ -364,24 +362,17 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                                 break 'frame true;
                             }
                         },
-                        Ok(SessionRequest::Attach { session: id }) => {
-                            let Some((conversation, hold)) = agents.get(&id).and_then(|conversation| {
-                                Some((conversation.clone(), agents.hold(&conversation)?))
-                            }) else {
-                                send_error(&mut socket, None, "unknown agent session").await;
+                        Ok(SessionRequest::Attach { session: ref id } | SessionRequest::Resume { session: ref id }) => {
+                            let Some(connected) = agents.reconnect(id) else {
+                                let message = if matches!(request, Ok(SessionRequest::Resume { .. })) {
+                                    "no unfinished conversation has this id"
+                                } else {
+                                    "unknown agent session"
+                                };
+                                send_error(&mut socket, None, message).await;
                                 break 'frame true;
                             };
-                            let receivers = Receivers::subscribe(&conversation);
-                            (conversation, receivers, hold)
-                        }
-                        Ok(SessionRequest::Resume { session: id }) => {
-                            match agents.reopen(&id).await {
-                                Ok(reopened) => reopened,
-                                Err(refusal) => {
-                                    send_error(&mut socket, None, refusal.to_string()).await;
-                                    break 'frame true;
-                                }
-                            }
+                            connected
                         }
                         Err(refusal) => {
                             send_error(&mut socket, None, refusal.to_string()).await;
@@ -395,9 +386,8 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                         ) => break 'frame true,
                     };
 
-                    // Take the subscriptions before the replay so nothing lands
-                    // between them unseen, acknowledge with the session frame,
-                    // and replay the transcript from index zero.
+                    // Subscribe before reading the transcript to avoid losing
+                    // events between the snapshot and the live stream.
                     let Receivers {
                         events,
                         deltas,
@@ -460,8 +450,7 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
             break;
         }
     }
-    // The socket detaches; the conversation lives on. Reconnecting
-    // replays the transcript.
+    // Dropping the attachment leaves the conversation in the server map.
 }
 
 async fn changed_or_pending(lists: &mut Option<watch::Receiver<()>>) -> bool {
@@ -473,7 +462,7 @@ async fn changed_or_pending(lists: &mut Option<watch::Receiver<()>>) -> bool {
 
 async fn send_agents(state: &SocketState, socket: &mut WebSocket) -> bool {
     let (discovered, resumable) = match state.agents() {
-        Some(agents) => (agents.discover(), agents.resumable().await),
+        Some(agents) => (agents.discover(), agents.resumable()),
         None => (Vec::new(), Vec::new()),
     };
     send_frame(socket, &AgentsFrame::new(discovered, resumable)).await
@@ -495,7 +484,7 @@ fn let_go(attached: &mut Option<Attached>, subscriptions: Subscriptions<'_>) -> 
     *events_rx = None;
     *deltas_rx = None;
     *errors_rx = None;
-    let _ = released.hold.release();
+    released.hold.release();
     true
 }
 

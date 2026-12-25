@@ -74,11 +74,8 @@ pub struct SessionEvent {
     /// content kinds and omitted elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<u64>,
-    /// The logged Engine event, in its persisted shape.
+    /// The Engine event in its serialized shape.
     pub event: serde_json::Value,
-    /// Whether the replay of a resumed run's journal reported this entry.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub replayed: bool,
 }
 
 /// Which streaming side channel one delta belongs to.

@@ -1,12 +1,5 @@
 //! Session lifecycle over `/agents/ws`: session isolation, status-bus
-//! ordering with the backoff reset, a close ending a waiting session, a
-//! program that returns framing its run's end and refusing a later
-//! message, a terminal agent failure and a parse failure each surfacing
-//! as an error frame, and a closed conversation resuming from its journal
-//! under the state directory.
-
-use std::path::Path;
-use std::time::SystemTime;
+//! ordering, tab close, attachment, discard, failures and process exit.
 
 use super::*;
 
@@ -102,37 +95,47 @@ async fn status_frames_fire_in_order_and_a_completed_reply_resets_the_backoff() 
 }
 
 #[tokio::test]
-async fn a_close_frame_ends_a_waiting_session_and_leaves_it_listed() {
-    let (base, _dir, state) = spawn_agent_server().await;
+async fn a_close_frame_leaves_the_session_listed_and_reusable_on_the_same_socket() {
+    let (base, dir, state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
     let session = launch_echo(&mut socket).await;
-    next_wait(&mut socket).await;
+    let opening = next_wait(&mut socket).await;
     answer(&mut socket, "ping").await;
-    collect_turn(&mut socket).await;
-    assert!(
-        state.agents().run_id(&session).is_some(),
-        "the session waiting on its inbox holds its begun run"
-    );
+    let live = collect_turn(&mut socket).await;
+    let pending = next_wait(&mut socket).await;
+    let run = state.agents().run_id(&session).expect("the run began");
 
     socket.send_json(&json!({ "type": "close" })).await;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while state.agents().run_id(&session).is_some() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("a closed session leaves the registry");
-    assert!(
-        !state.agents().close(&session),
-        "closing an already-closed session is a no-op"
-    );
-    let mut other = JsonSocket::connect(&format!("{base}/agents/ws")).await;
+    socket.send_json(&json!({ "type": "list" })).await;
+    let list = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "agents")
+        .await;
     assert_eq!(
-        other.recv_json().await["resumable"],
-        json!([{ "session": session, "agent": "echo", "title": "ping" }]),
-        "the closed conversation stays open in its journal"
+        list["resumable"],
+        json!([{ "session": session, "agent": "echo", "title": "ping" }])
     );
-    other.close().await;
+    // A reattachment reads the running conversation even if the original
+    // prompt could no longer launch.
+    std::fs::write(dir.path().join("agents/echo.md"), "# Broken").expect("fixture changes");
+    socket
+        .send_json(&json!({ "type": "resume", "session": session }))
+        .await;
+    let ack = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert_eq!(
+        ack,
+        json!({"type": "agent_session", "session": session, "agent": "echo"})
+    );
+    let history = collect_turn(&mut socket).await;
+    assert_eq!(history.waits, [opening]);
+    assert_eq!(history.events, live.events);
+    assert!(history.deltas.is_empty());
+    assert_eq!(next_wait(&mut socket).await, pending);
+    answer(&mut socket, "pong").await;
+    assert_eq!(delta_text(&collect_turn(&mut socket).await), "echo:pong");
+    assert_eq!(state.agents().run_id(&session), Some(run));
+    assert!(!dir.path().join("harness").exists());
     socket.close().await;
 }
 
@@ -185,13 +188,16 @@ async fn a_close_from_one_of_two_sockets_leaves_the_conversation_running_for_the
     assert!(state.agents().run_id(&session).is_some());
 
     second.send_json(&json!({ "type": "close" })).await;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while state.agents().run_id(&session).is_some() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the close from the last socket ends the conversation");
+    second
+        .send_json(&json!({ "type": "attach", "session": session }))
+        .await;
+    let joined = second
+        .recv_until(Duration::from_secs(10), |frame| {
+            frame["type"] == "agent_session"
+        })
+        .await;
+    assert_eq!(joined["session"], session);
+    assert_eq!(collect_turn(&mut second).await.events, turn.events);
     second.close().await;
 }
 
@@ -381,237 +387,129 @@ async fn every_socket_gets_the_list_when_a_run_ends() {
 }
 
 #[tokio::test]
-async fn a_closed_conversation_resumes_from_its_journal_in_the_same_server() {
-    let (base, _dir, state) = spawn_agent_server().await;
-    let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
-    next_wait(&mut socket).await;
-    answer(&mut socket, "ping").await;
-    collect_turn(&mut socket).await;
-    next_wait(&mut socket).await;
-    socket.close().await;
-    assert!(state.agents().close(&session), "the session closes");
-    left_the_registry(&state, &session).await;
-
-    let mut again = connect(&base).await;
-    again
-        .send_json(&json!({ "type": "resume", "session": session }))
-        .await;
-    let acknowledged = again
-        .recv_until(Duration::from_secs(10), |frame| {
-            frame["type"] == "agent_session" || frame["type"] == "error"
-        })
-        .await;
-    assert_eq!(acknowledged["type"], "agent_session", "{acknowledged}");
-    collect_turn(&mut again).await;
-    next_wait(&mut again).await;
-    answer(&mut again, "pong").await;
-    assert_eq!(delta_text(&collect_turn(&mut again).await), "echo:pong");
-    again.close().await;
-}
-
-#[tokio::test]
-async fn a_resume_whose_replay_diverges_ends_the_session_after_its_transcript_and_frees_the_socket()
-{
-    let (base, dir, state) = spawn_agent_server().await;
-    let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
-    next_wait(&mut socket).await;
-    answer(&mut socket, "ping").await;
-    collect_turn(&mut socket).await;
-    next_wait(&mut socket).await;
-    socket.close().await;
-    assert!(state.agents().close(&session), "the session closes");
-    left_the_registry(&state, &session).await;
-    let echo = dir.path().join("agents").join("echo.md");
-    let edited = std::fs::read_to_string(&echo)
-        .expect("the echo agent reads")
-        .replace("messages:user(text)", "messages:user(text .. '!')");
-    std::fs::write(&echo, edited).expect("the echo agent rewrites");
-
-    let mut again = connect(&base).await;
-    again
-        .send_json(&json!({ "type": "resume", "session": session }))
-        .await;
-    let mut frames = Vec::new();
-    while frames
-        .last()
-        .is_none_or(|frame: &serde_json::Value| frame["type"] != "session_ended")
-    {
-        frames.push(
-            again
-                .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
-                .await,
+async fn a_fresh_process_reopens_the_workspace_with_empty_chat_history() {
+    const PRIOR_SESSION: &str = "WORKSHOP_TEST_PRIOR_SESSION";
+    const STATE_DIR: &str = "WORKSHOP_TEST_STATE_DIR";
+    if let Ok(session) = std::env::var(PRIOR_SESSION) {
+        let dir = std::path::PathBuf::from(std::env::var_os(STATE_DIR).expect("test directory"));
+        let (base, state) = serve_agents_in(&echo_gateway().await, &dir).await;
+        assert!(
+            state.reopen_last_workspace().await,
+            "the same workspace reopens"
         );
+        let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
+        assert_eq!(socket.recv_json().await["resumable"], json!([]));
+        for kind in ["resume", "attach"] {
+            socket
+                .send_json(&json!({ "type": kind, "session": session }))
+                .await;
+            assert_eq!(socket.recv_json().await["type"], "error");
+        }
+        socket.close().await;
+        state
+            .registry()
+            .state::<workshop_workspace::Workspace>()
+            .expect("workspace")
+            .close_backing()
+            .await;
+        return;
     }
-    let ended = frames.last().cloned().unwrap_or_default();
-    let relaunched = launch_echo(&mut again).await;
 
-    assert_eq!(
-        (
-            frames.first().map(|frame| frame["type"].clone()),
-            frames
-                .iter()
-                .any(|frame| frame["event"]["kind"] == "user_message"
-                    && frame["event"]["content"] == "ping"),
-            frames.iter().any(|frame| frame["type"] == "error"),
-            ended["session"].clone(),
-            ended["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("replay diverged")),
-            relaunched != session,
-        ),
-        (
-            Some(json!("agent_session")),
-            true,
-            false,
-            json!(session),
-            true,
-            true
-        ),
-        "{frames:#?}"
+    let (base, dir, state) = spawn_agent_server().await;
+    let workspace = state
+        .registry()
+        .state::<workshop_workspace::Workspace>()
+        .expect("workspace");
+    workspace
+        .save_as(&dir.path().join("notes.rvwork"))
+        .await
+        .expect("save workspace");
+    let mut socket = connect(&base).await;
+    let session = launch_echo(&mut socket).await;
+    next_wait(&mut socket).await;
+    answer(&mut socket, "first process").await;
+    collect_turn(&mut socket).await;
+    next_wait(&mut socket).await;
+    socket.close().await;
+    assert!(
+        !dir.path().join("harness").exists(),
+        "chat writes no database"
     );
-    again.close().await;
+    assert!(state.agents().run_id(&session).is_some());
+    workspace.close_backing().await;
+
+    // A separate process cannot see the original map, even with the same
+    // state directory and workspace while the original run still exists.
+    let child = std::process::Command::new(std::env::current_exe().expect("test executable"))
+        .args([
+            "--exact",
+            "agents::lifecycle::a_fresh_process_reopens_the_workspace_with_empty_chat_history",
+        ])
+        .env(PRIOR_SESSION, &session)
+        .env(STATE_DIR, dir.path())
+        .output()
+        .expect("fresh test process starts");
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && stdout.contains("1 passed"),
+        "{stdout} {}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+    assert!(!dir.path().join("harness").exists());
 }
 
 #[tokio::test]
-async fn a_closed_conversation_resumes_from_its_journal_in_a_new_server() {
-    let gateway = echo_gateway().await;
-    let (base, dir, state) = spawn_agent_server_for_gateway(gateway.clone()).await;
-    assert!(
-        !dir.path().join("harness").join("conversations").exists(),
-        "the server opens no journal until a run starts"
-    );
+async fn existing_state_files_survive_list_lookup_and_discard_untouched() {
+    let (base, dir, _state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
     let session = launch_echo(&mut socket).await;
-    let opening = next_wait(&mut socket).await;
-    answer(&mut socket, "ping").await;
-    let live = collect_turn(&mut socket).await;
-    let pending = next_wait(&mut socket).await;
-    let mut other = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    assert_eq!(
-        other.recv_json().await["resumable"],
-        json!([{ "session": session, "agent": "echo", "title": "ping" }]),
-        "a running conversation is listed too"
-    );
-    other
-        .send_json(&json!({ "type": "resume", "session": session }))
+    next_wait(&mut socket).await;
+    let old = dir.path().join("harness/conversations");
+    std::fs::create_dir_all(&old).expect("fixture directory");
+    let files = [
+        old.join(format!("{session}.db")),
+        old.join(format!("{session}.db-wal")),
+        old.join(format!("{}.db-wal", "1".repeat(32))),
+    ];
+    for file in &files {
+        std::fs::write(file, "untouched").expect("fixture writes");
+    }
+    answer(&mut socket, "hello").await;
+    collect_turn(&mut socket).await;
+    socket.send_json(&json!({"type":"list"})).await;
+    let list = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "agents")
         .await;
     assert_eq!(
-        other.recv_json().await["session"],
-        session,
-        "a resume of a running conversation attaches to it"
-    );
-    other.close().await;
-    socket.close().await;
-    assert!(state.agents().close(&session), "the session closes");
-
-    let (base, _state) = serve_agents_in(&gateway, dir.path()).await;
-    let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    assert_eq!(
-        socket.recv_json().await,
-        json!({
-            "type": "agents",
-            "agents": ["chat", "echo"],
-            "resumable": [{ "session": session, "agent": "echo", "title": "ping" }],
-        }),
-        "a close leaves the run open, so the new server lists it by its first message"
+        list["resumable"],
+        json!([{"session":session, "agent":"echo", "title":"hello"}])
     );
     socket
-        .send_json(&json!({ "type": "resume", "session": session }))
+        .send_json(&json!({"type":"discard","session":session}))
         .await;
-    assert_eq!(socket.recv_json().await["type"], "agent_session");
-    let replayed = collect_turn(&mut socket).await;
-    assert_eq!(
-        events_of(&replayed.waits),
-        events_of(&[opening]),
-        "the replay opens with the wait the first message answered"
-    );
-    assert_eq!(
-        events_of(&replayed.events),
-        events_of(&live.events),
-        "the journal replays the turn's events as they were"
-    );
-    assert_eq!(
-        next_wait(&mut socket).await["event"],
-        pending["event"],
-        "the replay ends on the agent's wait for its next message"
-    );
-
-    answer(&mut socket, "pong").await;
-    let turn = collect_turn(&mut socket).await;
-    assert_eq!(
-        delta_text(&turn),
-        "echo:pong",
-        "the resumed run goes on live"
-    );
+    let discarded = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert_eq!(discarded["type"], "discarded");
+    socket
+        .send_json(&json!({"type":"resume","session":session}))
+        .await;
+    let refused = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert_eq!(refused["type"], "error");
+    for file in files {
+        assert_eq!(
+            std::fs::read_to_string(file).expect("fixture reads"),
+            "untouched"
+        );
+    }
     socket.close().await;
-}
-
-#[tokio::test]
-async fn the_list_removes_a_journal_that_is_stale_or_long_empty_and_keeps_the_rest() {
-    let (base, dir, state) = spawn_agent_server().await;
-    let journals = dir.path().join("harness").join("conversations");
-    let mut listed = connect(&base).await;
-    let kept = launch_echo(&mut listed).await;
-    next_wait(&mut listed).await;
-    answer(&mut listed, "ping").await;
-    collect_turn(&mut listed).await;
-    let mut quitting = connect(&base).await;
-    let ended = launch_echo(&mut quitting).await;
-    next_wait(&mut quitting).await;
-    answer(&mut quitting, "quit").await;
-    left_the_registry(&state, &ended).await;
-    let fresh = closed_empty_chat(&base, &state).await;
-    let old = closed_empty_chat(&base, &state).await;
-    let two_days_ago = SystemTime::now() - Duration::from_hours(48);
-    let expired = "0".repeat(32);
-    for name in [format!("{expired}.db"), format!("{expired}.db-wal")] {
-        std::fs::File::create(journals.join(name)).expect("the stale journal file writes");
-    }
-    std::fs::File::create(journals.join(format!("{}.db-wal", "1".repeat(32))))
-        .expect("the side file of no database writes");
-    for id in [&old, &expired] {
-        let age = if *id == expired {
-            SystemTime::now() - Duration::from_hours(31 * 24)
-        } else {
-            two_days_ago
-        };
-        for entry in std::fs::read_dir(&journals).expect("the journal directory reads") {
-            let path = entry.expect("the entry reads").path();
-            if path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(&format!("{id}.db")))
-            {
-                std::fs::File::options()
-                    .write(true)
-                    .open(&path)
-                    .expect("the journal file opens")
-                    .set_modified(age)
-                    .expect("the journal file ages");
-            }
-        }
-    }
-
-    let mut reader = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-
-    assert_eq!(
-        reader.recv_json().await["resumable"],
-        json!([{ "session": kept, "agent": "echo", "title": "ping" }])
-    );
-    let mut left = Vec::from([kept, fresh, ended]);
-    left.sort_unstable();
-    assert_eq!(journal_ids(&journals), left);
-    reader.close().await;
-    quitting.close().await;
-    listed.close().await;
 }
 
 #[tokio::test]
 async fn a_discard_deletes_a_conversation_no_other_tab_holds_and_every_socket_gets_the_list() {
     let (base, dir, state) = spawn_agent_server().await;
-    let journals = dir.path().join("harness").join("conversations");
     let mut open = connect(&base).await;
     let held = launch_echo(&mut open).await;
     next_wait(&mut open).await;
@@ -623,7 +521,14 @@ async fn a_discard_deletes_a_conversation_no_other_tab_holds_and_every_socket_ge
     answer(&mut closed, "pong").await;
     collect_turn(&mut closed).await;
     closed.send_json(&json!({ "type": "close" })).await;
-    left_the_registry(&state, &gone).await;
+    // The probe confirms that the server has processed the close on
+    // this socket before another socket tries to discard the session.
+    closed.send_json(&json!({"type": "cancel"})).await;
+    let probe = closed
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "error")
+        .await;
+    assert_eq!(probe["message"], "cancel before a session is attached");
+    assert!(state.agents().run_id(&gone).is_some());
     let mut picker = JsonSocket::connect(&format!("{base}/agents/ws")).await;
     picker.recv_json().await;
 
@@ -659,7 +564,8 @@ async fn a_discard_deletes_a_conversation_no_other_tab_holds_and_every_socket_ge
             .await;
         assert_eq!(pushed["resumable"], listed);
     }
-    assert_eq!(journal_ids(&journals), [held.as_str()]);
+    assert_eq!(state.agents().run_id(&gone), None);
+    assert!(state.agents().run_id(&held).is_some());
 
     open.send_json(&json!({ "type": "discard", "session": held }))
         .await;
@@ -673,10 +579,9 @@ async fn a_discard_deletes_a_conversation_no_other_tab_holds_and_every_socket_ge
             frame["type"] == "agents" && frame["resumable"] == json!([])
         })
         .await;
-    assert_eq!(
-        (pushed["resumable"].clone(), journal_ids(&journals)),
-        (json!([]), Vec::<String>::new())
-    );
+    assert_eq!(pushed["resumable"], json!([]));
+    assert_eq!(state.agents().run_id(&held), None);
+    assert!(!dir.path().join("harness").exists());
     let relaunched = launch_echo(&mut open).await;
     assert_ne!(relaunched, held);
     picker.close().await;
@@ -684,145 +589,30 @@ async fn a_discard_deletes_a_conversation_no_other_tab_holds_and_every_socket_ge
     open.close().await;
 }
 
-#[cfg(unix)]
 #[tokio::test]
-async fn a_delete_of_a_sockets_own_chat_refused_after_its_run_stopped_lets_the_chat_go() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let (base, dir, _state) = spawn_agent_server().await;
-    let journals = dir.path().join("harness").join("conversations");
-    let mut open = connect(&base).await;
-    let held = launch_echo(&mut open).await;
-    next_wait(&mut open).await;
-    answer(&mut open, "ping").await;
-    collect_turn(&mut open).await;
-    let writable = std::fs::metadata(&journals)
-        .expect("the journal directory exists")
-        .permissions();
-    std::fs::set_permissions(&journals, std::fs::Permissions::from_mode(0o555))
-        .expect("the journal directory turns read-only");
-
-    open.send_json(&json!({ "type": "discard", "session": held }))
-        .await;
-    let refused = open
-        .recv_until(Duration::from_secs(10), |frame| {
-            frame["type"] == "discard_refused"
-        })
-        .await;
-    std::fs::set_permissions(&journals, writable).expect("the journal directory turns writable");
-    let list = open
-        .recv_until(Duration::from_secs(10), |frame| frame["type"] == "agents")
-        .await;
-    let still_resumable = list["resumable"]
-        .as_array()
-        .is_some_and(|listed| listed.iter().any(|entry| entry["session"] == held));
-    let relaunched = launch_echo(&mut open).await;
-
-    assert_eq!(
-        (
-            refused,
-            journal_ids(&journals).contains(&held),
-            still_resumable,
-            relaunched != held
-        ),
-        (
-            json!({
-                "type": "discard_refused",
-                "session": held,
-                "message": "the conversation's journal could not be removed",
-                "released": true,
-            }),
-            true,
-            true,
-            true
-        )
-    );
-    open.close().await;
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_refused_delete_of_a_naturally_ended_chat_still_frees_the_socket() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let (base, dir, state) = spawn_agent_server().await;
-    let journals = dir.path().join("harness").join("conversations");
-    let mut open = connect(&base).await;
-    let held = launch_echo(&mut open).await;
-    next_wait(&mut open).await;
-    answer(&mut open, "quit").await;
-    open.recv_until(Duration::from_secs(10), |frame| {
-        frame["type"] == "agent_event" && frame["event"]["kind"] == "run_ended"
-    })
-    .await;
-    left_the_registry(&state, &held).await;
-
-    let writable = std::fs::metadata(&journals)
-        .expect("the journal directory exists")
-        .permissions();
-    std::fs::set_permissions(&journals, std::fs::Permissions::from_mode(0o555))
-        .expect("the journal directory turns read-only");
-
-    open.send_json(&json!({ "type": "discard", "session": held }))
-        .await;
-    let refused = open
-        .recv_until(Duration::from_secs(10), |frame| {
-            frame["type"] == "discard_refused"
-        })
-        .await;
-    std::fs::set_permissions(&journals, writable).expect("the journal directory turns writable");
-    let relaunched = launch_echo(&mut open).await;
-
-    assert_eq!(
-        (refused, relaunched != held),
-        (
-            json!({
-                "type": "discard_refused",
-                "session": held,
-                "message": "the conversation's journal could not be removed",
-                "released": true,
-            }),
-            true
-        )
-    );
-    open.close().await;
-}
-
-fn events_of(frames: &[serde_json::Value]) -> Vec<&serde_json::Value> {
-    frames.iter().map(|frame| &frame["event"]).collect()
-}
-
-async fn left_the_registry(state: &AppState, session: &str) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while state.agents().run_id(session).is_some() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the closed conversation leaves the registry");
-}
-
-fn journal_ids(journals: &Path) -> Vec<String> {
-    let mut ids = std::fs::read_dir(journals)
-        .expect("the journal directory reads")
-        .filter_map(|entry| {
-            let name = entry.expect("the entry reads").file_name();
-            Some(name.to_str()?.split_once(".db")?.0.to_owned())
-        })
-        .collect::<Vec<_>>();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-async fn closed_empty_chat(base: &str, state: &AppState) -> String {
-    let mut socket = connect(base).await;
+async fn discarding_a_naturally_ended_chat_releases_the_socket() {
+    let (base, _dir, _state) = spawn_agent_server().await;
+    let mut socket = connect(&base).await;
     let session = launch_echo(&mut socket).await;
     next_wait(&mut socket).await;
-    socket.send_json(&json!({ "type": "close" })).await;
-    left_the_registry(state, &session).await;
+    answer(&mut socket, "quit").await;
+    socket
+        .recv_until(Duration::from_secs(10), |frame| {
+            frame["event"]["kind"] == "run_ended"
+        })
+        .await;
+    socket
+        .send_json(&json!({"type":"discard","session":session}))
+        .await;
+    let frame = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert!(
+        frame["type"] == "discarded"
+            || (frame["type"] == "discard_refused" && frame["released"] == true)
+    );
+    assert_ne!(launch_echo(&mut socket).await, session);
     socket.close().await;
-    session
 }
 
 const RELAY: &str = "---\nname: relay\ndescription: d\nrunvil: 0\n---\n\n\

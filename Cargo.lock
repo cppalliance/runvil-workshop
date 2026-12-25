@@ -4727,18 +4727,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "run-journal"
-version = "0.3.1"
-dependencies = [
- "runvil",
- "serde",
- "serde_json",
- "thiserror 2.0.19",
- "tokio",
- "turso",
-]
-
-[[package]]
 name = "runvil"
 version = "0.3.0"
 source = "git+https://github.com/cppalliance/runvil-core?rev=223ee143ff0c18b45277b0fcc68ad333fcddd64d#223ee143ff0c18b45277b0fcc68ad333fcddd64d"
@@ -8128,7 +8116,6 @@ dependencies = [
  "harness-client",
  "plugin-mcp",
  "reqwest",
- "run-journal",
  "runvil",
  "rust-embed",
  "serde",

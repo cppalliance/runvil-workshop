@@ -469,7 +469,7 @@ async fn a_configured_mount_is_readable_read_only_during_a_live_run() {
 
 #[tokio::test]
 #[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_and_discards() {
+async fn a_reattached_chat_recalls_the_first_turn_and_discards() {
     let state_dir = tempfile::TempDir::new().expect("tempdir for server state");
     let (base, state) = live_server_in(state_dir.path(), &[], Vec::new()).await;
     let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
@@ -486,17 +486,9 @@ async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_an
     event_of(&mut socket, "awaiting_input").await;
 
     socket.send_json(&json!({ "type": "close" })).await;
-    tokio::time::timeout(STEP, async {
-        while state.agents().run_id(&session).is_some() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the closed chat leaves the first server's registry");
     socket.close().await;
-    drop(state);
+    assert!(state.agents().run_id(&session).is_some());
 
-    let (base, state) = live_server_in(state_dir.path(), &[], Vec::new()).await;
     let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
     let connect = socket.recv_json().await;
     assert_eq!(
@@ -505,7 +497,7 @@ async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_an
             &json!("agents"),
             &json!([{ "session": session, "agent": "chat", "title": "Hi, I'm Sam." }])
         ),
-        "the restarted server lists the closed chat in its resumable history: {connect}"
+        "the running server lists the detached chat: {connect}"
     );
     socket
         .send_json(&json!({ "type": "resume", "session": session }))
@@ -517,8 +509,8 @@ async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_an
         .await;
     assert_eq!(acknowledged["type"], "agent_session", "{acknowledged}");
 
-    let replayed_user = event_of(&mut socket, "user_message").await;
-    assert_eq!(replayed_user["event"]["content"], "Hi, I'm Sam.");
+    let previous_user = event_of(&mut socket, "user_message").await;
+    assert_eq!(previous_user["event"]["content"], "Hi, I'm Sam.");
     event_of(&mut socket, "agent_message").await;
     event_of(&mut socket, "awaiting_input").await;
 
@@ -527,19 +519,11 @@ async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_an
     let text = second["event"]["content"].as_str().unwrap_or_default();
     assert!(
         text.contains("Sam"),
-        "the resumed chat recalls the name from before the restart: {second}"
+        "the reattached chat recalls the name from before the disconnect: {second}"
     );
     event_of(&mut socket, "awaiting_input").await;
 
     socket.send_json(&json!({ "type": "close" })).await;
-    tokio::time::timeout(STEP, async {
-        while state.agents().run_id(&session).is_some() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the resumed chat closes before discard");
-
     socket
         .send_json(&json!({ "type": "discard", "session": session }))
         .await;
@@ -549,7 +533,7 @@ async fn a_closed_chat_resumes_across_a_server_restart_recalls_the_first_turn_an
     assert_eq!(
         discarded,
         json!({ "type": "discarded", "session": session }),
-        "discard removes the closed conversation's journal"
+        "discard removes the detached conversation"
     );
     let mut check = JsonSocket::connect(&format!("{base}/agents/ws")).await;
     assert_eq!(

@@ -23,7 +23,6 @@ harness-client.workspace = true
 # The MCP client Pack, installed once over every server of the
 # configured `mcp.json`, on the server's runtime.
 plugin-mcp.workspace = true
-run-journal.workspace = true
 # The std Plugin's dynamic library, which holds the file-tool Pack
 # `runvil/std`. Nothing here links it in or calls it: the dependency makes
 # Cargo build the library with every build of the server, into `deps`

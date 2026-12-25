@@ -49,7 +49,7 @@ pub enum FailureKind {
     /// The run ended canceled: a close, or a stop the program did not
     /// catch, cut it short before it finished on its own.
     Canceled,
-    /// The run ended with no end in its journal.
+    /// Setup or recording failed before the run could report its end.
     Unrecorded,
 }
 

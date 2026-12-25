@@ -2,29 +2,28 @@
 //! beside the socket that is their only producer.
 //!
 //! On connect the server pushes [`AgentsFrame`], the discovered agent
-//! list and the conversations a journal holds unfinished. The client opens
+//! list and conversations available in this server. The client opens
 //! a session with `{"type":"launch","agent":"..."}`, reattaches with
 //! `{"type":"attach","session":"..."}`, or resumes a listed conversation
 //! with `{"type":"resume","session":"..."}`; each is answered with
 //! [`AgentSessionFrame`] naming the session id. A running
 //! session streams [`AgentEventFrame`]s - the durable event log, each
-//! frame holding its log index, replayed from the top on attach - and
+//! frame holding its log index, read from the top on attach - and
 //! [`AgentDeltaFrame`]s, the ephemeral live chunks, each stamped with the
 //! `reply` id of its round. The event log says when the agent waits on
 //! its empty inbox for the operator
 //! (`awaiting_input`), holds each message the operator sent
 //! (`user_message`), and closes with `run_ended` once the run ends, after
-//! which the run takes no more messages; when the run ends with no end in
-//! its journal, the socket instead sends
+//! which the run takes no more messages. On setup or recording failure
+//! the socket instead sends
 //! `{"type":"session_ended","session":"...","message":"..."}` after the
 //! transcript and lets the conversation go. `{"type":"cancel"}` fires the
 //! session's turn-cancel: cancellation is a stop reason, never an error -
 //! no error frame follows, and the agent's chat loop returns to its
 //! inbox, where it goes on with a message already queued and otherwise
 //! waits. `{"type":"close"}` releases the socket's hold on the attached
-//! conversation, as closing its tab does, and the conversation ends in
-//! this process once no socket holds it: its run stays open in its
-//! journal, so the conversation is listed and resumes later.
+//! conversation. The last tab stops the current round while the
+//! conversation stays available by id in this process.
 //! Frames already in flight from the canceled round may still arrive
 //! after the cancel: a defined grace window, never a protocol violation.
 //! The canceled round never settles, so the SPA drops its pending chunks
@@ -72,8 +71,7 @@ pub(super) enum SessionRequest {
         /// The id an earlier [`AgentSessionFrame`] named.
         session: String,
     },
-    /// `{"type":"resume","session":"..."}` reopens a conversation the
-    /// agent list names from its journal, or attaches to it when it runs.
+    /// `{"type":"resume","session":"..."}` attaches to a listed conversation.
     Resume {
         /// The id a [`ResumableConversation`] named.
         session: String,
@@ -81,8 +79,7 @@ pub(super) enum SessionRequest {
     /// `{"type":"cancel"}` fires the attached session's turn-cancel.
     Cancel,
     /// `{"type":"close"}` releases the socket's hold on the attached
-    /// conversation, which ends in this process once no socket holds it;
-    /// its run stays open in its journal.
+    /// conversation, retaining the transcript in this process.
     Close,
     /// `{"type":"discard","session":"..."}` deletes a conversation that no
     /// other socket holds.
@@ -141,8 +138,7 @@ impl SessionRequest {
 }
 
 /// The agent list, pushed when an `/agents/ws` socket connects, to every
-/// agent socket after each delete, when a conversation takes its first
-/// message since it was launched or reopened, and when one ends, and sent
+/// agent socket on changes to the list or when a run ends, and sent
 /// in answer to a `list` request:
 /// `{"type":"agents","agents":["chat","research"],"resumable":[...]}`, each
 /// resumable conversation with its `session`, `agent`, and `title`, the
@@ -156,7 +152,7 @@ pub(super) struct AgentsFrame {
     kind: &'static str,
     /// The launchable agent names, in discovery order.
     agents: Vec<String>,
-    /// The conversations a journal holds unfinished, newest first.
+    /// The running conversations with input, newest first.
     resumable: Vec<ResumableConversation>,
 }
 

@@ -27,8 +27,6 @@ use axum::routing::{get, post};
 use futures_util::StreamExt as _;
 use serde_json::json;
 
-use run_journal::Journal;
-use runvil::harness::{Record, RunId};
 use workshop_server::fixtures::{gateway_updater, replace_gateway};
 use workshop_server::{AgentsConfig, AppState, Config, MountConfig};
 
@@ -87,8 +85,8 @@ struct GateServer {
     state: AppState,
     /// The mock's captured request bodies.
     captured: CapturedRequests,
-    /// The state directory the journals sit under, kept alive.
-    dir: tempfile::TempDir,
+    /// Keep the server's temporary state directory alive.
+    _dir: tempfile::TempDir,
 }
 
 /// Every id a gate may select, in the order the typed catalog lists
@@ -167,23 +165,8 @@ async fn spawn_over_gateway(
         ws_base,
         state,
         captured,
-        dir,
+        _dir: dir,
     }
-}
-
-async fn conversation_records(server: &GateServer, session: &str, run: RunId) -> Vec<Record> {
-    let path = server
-        .dir
-        .path()
-        .join("harness")
-        .join("conversations")
-        .join(format!("{session}.db"));
-    Journal::open(&path)
-        .await
-        .expect("the conversation's journal opens")
-        .records(run)
-        .await
-        .expect("the records read back")
 }
 
 /// Connects to `/agents/ws`, asserting the connect-time list is exactly

@@ -99,7 +99,7 @@
   "session_ended": {
     "type": "session_ended",
     "session": "c3d4",
-    "message": "the run could not be recorded: the run recorder failed: replay diverged at record 7 of run 1"
+    "message": "the agent could not be parsed"
   },
   "list": { "type": "list" }
 }

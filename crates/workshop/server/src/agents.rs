@@ -17,8 +17,7 @@
 //! Gateway the registry holds as the call starts, which is where the web
 //! Pack sends a search. Each launch opens a conversation in
 //! `workshop-agents` and builds that conversation's one run its own
-//! [`RunSetup`]: the conversation's recorder tee on the recorder of the
-//! conversation's own journal, which names the launched agent, the
+//! [`RunSetup`]: the conversation's tee over a memory recorder, the
 //! server's inference broker ([`broker`]), the stock tokio timer of the
 //! Gateway client, a user, the conversation's operator, so the run holds
 //! `runvil/user`; the operator's messages reach the run's main chain
@@ -37,24 +36,15 @@
 //! the files of the in-memory root, which end with the run, and a
 //! read-only mount refuses each change. A launched run binds the menu's
 //! pick ([`selected_model`]), read once the menu's catalog holds a
-//! chat-capable model, and a resumed run binds the model it began with.
+//! chat-capable model.
 //! Status-bar reporting stays in the server ([`spawn_reporter`]): a
 //! per-conversation reporter derives it from the conversation's events,
 //! deltas, and failure reports.
 //!
-//! Each conversation's journal is `harness/conversations/<id>.db` under
-//! the state directory. A close drops the run in this process and records
-//! no end of it, and so does an exit, so the run stays open there. The
-//! agent list names each conversation whose journal holds an unfinished
-//! run and a first message, and a `resume` frame reopens one under its id:
-//! the journal replays the run's records through the conversation, so a
-//! socket that attaches sees the transcript, and the run takes the
-//! operator's messages once the replay has settled. A read of the list
-//! removes a journal no file of which changed for 30 days, and an ended
-//! journal stays, unlisted, until then; it removes a journal whose
-//! unfinished run has no first message once none of its files changed
-//! for 24 hours, and side files with no database at once. It never
-//! removes the journal of a conversation that runs.
+//! The server owns the conversation map. A tab close releases a socket
+//! and stops the current round if that was the last tab. Reconnecting
+//! subscribes to the same run and reads its indexed transcript. Discard
+//! ends the run; server shutdown drops all conversations.
 //!
 //! **Registry carve-out.** Conversations survive socket disconnect and
 //! sockets attach and detach (`socket`), so the launcher keeps the
@@ -68,35 +58,32 @@ mod socket;
 mod wire;
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
 use std::fmt;
 use std::fs;
-use std::future::pending;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
 use harness_client::{GatewayEndpoint, SecretString, TokioTimer, provide_gateway_resources};
-use run_journal::{Journal, JournalError, Launch};
 use runvil::effect::Round;
 use runvil::event::Event;
 use runvil::harness::{
-    Delta as HarnessDelta, HostResources, PluginReport, RunId, insert_plugin_dir,
+    Delta as HarnessDelta, HostResources, MemoryRecorder, PluginReport, RunId, insert_plugin_dir,
 };
 use runvil::ids::{ChainId, TaskId};
 use runvil::model::ModelId;
 use runvil::packs::PackId;
 use runvil::plugin::{PackFactory, PackInfo, PackRegistry};
 use runvil::vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
-use runvil::{Error, ErrorCode, ErrorFact, Harness, PromptFinder, RunSetup};
+use runvil::{Error, ErrorCode, ErrorFact, Harness, Host, PromptFinder, RunSetup};
 use serde::Deserialize as _;
 use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, oneshot, watch};
+use tokio::sync::{broadcast, watch};
 use workshop_agents::{
     Conversation, ConversationId, Conversations, Delta, DeltaKind, FailureKind, LaunchError,
     SessionEvent, SessionFailure, SessionState, discover_agents, load_agent,
@@ -104,23 +91,15 @@ use workshop_agents::{
 use workshop_gateway::GatewayHandles;
 use workshop_menu::MenuHandles;
 use workshop_protocol::Activity;
-use workshop_registry::{Push, Registration, Registry, RouteRegistrarAdapter};
-use workshop_support::{
-    Config, LEAK_DETAIL, MountConfig, RELAY_DEADLINE, ReconnectBackoff, render_message,
-    with_deadline,
+use workshop_registry::{
+    BackgroundTaskAdapter, Push, Registration, Registry, RouteRegistrarAdapter, ShutdownHandle,
 };
+use workshop_support::{Config, MountConfig, RELAY_DEADLINE, ReconnectBackoff, with_deadline};
 
 use self::broker::WorkshopBroker;
 use self::socket::Receivers;
 use self::wire::ResumableConversation;
 use crate::websocket::SocketState;
-
-/// The directory under the server's state directory the Harness state
-/// sits in.
-const HARNESS_STATE_DIR: &str = "harness";
-/// The directory under [`HARNESS_STATE_DIR`] the conversations' journals
-/// sit in, one `<id>.db` each.
-const CONVERSATIONS_DIR: &str = "conversations";
 
 /// The switch: `true` mounts the guide in every run.
 const LANGUAGE_GUIDE_ENABLED: bool = false;
@@ -173,6 +152,8 @@ pub(crate) struct SessionsRegistrations {
     pub(crate) routes: Registration,
     /// The agent-session launcher as a state handle.
     pub(crate) agents: Registration,
+    /// Closes detached and attached runs on graceful shutdown.
+    pub(crate) shutdown: Registration,
 }
 
 /// Registers the sessions subsystem into the registry: its routes, merged
@@ -188,8 +169,19 @@ pub(crate) fn register(
         let state = state.clone();
         move || routes(state.clone())
     })));
+    let shutdown = registry.register_task(Arc::new(BackgroundTaskAdapter::new({
+        let sessions = agents.clone();
+        move || {
+            let sessions = sessions.clone();
+            ShutdownHandle::new(move || async move { sessions.shutdown().await })
+        }
+    })));
     let agents = registry.register_state::<AgentSessions>(Arc::new(agents.clone()));
-    SessionsRegistrations { routes, agents }
+    SessionsRegistrations {
+        routes,
+        agents,
+        shutdown,
+    }
 }
 
 /// One gateway generation whose endpoint and key both build.
@@ -323,19 +315,6 @@ impl Turns {
     }
 }
 
-struct FinishBuild {
-    inner: Arc<Inner>,
-    id: ConversationId,
-    done: watch::Sender<bool>,
-}
-
-impl Drop for FinishBuild {
-    fn drop(&mut self) {
-        lock(&self.inner.building).remove(&self.id);
-        let _ = self.done.send(true);
-    }
-}
-
 /// Spawns the status reporter for `conversation`, reporting through `push`
 /// and resetting `backoff` on completed replies.
 fn spawn_reporter(
@@ -446,9 +425,6 @@ fn on_event(
     backoff: &ReconnectBackoff,
     turn: Option<&(Turns, Conversation)>,
 ) {
-    if event.replayed {
-        return;
-    }
     let Ok(event) = Event::deserialize(&event.event) else {
         return;
     };
@@ -501,59 +477,7 @@ fn on_error(failure: &SessionFailure, push: &Push) {
     push.push_failure(label, &failure.message, Activity::General);
 }
 
-/// How long a journal no file of which changed stays before a read of the
-/// list removes it.
-const JOURNAL_RETENTION: Duration = Duration::from_hours(30 * 24);
-
-/// The most characters of a conversation's first message its title in the
-/// list holds, so a long message cannot bloat every list frame.
-const TITLE_CHARS: usize = 120;
-
-const UNHELD_GRACE: Duration = Duration::from_mins(5);
-
-const EMPTY_RETENTION: Duration = Duration::from_hours(24);
-
 const STOP_WAIT: Duration = Duration::from_secs(5);
-
-#[derive(Default)]
-struct Listed {
-    entries: HashMap<ConversationId, ((SystemTime, u64), Entry)>,
-    version: u64,
-}
-
-impl Listed {
-    fn get(&self, id: &ConversationId, stamp: (SystemTime, u64)) -> (Option<Entry>, u64) {
-        let entry = self
-            .entries
-            .get(id)
-            .filter(|(listed, _)| *listed == stamp)
-            .map(|(_, entry)| entry.clone());
-        (entry, self.version)
-    }
-
-    fn insert(&mut self, id: ConversationId, stamp: (SystemTime, u64), entry: Entry, version: u64) {
-        if self.version == version {
-            self.entries.insert(id, (stamp, entry));
-        }
-    }
-
-    fn invalidate(&mut self, id: &ConversationId) -> bool {
-        self.version = self.version.wrapping_add(1);
-        self.entries.remove(id).is_some()
-    }
-
-    fn retain(&mut self, ids: &HashSet<ConversationId>) {
-        self.entries.retain(|id, _| ids.contains(id));
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Entry {
-    Listed(ResumableConversation),
-    Ended,
-    Empty,
-    Unreadable,
-}
 
 /// Locks `mutex`. Every mutation behind these locks is one insert, remove,
 /// or count step, so a poisoned lock still holds a usable map.
@@ -834,11 +758,8 @@ fn agent_finder(agents_path: PathBuf) -> Arc<dyn PromptFinder> {
 /// lookup, and close, plus the server-side work a launch wires up - the
 /// run's setup and the status reporter.
 ///
-/// Typed and construction-phased: the registry, the server's backoff, the
-/// journal directory, and the Plugins every run's Host is built over are captured when
-/// the composition root builds it, and the other subsystems are read
-/// through the registry at the point of use, so this handle never holds
-/// another subsystem's handle.
+/// The composition root supplies a registry, reconnect backoff and
+/// Plugins. Each run looks up the other subsystems through the registry.
 #[derive(Clone)]
 pub struct AgentSessions {
     inner: Arc<Inner>,
@@ -854,29 +775,21 @@ struct Inner {
     /// The folder the launchable agents are discovered in.
     agents_path: PathBuf,
     mounts: Vec<MountConfig>,
-    /// The directory the conversations' journals sit in.
-    journals: PathBuf,
     /// The inference broker every run's setup holds.
     broker: WorkshopBroker,
     /// The Packs the server loaded once, which each run's Host is built
     /// over.
     packs: PluginPacks,
-    /// What the list last read from each journal.
-    listed: Mutex<Listed>,
-    /// How many sockets hold each conversation, as [`Attachment`]s.
-    holds: Mutex<HashMap<ConversationId, Hold>>,
-    building: Mutex<HashMap<ConversationId, watch::Receiver<bool>>>,
+    /// Serializes attachment, the last-tab stop, discard and shutdown.
+    clients: Mutex<Clients>,
     turns: Turns,
-    gates: Mutex<HashMap<ConversationId, Weak<tokio::sync::Mutex<()>>>>,
-    lists: watch::Sender<()>,
-    /// The running conversations.
     conversations: Conversations,
 }
 
-struct Hold {
-    conversation: Conversation,
-    sockets: usize,
-    idle: u64,
+#[derive(Default)]
+struct Clients {
+    sockets: HashMap<ConversationId, usize>,
+    stopping: bool,
 }
 
 impl fmt::Debug for AgentSessions {
@@ -895,10 +808,7 @@ impl AgentSessions {
     /// connections it starts are the background ones to that file's MCP
     /// servers, on the server's runtime. It opens each dynamic library in
     /// the `[agents] plugins` directory, when the setting names one, and
-    /// loads its Plugin, which runs that library's code. Nothing else is
-    /// spawned and nothing else touches the filesystem here: a
-    /// conversation's journal opens under the state directory when its run
-    /// starts.
+    /// loads its Plugin, which runs that library's code.
     #[must_use]
     pub fn new(config: &Config, registry: Registry, backoff: ReconnectBackoff) -> Self {
         let packs = server_packs(
@@ -910,20 +820,11 @@ impl AgentSessions {
             inner: Arc::new(Inner {
                 agents_path: config.agents.path.clone(),
                 mounts: config.agents.mounts.clone(),
-                journals: config
-                    .server
-                    .state_dir
-                    .join(HARNESS_STATE_DIR)
-                    .join(CONVERSATIONS_DIR),
                 broker: WorkshopBroker::new(registry.clone()),
                 packs,
                 conversations: Conversations::new(),
-                listed: Mutex::default(),
-                holds: Mutex::default(),
-                building: Mutex::default(),
+                clients: Mutex::default(),
                 turns: Turns::default(),
-                gates: Mutex::default(),
-                lists: watch::Sender::new(()),
                 registry,
                 backoff,
             }),
@@ -950,8 +851,8 @@ impl AgentSessions {
     /// # Errors
     /// Returns [`LaunchRefusal::GatewayUnusable`] when no gateway is
     /// registered or its URL or key cannot build, and the conversation's
-    /// own [`LaunchError`] otherwise: an unknown agent or an unreadable
-    /// agent source.
+    /// own [`LaunchError`] for unknown or unreadable agents. Shutdown
+    /// refuses new launches.
     async fn launch(
         &self,
         name: &str,
@@ -972,16 +873,27 @@ impl AgentSessions {
                     source: io::Error::other(join),
                 })
             })?;
-        let conversation = self.inner.conversations.open(name);
+        let (conversation, hold) = {
+            let mut clients = lock(&self.inner.clients);
+            if clients.stopping {
+                return Err(LaunchRefusal::Stopping);
+            }
+            let conversation = self.inner.conversations.open(name);
+            let hold = self.hold(&mut clients, &conversation);
+            (conversation, hold)
+        };
         let receivers = Receivers::subscribe(&conversation);
-        let hold = self.attach(&conversation);
         spawn_reporter(
             &conversation,
             self.inner.registry.push(),
             self.inner.backoff.clone(),
             self.inner.turns.clone(),
         );
-        tokio::spawn(self.clone().drive(conversation.clone(), None));
+        let sessions = self.clone();
+        let running = conversation.clone();
+        tokio::spawn(async move {
+            running.run_harness(sessions.harness_for(&running)).await;
+        });
         Ok((conversation, receivers, hold))
     }
 
@@ -989,70 +901,16 @@ impl AgentSessions {
         self.inner.turns.start(conversation)
     }
 
-    /// Opens the conversation with this id again from the unfinished run
-    /// of its journal and returns it with its channels, as a launch does;
-    /// a conversation that runs is returned as it is, so the resume
-    /// attaches to it; one that is closing is waited for, up to
-    /// `STOP_WAIT`, and reopened once it ends, else refused as `Closing`.
-    /// Each replayed record reaches the conversation as a live one does,
-    /// so the socket that attaches sees the transcript from the top.
-    async fn reopen(
-        &self,
-        id: &str,
-    ) -> Result<(Conversation, Receivers, Attachment), ResumeRefusal> {
-        let id = ConversationId::parse(id).ok_or(ResumeRefusal::Unknown)?;
-        let deadline = tokio::time::Instant::now() + STOP_WAIT;
-        loop {
-            if let Some(conversation) = self.inner.conversations.get(&id) {
-                if let Some(hold) = self.hold(&conversation) {
-                    let receivers = Receivers::subscribe(&conversation);
-                    return Ok((conversation, receivers, hold));
-                }
-                tokio::time::timeout_at(deadline, conversation.ended())
-                    .await
-                    .map_err(|_| ResumeRefusal::Closing)?;
-                continue;
-            }
-            if usable_gateway(&self.inner.registry).is_none() {
-                return Err(ResumeRefusal::GatewayUnusable);
-            }
-            let gate = self.gate_for(&id);
-            let guard = gate.lock().await;
-            if self.inner.conversations.get(&id).is_some() {
-                continue;
-            }
-            let building = lock(&self.inner.building).get(&id).cloned();
-            if let Some(mut built) = building {
-                drop(guard);
-                let _ = tokio::time::timeout_at(deadline, built.wait_for(|done| *done))
-                    .await
-                    .map_err(|_| ResumeRefusal::Closing)?;
-                continue;
-            }
-            let path = self.journal_path(&id);
-            let journal = Journal::open_existing(&path)
-                .await?
-                .ok_or(ResumeRefusal::Unknown)?;
-            let (run, launch) = journal.unfinished().await?.ok_or(ResumeRefusal::Unknown)?;
-            let Some(conversation) = self.inner.conversations.reopen(id.clone(), launch.prompt)
-            else {
-                continue;
-            };
-            let receivers = Receivers::subscribe(&conversation);
-            let hold = self.attach(&conversation);
-            spawn_reporter(
-                &conversation,
-                self.inner.registry.push(),
-                self.inner.backoff.clone(),
-                self.inner.turns.clone(),
-            );
-            drop(guard);
-            tokio::spawn(
-                self.clone()
-                    .drive(conversation.clone(), Some((journal, run))),
-            );
-            return Ok((conversation, receivers, hold));
+    /// Subscribe to an existing run without starting another Harness.
+    fn reconnect(&self, id: &str) -> Option<(Conversation, Receivers, Attachment)> {
+        let mut clients = lock(&self.inner.clients);
+        let conversation = self.get(id)?;
+        if clients.stopping || conversation.state() != SessionState::Alive {
+            return None;
         }
+        let hold = self.hold(&mut clients, &conversation);
+        let receivers = Receivers::subscribe(&conversation);
+        Some((conversation, receivers, hold))
     }
 
     async fn discard(
@@ -1060,508 +918,128 @@ impl AgentSessions {
         id: &str,
         attached: Option<&Conversation>,
     ) -> Result<(), (DiscardRefusal, bool)> {
-        let id = ConversationId::parse(id).ok_or((DiscardRefusal::Unknown, false))?;
-        let gate = self.gate_for(&id);
-        let running = {
-            let _guard = gate.lock().await;
-            let running = self.inner.conversations.get(&id);
-            if let Some(conversation) = &running {
-                let held_here = attached == Some(conversation);
-                let holds = lock(&self.inner.holds);
-                if holds.get(&id).is_some_and(|hold| {
-                    hold.conversation == *conversation && hold.sockets > usize::from(held_here)
-                }) {
-                    return Err((DiscardRefusal::Open, false));
-                }
-                conversation.close();
+        let conversation = {
+            let clients = lock(&self.inner.clients);
+            let conversation = self.get(id).ok_or((DiscardRefusal::Unknown, false))?;
+            let own = attached == Some(&conversation);
+            if clients
+                .sockets
+                .get(conversation.id())
+                .copied()
+                .unwrap_or_default()
+                > usize::from(own)
+            {
+                return Err((DiscardRefusal::Open, false));
             }
-            running
+            // Mark closing under the same lock that grants attachments.
+            conversation.close();
+            conversation
         };
-        let stopped = running.is_some();
-        let deadline = tokio::time::Instant::now() + STOP_WAIT;
-        if let Some(conversation) = running {
-            tokio::time::timeout_at(deadline, conversation.ended())
-                .await
-                .map_err(|_| (DiscardRefusal::Running, true))?;
-        }
-        let building = lock(&self.inner.building).get(&id).cloned();
-        if let Some(mut built) = building {
-            let _ = tokio::time::timeout_at(deadline, built.wait_for(|done| *done))
-                .await
-                .map_err(|_| (DiscardRefusal::Running, stopped))?;
-        }
-        let _guard = gate.lock().await;
-        if self.inner.conversations.get(&id).is_some() {
-            return Err((DiscardRefusal::Open, stopped));
-        }
-        if lock(&self.inner.building).contains_key(&id) {
-            return Err((DiscardRefusal::Running, stopped));
-        }
-        let cached = lock(&self.inner.listed).invalidate(&id);
-        let (removed, existed) = self.remove_files(Vec::from([id])).await;
-        if stopped || cached || existed {
-            self.inner.lists.send_replace(());
-        }
-        if removed {
-            Ok(())
-        } else {
-            Err((DiscardRefusal::Kept, stopped))
-        }
+        tokio::time::timeout(STOP_WAIT, conversation.ended())
+            .await
+            .map_err(|_| (DiscardRefusal::Running, true))
+    }
+
+    async fn shutdown(&self) {
+        lock(&self.inner.clients).stopping = true;
+        self.inner.conversations.close_all().await;
     }
 
     fn subscribe_lists(&self) -> watch::Receiver<()> {
-        self.inner.lists.subscribe()
+        self.inner.conversations.subscribe_lists()
     }
 
-    /// The conversations the agent list names, newest first: each one
-    /// whose journal holds an unfinished run and a first message, those
-    /// that run in this process included. A journal is read again only
-    /// when one of its files changed since the last read. After the reads
-    /// it removes, unless the conversation runs, the files of each journal
-    /// none of which changed for [`JOURNAL_RETENTION`], ended or not, of
-    /// each journal whose unfinished run has no first message and none of
-    /// whose files changed for [`EMPTY_RETENTION`], and side files with no
-    /// database.
-    async fn resumable(&self) -> Vec<ResumableConversation> {
-        let directory = self.inner.journals.clone();
-        let found = tokio::task::spawn_blocking(move || journal_files(&directory))
-            .await
-            .unwrap_or_default();
-        let ids = found
-            .iter()
-            .map(|files| files.id.clone())
-            .collect::<HashSet<_>>();
-        lock(&self.inner.listed).retain(&ids);
-        let now = SystemTime::now();
-        let mut resumable = Vec::new();
-        let mut unused = Vec::new();
-        for files in found {
-            if files.unreadable {
-                tracing::warn!(
-                    conversation = %files.id,
-                    "a conversation's journal files could not be read, so it is neither listed nor removed"
-                );
-                continue;
-            }
-            let running = self.inner.conversations.get(&files.id).is_some()
-                || lock(&self.inner.building).contains_key(&files.id);
-            let age = now.duration_since(files.touched).unwrap_or_default();
-            if !running && (!files.has_db || age > JOURNAL_RETENTION) {
-                unused.push((files.id, (files.touched, files.size, files.has_db)));
-                continue;
-            }
-            match self.entry_of(&files).await {
-                Some(Entry::Listed(entry)) => resumable.push(entry),
-                Some(Entry::Empty) if !running && age > EMPTY_RETENTION => {
-                    unused.push((files.id, (files.touched, files.size, files.has_db)));
-                }
-                Some(Entry::Ended | Entry::Empty | Entry::Unreadable) | None => {}
-            }
-        }
-        if !unused.is_empty() {
-            unused.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-            let gates = unused
-                .iter()
-                .map(|(id, _)| self.gate_for(id))
-                .collect::<Vec<_>>();
-            let mut guards = Vec::with_capacity(gates.len());
-            for gate in &gates {
-                guards.push(gate.lock().await);
-            }
-            let stamps = {
-                let building = lock(&self.inner.building);
-                unused
-                    .into_iter()
-                    .filter(|(id, _)| {
-                        self.inner.conversations.get(id).is_none() && !building.contains_key(id)
-                    })
-                    .collect::<HashMap<_, _>>()
-            };
-            let removed = self.remove_unchanged_files(stamps).await;
-            let mut listed = lock(&self.inner.listed);
-            for id in removed {
-                listed.invalidate(&id);
-            }
-            drop(guards);
-        }
-        resumable
-    }
-
-    fn gate_for(&self, id: &ConversationId) -> Arc<tokio::sync::Mutex<()>> {
-        let mut gates = lock(&self.inner.gates);
-        if let Some(gate) = gates.get(id).and_then(Weak::upgrade) {
-            return gate;
-        }
-        gates.retain(|_, gate| gate.strong_count() > 0);
-        let gate = Arc::new(tokio::sync::Mutex::new(()));
-        gates.insert(id.clone(), Arc::downgrade(&gate));
-        gate
-    }
-
-    async fn entry_of(&self, files: &JournalFiles) -> Option<Entry> {
-        let stamp = (files.touched, files.size);
-        if let (Some(cached), _) = lock(&self.inner.listed).get(&files.id, stamp) {
-            return Some(cached);
-        }
-        let gate = self.gate_for(&files.id);
-        let _guard = gate.lock().await;
-        let (cached, version) = lock(&self.inner.listed).get(&files.id, stamp);
-        if cached.is_some() {
-            return cached;
-        }
-        match self.resumable_in(&files.id).await {
-            Ok(Some(entry)) => {
-                lock(&self.inner.listed).insert(files.id.clone(), stamp, entry.clone(), version);
-                Some(entry)
-            }
-            Ok(None) => None,
-            Err(error) => {
-                tracing::warn!(
-                    conversation = %files.id,
-                    %error,
-                    "a conversation's journal could not be read, so it is not listed"
-                );
-                if !error.is_transient() {
-                    lock(&self.inner.listed).insert(
-                        files.id.clone(),
-                        stamp,
-                        Entry::Unreadable,
-                        version,
-                    );
-                }
-                Some(Entry::Unreadable)
-            }
-        }
-    }
-
-    async fn remove_files(&self, ids: Vec<ConversationId>) -> (bool, bool) {
-        let directory = self.inner.journals.clone();
-        tokio::task::spawn_blocking(move || match read_journal_files(&directory) {
-            Ok(found) => {
-                let files = found
-                    .into_iter()
-                    .filter(|files| ids.contains(&files.id))
-                    .collect::<Vec<_>>();
-                let existed = !files.is_empty();
-                (remove_journals(&files), existed)
-            }
-            Err(error) => {
-                tracing::warn!(
-                    directory = ?directory,
-                    %error,
-                    "the journals directory could not be read, so no journal was removed"
-                );
-                (false, false)
-            }
-        })
-        .await
-        .unwrap_or((false, false))
-    }
-
-    async fn remove_unchanged_files(
-        &self,
-        stamps: HashMap<ConversationId, (SystemTime, u64, bool)>,
-    ) -> Vec<ConversationId> {
-        let directory = self.inner.journals.clone();
-        tokio::task::spawn_blocking(move || {
-            let files = journal_files(&directory)
-                .into_iter()
-                .filter(|files| {
-                    !files.unreadable
-                        && stamps.get(&files.id) == Some(&(files.touched, files.size, files.has_db))
-                })
-                .collect::<Vec<_>>();
-            let ids = files
-                .iter()
-                .map(|files| files.id.clone())
-                .collect::<Vec<_>>();
-            remove_journals(&files);
-            ids
-        })
-        .await
-        .unwrap_or_default()
-    }
-
-    async fn resumable_in(&self, id: &ConversationId) -> Result<Option<Entry>, JournalError> {
-        let path = self.journal_path(id);
-        let probe = path.clone();
-        let meta = match tokio::task::spawn_blocking(move || fs::metadata(&probe)).await {
-            Ok(Ok(meta)) => meta,
-            Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Ok(Err(source)) => {
-                return Err(JournalError::Io {
-                    context: format!("stat {}", path.display()),
-                    source,
-                });
-            }
-            Err(join) => {
-                return Err(JournalError::Io {
-                    context: format!("stat {}", path.display()),
-                    source: io::Error::other(join),
-                });
-            }
-        };
-        if !meta.is_file() {
-            return Err(JournalError::Corrupt(format!(
-                "journal path {} is not a regular file",
-                path.display()
-            )));
-        }
-        if meta.len() == 0 {
-            return Ok(Some(Entry::Empty));
-        }
-        let Some(journal) = Journal::open_existing(&path).await? else {
-            return Ok(Some(Entry::Empty));
-        };
-        let Some((run, launch)) = journal.unfinished().await? else {
-            let entry = if journal.has_runs().await? {
-                Entry::Ended
-            } else {
-                Entry::Empty
-            };
-            return Ok(Some(entry));
-        };
-        let main = TaskId::from(ChainId::root()).to_string();
-        let mut seen = false;
-        let title = journal
-            .find_event(run, &main, "inbox_message", |payload| {
-                seen = true;
-                payload["text"].as_str().and_then(conversation_title)
+    fn resumable(&self) -> Vec<ResumableConversation> {
+        self.inner
+            .conversations
+            .list()
+            .into_iter()
+            .map(|(conversation, title)| {
+                ResumableConversation::new(
+                    conversation.id().to_string(),
+                    conversation.agent().to_owned(),
+                    title,
+                )
             })
-            .await?;
-        if !seen {
-            return Ok(Some(Entry::Empty));
+            .collect()
+    }
+
+    /// Read the menu selection after the catalog is ready so a pick
+    /// during startup applies to this run. Parsing can load prompt files.
+    async fn harness_for(&self, conversation: &Conversation) -> Result<Harness, String> {
+        self.inner.broker.chat_model_ready().await;
+        let mut setup = RunSetup::new(
+            conversation.recorder(MemoryRecorder::new()),
+            self.inner.broker.clone(),
+            TokioTimer,
+        )
+        .has_user(true)
+        .streaming(live_pieces(conversation.clone()));
+        if let Some(name) = selected_model(&self.inner.registry) {
+            setup = setup
+                .selected_model(ModelId::gateway(&name).map_err(|error| error.located_message())?);
         }
-        let title = title.unwrap_or_else(|| launch.prompt.clone());
-        Ok(Some(Entry::Listed(ResumableConversation::new(
-            id.to_string(),
-            launch.prompt,
-            title,
-        ))))
+        let packs = self
+            .inner
+            .packs
+            .registry()
+            .map_err(|error| error.located_message())?;
+        let prompts = agent_finder(self.inner.agents_path.clone());
+        let mounts = self.inner.mounts.clone();
+        let agent = conversation.agent().to_owned();
+        tokio::task::spawn_blocking(move || {
+            let host = Host::builder(prompts)
+                .with_rust_plugin(move |registry| {
+                    *registry = packs;
+                    Ok(())
+                })
+                .build();
+            let prompt = host
+                .parse(&agent)
+                .map_err(|error| error.located_message())?;
+            Ok(Harness::new(host, prompt, setup.vfs(run_vfs(&mounts))))
+        })
+        .await
+        .map_err(|join| format!("the agent could not be parsed: {join}"))?
     }
 
-    /// Runs `conversation`'s one run of its agent: the unfinished run of
-    /// its journal `resumed` holds, or a new one. A new run's selected
-    /// model is read once the menu's catalog holds a chat-capable model,
-    /// so a pick made while the catalog was empty is the one the run
-    /// binds; a close during that wait ends the run before it begins.
-    async fn drive(self, conversation: Conversation, resumed: Option<(Journal, RunId)>) {
-        let _unhold = Unhold {
-            sessions: &self,
-            conversation: &conversation,
-        };
-        let events = conversation.subscribe_events();
-        let watched = conversation.clone();
-        let lists = &self.inner.lists;
-        let listed_cache = &self.inner.listed;
-        let listed = async move {
-            watch_first_live_message(watched, events, listed_cache, lists).await;
-            pending::<()>().await;
-        };
-        tokio::select! {
-            () = conversation.run_harness(async {
-                if resumed.is_none() {
-                    self.inner.broker.chat_model_ready().await;
-                }
-                self.harness_for(&conversation, resumed).await
-            }) => {}
-            () = listed => {}
-        }
-        lock(&self.inner.listed).invalidate(conversation.id());
-        self.inner.lists.send_replace(());
-    }
-
-    async fn harness_for(
-        &self,
-        conversation: &Conversation,
-        resumed: Option<(Journal, RunId)>,
-    ) -> Result<(Harness, impl Future<Output = bool> + use<>), String> {
-        let (tx, rx) = oneshot::channel();
-        let (built_tx, built_rx) = watch::channel(false);
-        let id = conversation.id().clone();
-        lock(&self.inner.building).insert(id.clone(), built_rx);
-        let sessions = self.clone();
-        let conversation = conversation.clone();
-        tokio::spawn(async move {
-            let finish = FinishBuild {
-                inner: Arc::clone(&sessions.inner),
-                id,
-                done: built_tx,
-            };
-            let session = match resumed {
-                Some((journal, run)) => match journal.resume(run).await {
-                    Ok(session) => session,
-                    Err(error) => {
-                        let _ = tx.send(Err(ResumeRefusal::from(error).to_string()));
-                        return;
-                    }
-                },
-                None => match sessions.journal_of(conversation.id()).await {
-                    Ok(journal) => journal.start(Launch {
-                        prompt: conversation.agent().to_owned(),
-                        args: "{}".to_owned(),
-                        model: selected_model(&sessions.inner.registry),
-                    }),
-                    Err(error) => {
-                        let _ = tx.send(Err(error));
-                        return;
-                    }
-                },
-            };
-            if tx.is_closed() {
-                return;
-            }
-            let setup = match session.setup(
-                Arc::new(sessions.inner.broker.clone()),
-                Arc::new(TokioTimer),
-            ) {
-                Ok(setup) => setup,
-                Err(error) => {
-                    let _ = tx.send(Err(error.located_message()));
-                    return;
-                }
-            };
-            let replaying = session.clone();
-            let setup = RunSetup {
-                recorder: conversation
-                    .recorder(Arc::clone(&setup.recorder), move || replaying.replaying()),
-                ..setup
-            }
-            .has_user(true)
-            .streaming(live_pieces(conversation.clone()));
-            let packs = match sessions.inner.packs.registry() {
-                Ok(packs) => packs,
-                Err(error) => {
-                    let _ = tx.send(Err(error.located_message()));
-                    return;
-                }
-            };
-            let prompts = agent_finder(sessions.inner.agents_path.clone());
-            let mounts = sessions.inner.mounts.clone();
-            let replayed = session.clone();
-            tokio::task::spawn_blocking(move || {
-                let _finish = finish;
-                let session = session;
-                let result = session
-                    .harness(packs, prompts, setup.vfs(run_vfs(&mounts)))
-                    .map(|harness| (harness, replayed))
-                    .map_err(|error| error.located_message());
-                let _ = tx.send(result);
-            });
-        });
-        let (harness, replayed) = rx
-            .await
-            .map_err(|join| format!("the agent could not be parsed: {join}"))??;
-        Ok((harness, async move { replayed.replayed().await }))
-    }
-
-    /// The journal of the conversation `id`, made with its directory when
-    /// there is none yet.
-    async fn journal_of(&self, id: &ConversationId) -> Result<Journal, String> {
-        let directory = self.inner.journals.clone();
-        let path = self.journal_path(id);
-        tokio::task::spawn_blocking(move || std::fs::create_dir_all(&directory))
-            .await
-            .map_err(|join| join.to_string())?
-            .map_err(|error| error.to_string())?;
-        Journal::open(&path)
-            .await
-            .map_err(|error| render_message(&error, LEAK_DETAIL))
-    }
-
-    /// Where the journal of the conversation `id` sits.
-    fn journal_path(&self, id: &ConversationId) -> PathBuf {
-        self.inner.journals.join(format!("{id}.db"))
-    }
-    /// The running conversation with this id, when one exists: what an
-    /// `attach` frame and `run_id` read; a reconnect reattaches through
-    /// `resume`.
     fn get(&self, id: &str) -> Option<Conversation> {
-        self.inner.conversations.get(&ConversationId::new(id))
+        self.inner.conversations.get(&ConversationId::parse(id)?)
     }
 
-    /// Ends the conversation with this id: its run is dropped unended, so
-    /// it stays open in the journal, and the conversation leaves the table
-    /// once it is. Returns whether a conversation was ended.
+    /// Ends a run and removes its conversation. A tab close only
+    /// releases its attachment.
     #[must_use]
     pub fn close(&self, id: &str) -> bool {
         self.inner.conversations.close(&ConversationId::new(id))
     }
 
-    fn attach(&self, conversation: &Conversation) -> Attachment {
-        self.hold(conversation).unwrap_or_else(|| Attachment {
-            sessions: self.clone(),
-            conversation: conversation.clone(),
-            held: false,
-        })
-    }
-
-    fn hold(&self, conversation: &Conversation) -> Option<Attachment> {
-        let mut holds = lock(&self.inner.holds);
-        if conversation.state() != SessionState::Alive {
-            return None;
-        }
-        let entry = holds
+    fn hold(&self, clients: &mut Clients, conversation: &Conversation) -> Attachment {
+        *clients
+            .sockets
             .entry(conversation.id().clone())
-            .or_insert_with(|| Hold {
-                conversation: conversation.clone(),
-                sockets: 0,
-                idle: 0,
-            });
-        if entry.conversation != *conversation {
-            *entry = Hold {
-                conversation: conversation.clone(),
-                sockets: 0,
-                idle: 0,
-            };
-        }
-        entry.sockets += 1;
-        Some(Attachment {
+            .or_default() += 1;
+        Attachment {
             sessions: self.clone(),
             conversation: conversation.clone(),
             held: true,
-        })
-    }
-
-    fn detach(&self, conversation: &Conversation, close: bool) -> Option<u64> {
-        let mut holds = lock(&self.inner.holds);
-        let hold = holds
-            .get_mut(conversation.id())
-            .filter(|hold| hold.conversation == *conversation)?;
-        hold.sockets = hold.sockets.saturating_sub(1);
-        if hold.sockets > 0 {
-            return None;
         }
-        if close {
-            conversation.close();
+    }
+
+    fn detach(&self, conversation: &Conversation, close: bool) {
+        let mut clients = lock(&self.inner.clients);
+        if let Some(sockets) = clients.sockets.get_mut(conversation.id()) {
+            *sockets -= 1;
+            if *sockets == 0 {
+                clients.sockets.remove(conversation.id());
+                if close {
+                    conversation.stop_round();
+                }
+            }
         }
-        hold.idle += 1;
-        Some(hold.idle)
     }
 
-    fn close_unheld(&self, conversation: Conversation, idle: u64) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            conversation.close();
-            return;
-        };
-        let sessions = self.clone();
-        runtime.spawn(async move {
-            tokio::select! {
-                () = tokio::time::sleep(UNHELD_GRACE) => {}
-                () = conversation.ended() => return,
-            }
-            let holds = lock(&sessions.inner.holds);
-            if holds.get(conversation.id()).is_some_and(|hold| {
-                hold.conversation == conversation && hold.sockets == 0 && hold.idle == idle
-            }) {
-                conversation.close();
-            }
-        });
-    }
-
-    /// The one run of the running conversation with this id, as its
-    /// journal issued it; `None` when no such conversation is running or
-    /// its run has not begun.
+    /// The Harness run id, once the conversation has started.
     #[must_use]
     pub fn run_id(&self, id: &str) -> Option<RunId> {
         self.get(id)?.run_id()
@@ -1585,6 +1063,8 @@ fn live_pieces(conversation: Conversation) -> impl Fn(Round, HarnessDelta) + Sen
 /// A refused agent launch, relayed to the client as an error frame.
 #[derive(Debug, thiserror::Error)]
 enum LaunchRefusal {
+    #[error("the server is shutting down")]
+    Stopping,
     /// No gateway is registered, or the registered gateway's URL or key
     /// cannot build, so no agent could complete a model round.
     #[error("agent sessions need a usable gateway binding; check the gateway base URL and key")]
@@ -1620,11 +1100,8 @@ fn mounted(mounts: &[MountConfig]) -> VfsRef {
     mount_all(builder, &mut seen, mounts).build()
 }
 
-/// One socket's hold on a conversation. The conversation runs on while
-/// any socket holds it: a socket that goes away lets go of its hold, and
-/// a socket that closes the conversation releases it, which closes the
-/// conversation only when no other socket holds it, so a tab closed in one
-/// client never stops the conversation another client still shows.
+/// A socket disconnect detaches without interrupting an active round.
+/// An explicit close stops the round if this was the last tab.
 pub(super) struct Attachment {
     sessions: AgentSessions,
     conversation: Conversation,
@@ -1632,55 +1109,18 @@ pub(super) struct Attachment {
 }
 
 impl Attachment {
-    /// Releases this hold, and closes the conversation when it was the
-    /// last one. Returns whether the conversation was closed.
-    pub(super) fn release(mut self) -> bool {
-        std::mem::take(&mut self.held) && self.sessions.detach(&self.conversation, true).is_some()
+    pub(super) fn release(mut self) {
+        self.held = false;
+        self.sessions.detach(&self.conversation, true);
     }
 }
 
 impl Drop for Attachment {
     fn drop(&mut self) {
-        if self.held
-            && let Some(idle) = self.sessions.detach(&self.conversation, false)
-        {
-            self.sessions.close_unheld(self.conversation.clone(), idle);
+        if self.held {
+            self.sessions.detach(&self.conversation, false);
         }
     }
-}
-
-struct Unhold<'a> {
-    sessions: &'a AgentSessions,
-    conversation: &'a Conversation,
-}
-
-impl Drop for Unhold<'_> {
-    fn drop(&mut self) {
-        let mut holds = lock(&self.sessions.inner.holds);
-        if holds
-            .get(self.conversation.id())
-            .is_some_and(|hold| hold.conversation == *self.conversation)
-        {
-            holds.remove(self.conversation.id());
-        }
-    }
-}
-/// A refused resume, relayed to the client as an error frame.
-#[derive(Debug, thiserror::Error)]
-enum ResumeRefusal {
-    /// As a launch: no gateway is registered, or the registered gateway's
-    /// URL or key cannot build.
-    #[error("agent sessions need a usable gateway binding; check the gateway base URL and key")]
-    GatewayUnusable,
-    /// The id is not one a launch mints, or no journal holds an unfinished
-    /// run under it.
-    #[error("no unfinished conversation has this id")]
-    Unknown,
-    /// The journal could not be read, or it refused the resume.
-    #[error("the conversation's journal could not be resumed: {0}")]
-    Journal(String),
-    #[error("the conversation did not stop within 5 s; open it again")]
-    Closing,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -1691,223 +1131,7 @@ enum DiscardRefusal {
     Open,
     #[error("the conversation did not stop within 5 s; delete it again")]
     Running,
-    #[error("the conversation's journal could not be removed")]
-    Kept,
 }
 
-/// The files of one journal, its database and the side files Turso keeps
-/// beside it, and the last time any of them changed.
-struct JournalFiles {
-    id: ConversationId,
-    touched: SystemTime,
-    size: u64,
-    has_db: bool,
-    unreadable: bool,
-    paths: Vec<PathBuf>,
-}
-
-/// The journals in `directory`, newest first, found by the files whose
-/// names are a conversation id and `.db`, with or without a `-` suffix. A
-/// directory that is missing or cannot be read holds none.
-fn journal_files(directory: &Path) -> Vec<JournalFiles> {
-    read_journal_files(directory).unwrap_or_default()
-}
-
-fn read_journal_files(directory: &Path) -> io::Result<Vec<JournalFiles>> {
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    Ok(group(entries.flatten().map(|entry| {
-        let stamp = entry
-            .metadata()
-            .and_then(|metadata| Ok((metadata.modified()?, metadata.len())));
-        (entry.file_name(), entry.path(), stamp)
-    })))
-}
-
-fn group(
-    entries: impl Iterator<Item = (OsString, PathBuf, io::Result<(SystemTime, u64)>)>,
-) -> Vec<JournalFiles> {
-    let mut found = HashMap::<ConversationId, JournalFiles>::new();
-    for (name, path, stamp) in entries {
-        let Some((id, is_db)) = name
-            .to_str()
-            .and_then(|name| name.split_once(".db"))
-            .filter(|(_, rest)| rest.is_empty() || rest.starts_with('-'))
-            .and_then(|(id, rest)| Some((ConversationId::parse(id)?, rest.is_empty())))
-        else {
-            continue;
-        };
-        if stamp
-            .as_ref()
-            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        {
-            continue;
-        }
-        let files = found.entry(id.clone()).or_insert_with(|| JournalFiles {
-            id,
-            touched: SystemTime::UNIX_EPOCH,
-            size: 0,
-            has_db: false,
-            unreadable: false,
-            paths: Vec::new(),
-        });
-        match stamp {
-            Ok((touched, size)) => {
-                if is_db || size > 0 {
-                    files.touched = files.touched.max(touched);
-                }
-                files.size += size;
-            }
-            Err(_) => files.unreadable = true,
-        }
-        files.has_db |= is_db;
-        if is_db {
-            files.paths.insert(0, path);
-        } else {
-            files.paths.push(path);
-        }
-    }
-    let mut found = found.into_values().collect::<Vec<_>>();
-    found.sort_by(|a, b| {
-        b.touched
-            .cmp(&a.touched)
-            .then_with(|| a.id.as_str().cmp(b.id.as_str()))
-    });
-    found
-}
-
-fn remove_journals(unused: &[JournalFiles]) -> bool {
-    let mut databases_removed = true;
-    for files in unused {
-        for (index, path) in files.paths.iter().enumerate() {
-            match std::fs::remove_file(path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                    if files.has_db && index == 0 {
-                        tracing::warn!(
-                            path = %path.display(),
-                            %error,
-                            "a journal file could not be removed, so the journal's other files are kept"
-                        );
-                        databases_removed = false;
-                        break;
-                    }
-                    tracing::warn!(
-                        path = %path.display(),
-                        %error,
-                        "a journal side file could not be removed"
-                    );
-                    if !files.has_db {
-                        databases_removed = false;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    databases_removed
-}
-
-async fn watch_first_live_message(
-    conversation: Conversation,
-    mut events: broadcast::Receiver<SessionEvent>,
-    listed_cache: &Mutex<Listed>,
-    lists: &watch::Sender<()>,
-) {
-    let id = conversation.id().clone();
-    let main = TaskId::from(ChainId::root()).to_string();
-    let is_live_inbox = |entry: &SessionEvent| {
-        !entry.replayed
-            && entry.event["kind"] == "inbox_message"
-            && entry.event["provenance"]["task"] == main
-    };
-    let has_title = |entry: &SessionEvent| {
-        entry.event["text"]
-            .as_str()
-            .and_then(conversation_title)
-            .is_some()
-    };
-    let mut cursor = 0_u64;
-    let mut notified_blank = false;
-    loop {
-        match events.recv().await {
-            Ok(entry) => {
-                cursor = cursor.max(entry.index + 1);
-                if !is_live_inbox(&entry) {
-                    continue;
-                }
-                if has_title(&entry) {
-                    lock(listed_cache).invalidate(&id);
-                    lists.send_replace(());
-                    break;
-                }
-                if !notified_blank {
-                    notified_blank = true;
-                    lock(listed_cache).invalidate(&id);
-                    lists.send_replace(());
-                }
-            }
-            Err(RecvError::Lagged(_)) => {
-                let entries = conversation.transcript(cursor);
-                if let Some(last) = entries.last() {
-                    cursor = cursor.max(last.index + 1);
-                }
-                let mut saw_blank = false;
-                let mut saw_titled = false;
-                for entry in entries.iter().filter(|entry| is_live_inbox(entry)) {
-                    if has_title(entry) {
-                        saw_titled = true;
-                        break;
-                    }
-                    saw_blank = true;
-                }
-                if saw_titled {
-                    lock(listed_cache).invalidate(&id);
-                    lists.send_replace(());
-                    break;
-                }
-                if saw_blank && !notified_blank {
-                    notified_blank = true;
-                    lock(listed_cache).invalidate(&id);
-                    lists.send_replace(());
-                }
-            }
-            Err(RecvError::Closed) => break,
-        }
-    }
-}
-
-fn conversation_title(text: &str) -> Option<String> {
-    let mut title = String::new();
-    let mut count = 0_usize;
-    for word in text.split_whitespace() {
-        if count > 0 {
-            if count + 1 >= TITLE_CHARS {
-                break;
-            }
-            title.push(' ');
-            count += 1;
-        }
-        for ch in word.chars() {
-            if count >= TITLE_CHARS {
-                break;
-            }
-            title.push(ch);
-            count += 1;
-        }
-        if count >= TITLE_CHARS {
-            break;
-        }
-    }
-    (!title.is_empty()).then_some(title)
-}
-
-impl From<JournalError> for ResumeRefusal {
-    fn from(error: JournalError) -> Self {
-        ResumeRefusal::Journal(render_message(&error, LEAK_DETAIL))
-    }
-}
 #[cfg(test)]
 mod tests;

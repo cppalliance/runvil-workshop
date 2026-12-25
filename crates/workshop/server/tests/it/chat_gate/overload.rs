@@ -68,3 +68,36 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
     }
     socket.close().await;
 }
+
+#[tokio::test]
+async fn closing_the_last_tab_stops_generation_but_keeps_the_chat() {
+    let server = spawn_chat_server(&["test-model"]).await;
+    let mut socket = connect_chat(&server.ws_base).await;
+    let session = launch_chat(&mut socket).await;
+    let opening = next_wait(&mut socket).await;
+    answer(&mut socket, "hang").await;
+    socket
+        .recv_until(Duration::from_secs(10), |frame| {
+            frame["type"] == "agent_delta"
+        })
+        .await;
+
+    socket.send_json(&json!({ "type": "close" })).await;
+    socket
+        .send_json(&json!({ "type": "resume", "session": session }))
+        .await;
+    let ack = socket
+        .recv_until(Duration::from_secs(10), |frame| {
+            frame["type"] == "agent_session" || frame["type"] == "error"
+        })
+        .await;
+    assert_eq!(ack["session"], session);
+    assert_eq!(next_wait(&mut socket).await, opening);
+    let waiting = next_wait(&mut socket).await;
+    assert_eq!(waiting["index"], 2, "the interrupted turn has no reply");
+    answer(&mut socket, "after close").await;
+    let turn = collect_turn(&mut socket).await;
+    assert_eq!(delta_text(&turn), "echo:hang\n\nafter close");
+    assert_eq!(server.captured.lock().expect("request lock").len(), 2);
+    socket.close().await;
+}

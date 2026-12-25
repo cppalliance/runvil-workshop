@@ -454,9 +454,7 @@ fn server_to_client_agent_frames_match_the_shared_fixture() {
     assert_eq!(wire(&refused), fixture["discard_refused"]);
     let ended = SessionEndedFrame::new(
         "c3d4".to_owned(),
-        "the run could not be recorded: the run recorder failed: replay diverged at record 7 of \
-         run 1"
-            .to_owned(),
+        "the agent could not be parsed".to_owned(),
     );
     assert_eq!(wire(&ended), fixture["session_ended"]);
     assert_eq!(

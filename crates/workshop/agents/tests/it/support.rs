@@ -7,13 +7,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use harness_client::TokioTimer;
-use runvil::harness::{
-    FindTextPrompt, IntoShared, MemoryRecorder, OfflineBroker, RunId, RunRecorder,
-};
+use runvil::harness::{FindTextPrompt, MemoryRecorder, OfflineBroker, RunId};
 use runvil::{Error, Harness, Host, RunSetup};
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
-use workshop_agents::{Conversation, ConversationId, Conversations, SessionEvent, SessionFailure};
+use workshop_agents::{Conversation, Conversations, SessionEvent, SessionFailure};
 
 pub(crate) const AGENT: &str = "fixture";
 pub(crate) const RECEIVES: &str = "return (tasks.receive())";
@@ -39,16 +37,6 @@ impl ConversationFixture {
     pub(crate) fn open(agent: &str) -> Self {
         let table = Conversations::new();
         let conversation = table.open(agent);
-        Self::from_conversation(table, conversation)
-    }
-
-    pub(crate) fn reopen(id: ConversationId, agent: &str) -> Self {
-        let table = Conversations::new();
-        let conversation = table.reopen(id, agent).expect("fresh id opens");
-        Self::from_conversation(table, conversation)
-    }
-
-    fn from_conversation(table: Conversations, conversation: Conversation) -> Self {
         let errors = conversation.subscribe_errors();
         let events = conversation.subscribe_events();
         Self {
@@ -61,17 +49,8 @@ impl ConversationFixture {
     }
 
     pub(crate) fn run_for(&self, source: String) -> (Arc<Host>, RunSetup) {
-        self.run_for_with(source, Arc::clone(&self.recorder), || false)
-    }
-
-    pub(crate) fn run_for_with(
-        &self,
-        source: String,
-        recorder: impl IntoShared<dyn RunRecorder>,
-        replaying: impl Fn() -> bool + Send + Sync + 'static,
-    ) -> (Arc<Host>, RunSetup) {
         let host = Host::builder(FindTextPrompt::new(AGENT, source)).build();
-        let tee = self.conversation.recorder(recorder, replaying);
+        let tee = self.conversation.recorder(self.recorder.clone());
         let setup = RunSetup::new(tee, OfflineBroker, TokioTimer).has_user(true);
         (host, setup)
     }
@@ -83,7 +62,7 @@ impl ConversationFixture {
             conversation
                 .run_harness(async move {
                     let prompt = host.parse(AGENT).map_err(|error| error.located_message())?;
-                    Ok((Harness::new(host, prompt, setup), std::future::ready(true)))
+                    Ok(Harness::new(host, prompt, setup))
                 })
                 .await;
         })

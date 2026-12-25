@@ -1,14 +1,10 @@
 //! The file gates: the tools a model calls change the files of the chat's
 //! run. The file tools make, edit, and delete a file, and the shell makes
 //! one that the file tools read. The transcript and the model's next
-//! request hold each answer, and the journal holds each file operation as
-//! an effect that names its tool call. The server gives a run's
+//! request hold each answer. Reattaching reads the same calls and results
+//! without issuing another completion. The server gives a run's
 //! filesystem no policy of its own, so the default one, `AllowAll`,
 //! admits each change, and no call here waits for an approval.
-
-use std::collections::HashSet;
-
-use runvil::harness::RecordKind;
 
 use super::*;
 use crate::agents::Turn;
@@ -141,9 +137,8 @@ async fn run_turn(server: &GateServer, socket: &mut JsonSocket, text: &str) -> (
 /// makes a file under a directory that is absent, its `StrReplace` edits
 /// the file, and its `Delete` removes it: the `Read` after the edit
 /// answers the edited text, and the `ListDir` after the removal lists the
-/// directory without the file. The journal holds the write as a `Vfs`
-/// effect that names the `Write` call, with its answer, and every `Vfs`
-/// effect of the run names a tool call.
+/// directory without the file. Each answer identifies the original tool
+/// call and every call and answer keeps its index across a reconnect.
 #[tokio::test]
 async fn gate_the_models_file_tool_calls_change_a_file_of_the_run() {
     const NOTE: &str = "/notes/todo.md";
@@ -181,58 +176,50 @@ async fn gate_the_models_file_tool_calls_change_a_file_of_the_run() {
         results[4]
     );
 
-    let run = server
-        .state
-        .agents()
-        .run_id(&session)
-        .expect("the chat's run has begun");
-    assert!(server.state.agents().close(&session), "the session closes");
-    let records = conversation_records(&server, &session, run).await;
-    let effects: Vec<(u64, &serde_json::Value)> = records
+    let calls = turn
+        .events
         .iter()
-        .filter(|record| record.kind == RecordKind::Effect)
-        .filter_map(|record| Some((record.effect_id?, &record.payload)))
-        .collect();
-    let calls: HashSet<u64> = effects
-        .iter()
-        .filter(|(_, payload)| payload.get("ToolCall").is_some())
-        .map(|(id, _)| *id)
-        .collect();
-    let write_call = effects
-        .iter()
-        .find(|(_, payload)| payload.pointer("/ToolCall/tool") == Some(&json!("std/write")))
-        .map(|(id, _)| *id)
-        .expect("the log holds the Write call");
-    let file_effects: Vec<(u64, &serde_json::Value)> = effects
-        .iter()
-        .filter_map(|(id, payload)| Some((*id, payload.get("Vfs")?)))
-        .collect();
-    for (_, asked) in &file_effects {
-        assert!(
-            asked["call"]
-                .as_u64()
-                .is_some_and(|call| calls.contains(&call)),
-            "each file operation names the tool call that asked for it: {asked}"
-        );
-    }
-    let written: Vec<&(u64, &serde_json::Value)> = file_effects
-        .iter()
-        .filter(|(_, asked)| asked["call"] == json!(write_call))
-        .collect();
-    let [(write_effect, asked)] = written.as_slice() else {
-        panic!("the Write call asks for one file operation: {written:?}");
-    };
+        .filter(|frame| frame["event"]["kind"] == "tool_call")
+        .map(|frame| {
+            serde_json::from_str::<serde_json::Value>(
+                frame["event"]["content"].as_str().expect("call batch"),
+            )
+            .expect("valid calls")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), results.len());
     assert_eq!(
-        **asked,
-        json!({ "call": write_call, "op": { "Write": { "path": NOTE, "contents": TEXT } } }),
-        "the effect holds the operation with the text the model wrote"
+        calls[0][0]["arguments"],
+        json!({"path":NOTE,"contents":TEXT})
     );
-    let answered = records.iter().any(|record| {
-        record.kind == RecordKind::Answer
-            && record.effect_id == Some(*write_effect)
-            && record.payload.pointer("/VfsReceipt/Ok").is_some()
-    });
-    assert!(answered, "the log holds the answer of the write, a success");
+    for (index, answer) in turn
+        .events
+        .iter()
+        .filter(|frame| frame["event"]["kind"] == "tool_call_update")
+        .enumerate()
+    {
+        let call_id = format!("call_{index}");
+        assert_eq!(calls[index][0]["id"], call_id);
+        assert_eq!(answer["event"]["tool_call_id"], call_id);
+    }
+    next_wait(&mut socket).await;
+    socket.send_json(&json!({"type":"close"})).await;
+    socket
+        .send_json(&json!({"type":"resume","session":session}))
+        .await;
+    let ack = socket
+        .recv_until(Duration::from_secs(10), |frame| frame["type"] != "agents")
+        .await;
+    assert_eq!(ack["session"], session);
+    let history = collect_turn(&mut socket).await;
+    assert_eq!(history.events, turn.events);
+    assert!(history.deltas.is_empty());
+    next_wait(&mut socket).await;
+    assert_eq!(
+        server.captured.lock().expect("request lock").len(),
+        6,
+        "reattachment reads history without another tool round"
+    );
     socket.close().await;
 }
 
