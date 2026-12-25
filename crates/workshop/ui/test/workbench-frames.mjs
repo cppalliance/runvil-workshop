@@ -1,7 +1,7 @@
 // Workbench frame and event sends for WorkshopSocket: a pushed
 // workbench frame routes to the onWorkbench emitter; workbench pushes that
 // arrive before ready() replay through the boot queue in arrival order
-// beside status and models pushes; selectModel, refreshModels and switchProfile put the
+// beside status and models pushes; selectModel and refreshModels put the
 // documented event frames on the wire and return true; when the socket is
 // down they send nothing and return false, so the caller can surface the
 // failure. Drives the socket against a scripted fake WebSocket, no DOM
@@ -79,11 +79,7 @@ globalThis.WebSocket = FakeWebSocket;
 function workbenchFrame(overrides = {}) {
   return {
     type: "workbench",
-    profiles: ["main", "coding"],
-    active: "main",
-    switching: null,
-    switch_in_flight: false,
-    selected: "test-model",
+    selected: "local/gpt-test",
     chat_ready: true,
     ...overrides,
   };
@@ -112,20 +108,13 @@ await assertNoLeaks(lifecycle, async () => {
   fakeSockets[0].message(workbenchFrame());
   check("a workbench push reaches the onWorkbench emitter", snapshots.length === 1);
   check(
-    "the emitted frame holds the wire fields verbatim",
-    snapshots[0]?.active === "main" &&
-      snapshots[0]?.selected === "test-model" &&
-      snapshots[0]?.switching === null &&
-      snapshots[0]?.switch_in_flight === false &&
-      snapshots[0]?.chat_ready === true &&
-      snapshots[0]?.profiles.join(",") === "main,coding",
+    "the emitted frame holds the full model slug and readiness",
+    snapshots[0]?.selected === "local/gpt-test" && snapshots[0]?.chat_ready === true,
   );
-  fakeSockets[0].message(workbenchFrame({ switch_in_flight: true, chat_ready: false }));
+  fakeSockets[0].message(workbenchFrame({ selected: null, chat_ready: false }));
   check(
-    "a no-profile switch in flight reports switch_in_flight beside a null switching",
-    snapshots.length === 2 &&
-      snapshots[1]?.switching === null &&
-      snapshots[1]?.switch_in_flight === true,
+    "the empty model state reaches the same subscription",
+    snapshots.length === 2 && snapshots[1]?.selected === null && !snapshots[1]?.chat_ready,
   );
 
   // --- Send methods put the documented event frames on the wire -------------
@@ -140,16 +129,6 @@ await assertNoLeaks(lifecycle, async () => {
     "selectModel keeps the endpoint/model slug intact",
     fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "select_model", model: "local/gpt-test" }),
   );
-  check("switchProfile on an open socket reports success", socket.switchProfile("coding") === true);
-  check(
-    "switchProfile sends one switch_profile frame naming the profile",
-    fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "switch_profile", name: "coding" }),
-  );
-  check("switchProfile(null) on an open socket reports success", socket.switchProfile(null) === true);
-  check(
-    "switchProfile(null) sends the no-profile selection as an explicit null name",
-    fakeSockets[0].sent.at(-1) === JSON.stringify({ type: "switch_profile", name: null }),
-  );
 
   // --- Socket down: the send methods fail loudly instead of dropping --------
 
@@ -157,7 +136,6 @@ await assertNoLeaks(lifecycle, async () => {
   fakeSockets[0].drop();
   check("refreshModels on a downed socket reports failure", socket.refreshModels() === false);
   check("selectModel on a downed socket reports failure", socket.selectModel("gpt-test") === false);
-  check("switchProfile on a downed socket reports failure", socket.switchProfile("coding") === false);
   check(
     "a downed socket sends nothing",
     fakeSockets[0].sent.length === sentBeforeDrop,
@@ -170,24 +148,24 @@ await assertNoLeaks(lifecycle, async () => {
   const replayed = [];
   bootSocket.onStatus((frame) => replayed.push(`status:${frame.label}`));
   bootSocket.onError((frame) => replayed.push(`error:${frame.message}`));
-  bootSocket.onWorkbench((frame) => replayed.push(`workbench:${frame.active}`));
+  bootSocket.onWorkbench((frame) => replayed.push(`workbench:${frame.selected}`));
   bootSocket.connect();
   const bootWire = fakeSockets.at(-1);
   bootWire.open();
   bootWire.message(statusFrame("s1"));
   bootWire.message({ type: "error", message: "Use runvil login" });
-  bootWire.message(workbenchFrame({ active: "main" }));
-  bootWire.message(workbenchFrame({ active: "coding" }));
+  bootWire.message(workbenchFrame({ selected: null, chat_ready: false }));
+  bootWire.message(workbenchFrame({ selected: "studio/chat" }));
   check("no workbench push is delivered before ready()", replayed.length === 0);
   bootSocket.ready();
   check(
     "ready() replays id-less startup errors in order with status and workbench snapshots",
-    replayed.join(",") === "status:s1,error:Use runvil login,workbench:main,workbench:coding",
+    replayed.join(",") === "status:s1,error:Use runvil login,workbench:null,workbench:studio/chat",
   );
-  bootWire.message(workbenchFrame({ active: "late" }));
+  bootWire.message(workbenchFrame({ selected: "local/chat" }));
   check(
     "a workbench push after ready() delivers immediately",
-    replayed.length === 5 && replayed.at(-1) === "workbench:late",
+    replayed.length === 5 && replayed.at(-1) === "workbench:local/chat",
   );
   bootSocket.dispose();
 
@@ -199,8 +177,8 @@ await assertNoLeaks(lifecycle, async () => {
     closedSocket.selectModel("gpt-test") === false,
   );
   check(
-    "switchProfile before any connection reports failure",
-    closedSocket.switchProfile("coding") === false,
+    "refreshModels before any connection reports failure",
+    closedSocket.refreshModels() === false,
   );
   closedSocket.dispose();
 });

@@ -4,15 +4,12 @@
 //! ([`crate::workshop_socket`]) and the sessions subsystem's routes
 //! ([`crate::agents`]).
 
-use std::sync::Arc;
-
 use axum::extract::ws::{Message, WebSocket};
 use axum::http::HeaderMap;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
-use workshop_gateway::{GatewayHandles, GatewayHealth, GatewaySnapshot};
 use workshop_protocol::ErrorFrame;
 use workshop_registry::{Push, Registry};
 
@@ -54,23 +51,6 @@ impl SocketState {
     /// The push facade over the status, catalog, and menu sinks.
     pub(crate) fn push(&self) -> Push {
         self.registry.push()
-    }
-
-    /// Shared gateway reachability, published by the heartbeat; `None`
-    /// while the gateway subsystem has not registered reads as the
-    /// flag's optimistic default.
-    pub(crate) fn health(&self) -> Option<GatewayHealth> {
-        self.registry
-            .state::<GatewayHandles>()
-            .map(|handles| handles.health().clone())
-    }
-
-    /// One atomic Gateway endpoint and credential generation, or `None`
-    /// while the gateway subsystem has not registered.
-    pub(crate) fn gateway_snapshot(&self) -> Option<Arc<GatewaySnapshot>> {
-        self.registry
-            .state::<GatewayHandles>()
-            .map(|handles| handles.binding().snapshot())
     }
 
     /// The agent-session opener behind `/agents/ws`, or `None` while

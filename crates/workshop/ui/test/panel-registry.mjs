@@ -42,7 +42,6 @@ const bundle = await esbuild.build({
       // Each feature registers its own panel type from its contribution.
       import "./src/parts/workspace/workspace.contribution.ts";
       import "./src/parts/editor/editor.contribution.ts";
-      import "./src/parts/gateway/gateway.contribution.ts";
       import "./src/parts/agent/agent.contribution.ts";
       import "./src/parts/run/run.contribution.ts";
       // The synthetic lazy feature, registered from inside the bundle so
@@ -131,11 +130,6 @@ check(
     editorPanelId({ path: "C:\\project\\a.txt" }) === "editor:C:\\project\\a.txt" &&
     editorPanelId({ untitled: 3 }) === "editor:untitled-3" &&
     editorPanelId({}) === "editor:",
-);
-check(
-  "the gateway config opens in the main zone",
-  panelTypeEntry("config")?.defaultZone === "main" &&
-    panelTypeEntry("config")?.title === "Gateway Config",
 );
 check(
   "the agent session opens in the right zone, titled New Agent, closable and renamable",

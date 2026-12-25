@@ -1,7 +1,7 @@
 //! End-to-end agent-session tests over the `/agents/ws` socket: launch,
 //! the full turn cycle with reply-id coalescing and indexed durable
 //! frames, a message queued during a running turn, reconnect history, the
-//! stop, conversation isolation, status-bus order, backoff reset, and
+//! stop, conversation isolation, status-bus order and
 //! teardown - all in-process against a loopback OpenAI provider.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
@@ -171,5 +171,4 @@ pub(crate) fn delta_text(turn: &Turn) -> String {
 
 mod lifecycle;
 mod refusals;
-mod replacement;
 mod turns;

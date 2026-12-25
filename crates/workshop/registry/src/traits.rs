@@ -35,8 +35,7 @@ pub trait RouteRegistrar: Sealed + Send + Sync {
 
 /// Background task spawning: a subsystem starts one long-lived task, so
 /// the composition root holds no `tokio::spawn` calls of its own.
-/// Registered by the `handles.rs` of `workshop-gateway` and
-/// `workshop-workspace`, and by the server's sessions subsystem.
+/// Registered by `workshop-workspace` and the server's sessions subsystem.
 pub trait BackgroundTask: Sealed + Send + Sync {
     /// Spawns the task; the returned handle is the server's shutdown
     /// lever.
@@ -104,26 +103,10 @@ pub trait StatusSink: Sealed + Send + Sync {
 }
 
 /// The catalog producer sink: the menu subsystem's receiving end for
-/// refreshed model catalogs published by the gateway subsystem.
-/// Registered by `workshop-menu`'s `handles.rs`.
+/// refreshed model catalogs. Registered by `workshop-menu`'s `handles.rs`.
 pub trait CatalogSink: Sealed + Send + Sync {
     /// Publishes one complete model catalog snapshot.
     fn publish(&self, models: Vec<Value>);
-}
-
-/// The menu producer sink: the menu subsystem's receiving end for the
-/// workbench mutators the gateway subsystem drives - reachability
-/// verdicts, profile state, and selection restores. Registered by
-/// `workshop-menu`'s `handles.rs`.
-pub trait MenuSink: Sealed + Send + Sync {
-    /// Records the heartbeat's verdict on gateway reachability.
-    fn set_gateway_reachable(&self, reachable: bool);
-    /// Records the gateway's profile list and active profile.
-    fn set_profiles(&self, profiles: Vec<String>, active: Option<String>);
-    /// Restores a boot-time selection when none is applied.
-    fn restore_selection(&self);
-    /// Revalidates the selection against the catalog just published.
-    fn reconcile_catalog(&self);
 }
 
 /// A [`StatusChannel`] backed by two closures over the status bus: the
@@ -313,73 +296,5 @@ where
 impl<F> fmt::Debug for BackgroundTaskAdapter<F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("BackgroundTaskAdapter").finish()
-    }
-}
-
-/// A [`MenuSink`] backed by closures over the menu bus's mutators: the
-/// registration adapter for the menu subsystem's workbench state.
-pub struct MenuSinkAdapter<R, P, S, C> {
-    reachable: R,
-    profiles: P,
-    restore: S,
-    reconcile: C,
-}
-
-impl<R, P, S, C> MenuSinkAdapter<R, P, S, C>
-where
-    R: Fn(bool) + Send + Sync,
-    P: Fn(Vec<String>, Option<String>) + Send + Sync,
-    S: Fn() + Send + Sync,
-    C: Fn() + Send + Sync,
-{
-    /// Builds the adapter from the menu bus's mutator closures, in the
-    /// [`MenuSink`] trait's method order.
-    #[must_use]
-    pub fn new(reachable: R, profiles: P, restore: S, reconcile: C) -> Self {
-        Self {
-            reachable,
-            profiles,
-            restore,
-            reconcile,
-        }
-    }
-}
-
-impl<R, P, S, C> Sealed for MenuSinkAdapter<R, P, S, C>
-where
-    R: Fn(bool) + Send + Sync,
-    P: Fn(Vec<String>, Option<String>) + Send + Sync,
-    S: Fn() + Send + Sync,
-    C: Fn() + Send + Sync,
-{
-}
-
-impl<R, P, S, C> MenuSink for MenuSinkAdapter<R, P, S, C>
-where
-    R: Fn(bool) + Send + Sync,
-    P: Fn(Vec<String>, Option<String>) + Send + Sync,
-    S: Fn() + Send + Sync,
-    C: Fn() + Send + Sync,
-{
-    fn set_gateway_reachable(&self, reachable: bool) {
-        (self.reachable)(reachable);
-    }
-
-    fn set_profiles(&self, profiles: Vec<String>, active: Option<String>) {
-        (self.profiles)(profiles, active);
-    }
-
-    fn restore_selection(&self) {
-        (self.restore)();
-    }
-
-    fn reconcile_catalog(&self) {
-        (self.reconcile)();
-    }
-}
-
-impl<R, P, S, C> fmt::Debug for MenuSinkAdapter<R, P, S, C> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("MenuSinkAdapter").finish()
     }
 }

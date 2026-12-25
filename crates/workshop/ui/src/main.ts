@@ -31,12 +31,10 @@ import { toastCommandFailures } from "./services/command-failure-toasts";
 import { TREE_STATE, TreeStateService } from "./services/tree-state-service";
 import { createUiStorage, UI_STORAGE } from "./services/ui-storage";
 import { UPDATES, UpdateService } from "./services/update-service";
-import { WorkbenchService } from "./services/workbench-service";
 import { WorkshopSocket } from "./services/workshop-socket";
 import { CommandCenter } from "./parts/chrome/command-center";
 import { ClosedEditors } from "./parts/editor/closed-editors";
 import { EditorSettingsService } from "./parts/editor/editor-settings-service";
-import { setupGatewayConfigBridge } from "./parts/gateway/gateway-config-bridge";
 import { ActivityIndicator } from "./parts/status/activity-indicator";
 // import { MicMeter } from "./parts/status/mic-meter";
 import { StatusBar } from "./parts/status/status-bar";
@@ -190,10 +188,6 @@ disposables.add(persistZoom((value) => storage.set("user", "zoom", value)));
 // Native Explorer drops arrive as a typed event from the desktop app;
 // each path becomes a workspace grant. Inert in a plain browser.
 disposables.add(setupWorkspaceDrops(statusBar));
-// The Gateway Config panel's postMessage bridge: API forwards go through
-// the workshop server's key-attaching proxy, and the panel's action
-// notifications (apply, revert, download-started) land on the status bar.
-disposables.add(setupGatewayConfigBridge({ statusBar }));
 const workshopSocket = disposables.add(new WorkshopSocket());
 
 // The server owns both discovery and selection. A disconnected socket
@@ -218,10 +212,11 @@ disposables.add(
   }),
 );
 
-// The rest of the server-owned workbench state - profiles, switch
-// progress, chat gating - lives in the WorkbenchService, fed from the
-// same snapshots.
-const workbenchService = disposables.add(new WorkbenchService());
+disposables.add(
+  workshopSocket.onWorkbench(({ selected, chat_ready }) => {
+    modelService.applySelected(selected, chat_ready);
+  }),
+);
 // const speechCapture = new SpeechCaptureService();
 
 // The composition root's services register into the service registry;
@@ -388,16 +383,6 @@ disposables.add(setupWindowMenus());
 // eagerly with the contribution surface above; the feature's activation
 // hands their registrations to the ownership tree.
 disposables.add(registerWorkspaceDocument());
-
-// The server-owned selection and the rest of the workbench state arrive
-// in the same snapshot: the model service takes the selection, the
-// workbench service the whole frame.
-disposables.add(
-  workshopSocket.onWorkbench((frame) => {
-    modelService.applySelected(frame.selected);
-    workbenchService.applySnapshot(frame);
-  }),
-);
 
 // Every push handler above is wired, so release the socket's boot queue:
 // pushes that raced this module's execution now replay in arrival order.

@@ -1,13 +1,12 @@
-//! The workspace file across a graceful shutdown: a quit folds the WAL
-//! into `Name.rvwork` and removes the sidecar, so the folder holds
+//! The workspace file across a graceful shutdown: a quit checkpoints the WAL
+//! into `Name.rvwork` and removes the journal, so the folder holds
 //! exactly one file at rest, and a relaunch over the same state
 //! directory reopens it with every grant that was persisted before the
 //! quit.
 
-use axum::Router;
 use axum::http::StatusCode;
 
-use crate::common::{TestServer, spawn_gateway};
+use crate::common::TestServer;
 
 /// The sorted names of every entry directly inside `dir`.
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
@@ -56,8 +55,7 @@ async fn post_path(
 
 #[tokio::test]
 async fn a_graceful_shutdown_leaves_one_file_that_a_relaunch_reopens() {
-    let gateway = spawn_gateway(Router::new()).await;
-    let first = TestServer::spawn(&gateway);
+    let first = TestServer::spawn();
     let client = reqwest::Client::new();
     let home = tempfile::TempDir::new().expect("tempdir");
     let root = tempfile::TempDir::new().expect("tempdir");
@@ -74,10 +72,10 @@ async fn a_graceful_shutdown_leaves_one_file_that_a_relaunch_reopens() {
     assert_eq!(
         names_in(home.path()),
         ["Name.rvwork"],
-        "a graceful quit folds the WAL in and removes the sidecar"
+        "a graceful quit checkpoints the WAL and removes the journal"
     );
 
-    let second = TestServer::spawn_in(&gateway, state_dir);
+    let second = TestServer::spawn_in(state_dir);
     let response = client
         .get(second.http_url("/workspace/file/current"))
         .send()

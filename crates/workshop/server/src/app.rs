@@ -1,55 +1,39 @@
 //! Shared handler state and the composition root that assembles the
 //! per-feature routers into the workshop server.
 //!
-//! [`AppState`] delegates subsystem state to the [`Registry`]: each
-//! subsystem owns its state behind a narrow handle registered
-//! there, and consumers fetch the handles through the registry's
-//! type-keyed state collection. The Harness every agent session runs in
-//! is registered the same way. What remains here is the server's own
-//! runtime infrastructure - the shared reconnect backoff - plus the
-//! registration guards keeping every self-registration alive.
+//! [`AppState`] keeps subsystem registrations alive for the router and server tasks.
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[cfg(test)]
 pub(crate) mod test_helpers;
 #[cfg(test)]
 mod tests;
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Router;
 use axum::http::header;
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use workshop_gateway::{
-    GatewayBinding, GatewayClient, GatewayError, GatewayHandles, GatewayHealth, GatewaySnapshot,
-    GatewayUpdater, ResolveError, ResolvedGateway,
-};
 use workshop_menu::MenuHandles;
 use workshop_menu::catalog::CatalogBus;
 use workshop_menu::menu::MenuBus;
 use workshop_registry::{MissingContribution, Push, Registration, Registry};
 use workshop_status::StatusBus;
-use workshop_support::{Config, DEFAULT_DEADLINE, ReconnectBackoff, with_deadline};
+use workshop_support::{Config, DEFAULT_DEADLINE, with_deadline};
 use workshop_user_state::UserStateStore;
 use workshop_workspace::Workspace;
 
 use crate::agents::{self, AgentSessions};
 use crate::direct::Direct;
 use crate::websocket::SocketState;
-use crate::workshop_socket::{self, WorkshopSocketState};
-use crate::{assets, cross_site, routes};
+use crate::workshop_socket;
+use crate::{assets, cross_site, prompts};
 
-/// Shared handler state: the subsystem registry, the server's runtime
-/// infrastructure, and the registration guards. Subsystem handles - the
-/// gateway binding and health flag, the status, catalog, and menu buses,
-/// the agent-session registry - are fetched through the registry's state
-/// collection, where each subsystem self-registers them.
+/// Shared subsystem registry and its registration guards.
 #[derive(Debug, Clone)]
 pub struct AppState {
-    backoff: ReconnectBackoff,
     registry: Registry,
     // Keeps the subsystems' self-registrations alive; dropping the last
     // state clone deregisters them.
@@ -84,17 +68,12 @@ impl fmt::Debug for Registrations {
 }
 
 impl AppState {
-    /// Builds shared state from the loaded configuration, resolving the
-    /// gateway endpoint first: a live gateway discovery file in the run
-    /// directory wins over explicit `[gateway]` config.
+    /// Compose native Workshop services. Discovery starts when serving begins.
     ///
     /// # Errors
-    /// Returns `StateError::Resolution` when no live gateway discovery file
-    /// exists and the config has no explicit gateway, and
-    /// `StateError::Gateway` if the HTTP client cannot be built.
+    /// Returns an error if a required subsystem failed to register.
     pub fn new(config: &Config) -> Result<Self, StateError> {
-        let gateway = workshop_gateway::resolve(&config.gateway).map_err(StateError::Resolution)?;
-        state_with_gateway(config, &gateway)
+        compose(config, None, Direct::new())
     }
 
     /// The status bus, which every `/ws` session subscribes to so it can
@@ -102,14 +81,14 @@ impl AppState {
     ///
     /// # Panics
     /// Panics when the composition root never registered the bus - a bug
-    /// boot already refuses: `state_with_gateway` requires every
+    /// boot already refuses: `AppState::new` requires every
     /// contribution before sharing state.
     #[must_use]
     pub fn status(&self) -> StatusBus {
         self.required::<StatusBus>()
     }
 
-    /// The push facade over the status, catalog, and menu sinks, held
+    /// The push facade over the status and catalog sinks, held
     /// by every subsystem that reports what happened.
     #[must_use]
     pub fn push(&self) -> Push {
@@ -120,7 +99,7 @@ impl AppState {
     ///
     /// # Panics
     /// Panics when the composition root never registered `T` - a bug
-    /// boot already refuses: [`state_with_gateway`] requires every
+    /// boot already refuses: [`AppState::new`] requires every
     /// contribution before sharing state.
     fn required<T: Clone + Send + Sync + 'static>(&self) -> T {
         self.registry
@@ -128,54 +107,9 @@ impl AppState {
             .map_or_else(|error| panic!("{error}"), |handles| (*handles).clone())
     }
 
-    /// The gateway subsystem's registered handles.
-    fn gateway_handles(&self) -> GatewayHandles {
-        self.required::<GatewayHandles>()
-    }
-
     /// The menu subsystem's registered handles.
     fn menu_handles(&self) -> MenuHandles {
         self.required::<MenuHandles>()
-    }
-
-    /// One atomic Gateway endpoint and credential generation.
-    pub(crate) fn gateway_snapshot(&self) -> Arc<GatewaySnapshot> {
-        self.gateway_handles().binding().snapshot()
-    }
-
-    /// A clone of the currently published Gateway HTTP client.
-    #[must_use]
-    pub fn gateway_client(&self) -> GatewayClient {
-        self.gateway_snapshot().client().clone()
-    }
-
-    /// Restricted local-Gateway authority for the embedding binary.
-    pub(crate) fn gateway_updater(&self) -> GatewayUpdater {
-        self.gateway_handles().binding().updater()
-    }
-
-    /// Permanently revokes gateway publication before application teardown.
-    pub(crate) fn close_gateway_publication(&self) {
-        self.gateway_handles()
-            .binding()
-            .updater()
-            .close_publication();
-    }
-
-    /// Shared gateway reachability, published by the heartbeat; the
-    /// gateway-dependent routes read it to short-circuit while the gateway
-    /// is down.
-    #[must_use]
-    pub fn health(&self) -> GatewayHealth {
-        self.gateway_handles().health().clone()
-    }
-
-    /// The shared reconnect backoff: the heartbeat draws probe delays
-    /// from it while the gateway is down, and the agent sessions reset it
-    /// on useful work - a completed model reply.
-    #[must_use]
-    pub fn backoff(&self) -> ReconnectBackoff {
-        self.backoff.clone()
     }
 
     /// Direct model snapshots, published on startup and explicit refresh.
@@ -199,14 +133,12 @@ impl AppState {
         &self.registry
     }
 
-    /// The agent-session opener: discovery, launch, and the running
-    /// sessions behind the `/agents/ws` socket, every one of them run in
-    /// the Harness. Sessions outlive sockets, so the embedding binary ends
-    /// one through `AgentSessions::close`.
+    /// Native chat sessions behind `/agents/ws`. They outlive sockets, so
+    /// the embedding binary ends one through `AgentSessions::close`.
     ///
     /// # Panics
     /// Panics when the composition root never registered the opener - a
-    /// bug boot already refuses: `state_with_gateway` requires every
+    /// bug boot already refuses: `AppState::new` requires every
     /// contribution before sharing state.
     #[must_use]
     pub fn agents(&self) -> AgentSessions {
@@ -222,7 +154,7 @@ impl AppState {
     ///
     /// # Panics
     /// Panics when the composition root never registered the workspace -
-    /// a bug boot already refuses: `state_with_gateway` requires every
+    /// a bug boot already refuses: `AppState::new` requires every
     /// contribution before sharing state.
     pub async fn reopen_last_workspace(&self) -> bool {
         self.required::<Workspace>().reopen_last().await
@@ -244,87 +176,26 @@ pub enum Omit {
     Status,
     /// `workshop_menu::register`.
     Menu,
-    /// `workshop_gateway::register`.
-    Gateway,
     /// `workshop_workspace::register`.
     Workspace,
-    /// `agents::register`: the agent-sessions routes, the Harness, and
-    /// the agent-session opener.
+    /// `agents::register`: the session routes and opener.
     AgentSessions,
     /// `workshop_user_state::register`.
     UserState,
 }
 
-/// Builds shared state against an already-resolved gateway endpoint: the
-/// construction phase an embedding binary holding its own endpoint enters
-/// directly, skipping gateway discovery file resolution.
-///
-/// The composition root: every subsystem is constructed here, registers
-/// itself into the registry, and is thereafter reached through the
-/// registry's collections - routes included, which [`router`] merges
-/// from the route vector.
+/// Test boot composition with a required registration omitted.
 ///
 /// # Errors
-/// Returns `StateError::Gateway` if the HTTP client cannot be built,
-/// and `StateError::Composition` when a required contribution is
-/// absent after every subsystem has registered.
-#[cfg_attr(
-    not(any(test, feature = "test-fixtures")),
-    expect(
-        unreachable_pub,
-        reason = "the gated `fixtures` module is its only public path"
-    )
-)]
-pub fn state_with_gateway(
-    config: &Config,
-    gateway: &ResolvedGateway,
-) -> Result<AppState, StateError> {
-    compose(config, gateway, None, None, Direct::new())
-}
-
-/// [`state_with_gateway`] with the profile switch's sidecar restart bound
-/// replaced: the seam for a test that must trip the bound without
-/// waiting out the production value.
-///
-/// # Errors
-/// Returns `StateError::Gateway` if the HTTP client cannot be built,
-/// and `StateError::Composition` when a required contribution is
-/// absent after every subsystem has registered.
-#[cfg(feature = "test-fixtures")]
-pub fn state_with_gateway_and_restart_bound(
-    config: &Config,
-    gateway: &ResolvedGateway,
-    restart_bound: Duration,
-) -> Result<AppState, StateError> {
-    compose(config, gateway, None, Some(restart_bound), Direct::new())
-}
-
-/// [`state_with_gateway`] with one subsystem's `register` call removed:
-/// the boot-failure test's seam, proving a missing required contribution
-/// fails boot with a typed error naming it.
-///
-/// # Errors
-/// Returns `StateError::Gateway` if the HTTP client cannot be built,
-/// and `StateError::Composition` naming the omitted subsystem's
-/// contribution.
+/// Returns the missing contribution reported by the startup checks.
 #[cfg(any(test, feature = "test-fixtures"))]
-pub fn state_with_gateway_omitting(
-    config: &Config,
-    gateway: &ResolvedGateway,
-    omit: Omit,
-) -> Result<AppState, StateError> {
-    compose(config, gateway, Some(omit), None, Direct::new())
+pub fn state_omitting(config: &Config, omit: Omit) -> Result<AppState, StateError> {
+    compose(config, Some(omit), Direct::new())
 }
 
-/// The composition root behind [`state_with_gateway`]; `omit` removes one
-/// subsystem's `register` call for the boot-failure test, and
-/// `restart_bound` replaces the `/ws` socket's sidecar restart bound when
-/// given.
 pub(crate) fn compose(
     config: &Config,
-    gateway: &ResolvedGateway,
     omit: Option<Omit>,
-    restart_bound: Option<Duration>,
     direct: Direct,
 ) -> Result<AppState, StateError> {
     let status = StatusBus::new();
@@ -351,44 +222,11 @@ pub(crate) fn compose(
     if omit != Some(Omit::Menu) {
         let regs = workshop_menu::register(&registry, &catalog, &menu);
         registrations.hold(regs.catalog_sink);
-        registrations.hold(regs.menu_sink);
         registrations.hold(regs.state);
     }
     for guard in direct.register(&registry) {
         registrations.hold(guard);
     }
-
-    let push = registry.push();
-    // Startup phases are reported as they run; with no client connected
-    // yet these land on an empty bus, ready for the first session.
-    workshop_gateway::report(gateway, &push);
-    // The Gateway ships as a separate release, so the running one may be
-    // older than this Workshop needs. Its version arrives in the discovery
-    // file; an explicit config has no discovery file, so there is nothing
-    // to compare and the pin's minimum is simply not checked.
-    if let Some(identity) = gateway.identity() {
-        workshop_gateway::report_version(identity.version(), &push);
-    }
-    let gateway_binding = GatewayBinding::new_with_identity(
-        gateway.base_url(),
-        gateway.api_key(),
-        gateway.identity().cloned(),
-    )
-    .map_err(StateError::Gateway)?;
-    let backoff = ReconnectBackoff::new();
-    let health = GatewayHealth::new();
-    let gateway_handles = GatewayHandles::new(gateway_binding, health);
-    if omit != Some(Omit::Gateway) {
-        registrations.hold(workshop_gateway::register(
-            &registry,
-            gateway_handles.clone(),
-        ));
-    }
-    // The background tasks register beside the state handles; the server
-    // spawns them from the registry's task vector when it starts serving.
-    let tasks = workshop_gateway::register_tasks(&registry, &gateway_handles, backoff.clone());
-    registrations.hold(tasks.heartbeat);
-    registrations.hold(tasks.subscriber);
 
     // The workspace remembers its last-used file in the state directory;
     // boot follows that memory through `reopen_last_workspace` once the
@@ -405,16 +243,13 @@ pub(crate) fn compose(
     }
 
     if omit != Some(Omit::UserState) {
-        // The account-scoped UI state lives beside the menu memory in the
-        // state directory; a bad or missing file costs the state, never
-        // startup.
         let user_state = Arc::new(UserStateStore::new(state_dir));
         let regs = workshop_user_state::register(&registry, user_state);
         registrations.hold(regs.routes);
         registrations.hold(regs.state);
     }
 
-    let agent_sessions = AgentSessions::new(config, registry.clone(), backoff.clone());
+    let agent_sessions = AgentSessions::new(config, registry.clone());
     let socket_state = SocketState::new(registry.clone(), cross_site::origin_allowed);
     if omit != Some(Omit::AgentSessions) {
         let regs = agents::register(&registry, &socket_state, &agent_sessions);
@@ -423,11 +258,7 @@ pub(crate) fn compose(
         registrations.hold(regs.shutdown);
     }
 
-    let mut ws_state = WorkshopSocketState::new(registry.clone(), cross_site::origin_allowed);
-    if let Some(bound) = restart_bound {
-        ws_state = ws_state.with_restart_bound(bound);
-    }
-    registrations.hold(workshop_socket::register(&registry, &ws_state));
+    registrations.hold(workshop_socket::register(&registry, &socket_state));
 
     // The boot contract: every subsystem's handle set is present before
     // state is shared, so a missing contribution fails here, naming the
@@ -435,13 +266,11 @@ pub(crate) fn compose(
     registry.require::<StatusBus>()?;
     registry.require::<MenuHandles>()?;
     registry.require::<Direct>()?;
-    registry.require::<GatewayHandles>()?;
     registry.require::<AgentSessions>()?;
     registry.require::<Workspace>()?;
     registry.require::<UserStateStore>()?;
-    push.push_idle();
+    registry.push().push_idle();
     Ok(AppState {
-        backoff,
         registry,
         _registrations: Arc::new(registrations),
     })
@@ -452,17 +281,6 @@ pub(crate) fn compose(
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StateError {
-    /// The gateway HTTP client could not be built.
-    #[non_exhaustive]
-    #[error("build gateway client")]
-    Gateway(#[source] GatewayError),
-
-    /// No gateway endpoint could be resolved: no live gateway discovery file and
-    /// no explicit `[gateway]` config.
-    #[non_exhaustive]
-    #[error("resolve the gateway endpoint")]
-    Resolution(#[source] ResolveError),
-
     /// A required subsystem contribution was never registered: the
     /// composition root itself is broken, so boot fails naming the
     /// absent type instead of panicking later at first use.
@@ -480,24 +298,10 @@ async fn health() -> impl IntoResponse {
     )
 }
 
-/// Returns the workshop server router with every route mounted: the
-/// server's own feature routers from `crate::routes`, plus the
-/// subsystems' routers merged from the registry's route vector in
-/// registration order - an empty vector is a graceful no-op. The API
-/// routes sit behind the
-/// `crate::cross_site` guard; `/health` and the UI assets stay outside it
-/// so the desktop app probe, heartbeat, and initial navigation keep working.
-/// Every response includes the `crate::cross_site::csp_header` policy: the
-/// desktop app's webview loads the UI as an External origin, so the server
-/// sets the page's Content-Security-Policy. Each subsystem applies its own
-/// deadline tier: the default on the workspace routes, the relay tier on
-/// `/v1/models`, none on the WebSocket upgrades.
+/// Compose the local HTTP API, the two sockets, UI assets, and readiness probe.
 pub fn router(state: AppState) -> Router {
     let registrars = state.registry().routes();
-    let mut api = Router::new()
-        // .merge(routes::realtime::routes(state.clone()))
-        .merge(routes::gateway_config::routes(state))
-        .merge(with_deadline(routes::prompts::routes(), DEFAULT_DEADLINE));
+    let mut api = with_deadline(prompts::routes(), DEFAULT_DEADLINE);
     // The subsystems' routes merge in registration order; an empty
     // vector is a graceful no-op.
     for registrar in registrars {
@@ -511,6 +315,9 @@ pub fn router(state: AppState) -> Router {
             DEFAULT_DEADLINE,
         ))
         .merge(api)
+        // A standalone router must keep its registrations alive even after
+        // the caller hands it the last AppState.
+        .layer(axum::Extension(state))
         // The outermost layer on the server's own routes: every response
         // is stamped with the CSP, error envelopes included, so the desktop app's
         // External-origin webview runs under the policy no matter which

@@ -5,19 +5,18 @@
 //! The desktop app runs the workshop server in-process, so the listener
 //! settings are the desktop app's own: the bind is always `127.0.0.1:0` (an
 //! OS-assigned port - a fixed port is a conflict class the
-//! single-instance handoff cannot close). A discovered `workshop.toml` still
-//! owns the `[gateway]` connection settings and state directory. The server
-//! resolves the endpoint, gateway discovery file first, explicit config
-//! second. A config
-//! that names no Plugin directory gets the installation's own, `plugins`
-//! where the installer lays it out: beside Workshop on Windows, and
-//! inside Workshop's bundle on macOS and Linux.
+//! single-instance handoff cannot close). A discovered `workshop.toml`
+//! supplies the state directory and agent settings. Both startup and the
+//! Plugin listing use the installation's Plugins unless the file overrides
+//! that directory.
 
 use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use workshop_server_api::{AgentsConfig, Config, GatewayConfig, ServerConfig, discovery};
+use workshop_server_api::{AgentsConfig, Config, ServerConfig};
+
+use crate::plugin::installed_plugin_dir;
 
 /// Canonical file name searched for at each candidate location.
 const CONFIG_FILE_NAME: &str = "workshop.toml";
@@ -30,15 +29,8 @@ const DESKTOP_BIND: &str = "127.0.0.1:0";
 ///
 /// A `workshop.toml` found in the search order - beside the executable,
 /// then the current directory, then the user profile's `.runvil`
-/// directory - supplies the `[gateway]` connection and the path
-/// settings; the listener settings are forced to the desktop app's own. With
-/// no file, the default config anchors its state in the profile's
-/// `.runvil` directory and leaves the gateway to endpoint
-/// resolution, which attaches through the gateway discovery
-/// file or fails plainly.
-///
-/// Either way, a config that names no Plugin directory gets the
-/// installation's own.
+/// directory - supplies the path settings. The default config anchors
+/// state in the profile's `.runvil` directory.
 ///
 /// # Errors
 /// Returns an error when a discovered file cannot be loaded or the
@@ -49,14 +41,8 @@ pub(crate) fn load() -> anyhow::Result<Config> {
         .parent()
         .context("the executable has no parent directory")?;
     let cwd = env::current_dir().context("locate the current directory")?;
-    let appimage = discovery::running_appimage(
-        &exe,
-        env::var_os("APPIMAGE").as_deref(),
-        env::var_os("APPDIR").as_deref(),
-    );
-    let plugins = discovery::installed_plugin_dir(&exe, appimage.as_deref());
     let mut config = load_in(exe_dir, &cwd, env::home_dir().as_deref())?;
-    name_plugin_dir(&mut config, plugins);
+    name_plugin_dir(&mut config, installed_plugin_dir(&exe));
     Ok(config)
 }
 
@@ -70,20 +56,13 @@ fn load_in(exe_dir: &Path, cwd: &Path, home: Option<&Path>) -> anyhow::Result<Co
         DESKTOP_BIND.clone_into(&mut config.server.bind);
         return Ok(config);
     }
-    let mut config = Config {
-        gateway: GatewayConfig {
-            base_url: String::new(),
-            api_key: String::new(),
-        },
+    Ok(Config {
         server: ServerConfig {
             bind: DESKTOP_BIND.to_owned(),
-            state_dir: PathBuf::new(),
+            state_dir: home.map_or_else(|| PathBuf::from("."), profile_dir),
         },
         agents: AgentsConfig::default(),
-    };
-    let anchor = home.map_or_else(|| PathBuf::from("."), profile_dir);
-    config.anchor_path_defaults(&anchor);
-    Ok(config)
+    })
 }
 
 /// Gives `config` the installation's Plugin directory, `installed`, unless
@@ -117,6 +96,8 @@ fn profile_dir(home: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use workshop_server_api::MountConfig;
+
     use super::*;
 
     /// Three empty candidate roots under one tempdir.
@@ -129,14 +110,6 @@ mod tests {
         std::fs::create_dir_all(&cwd).expect("cwd dir");
         std::fs::create_dir_all(profile_dir(&home)).expect("profile dir");
         (temp, exe, cwd, home)
-    }
-
-    fn write(path: &Path, gateway_url: &str) {
-        std::fs::write(
-            path,
-            format!("[gateway]\nbase_url = \"{gateway_url}\"\napi_key = \"k\"\n"),
-        )
-        .expect("write fixture");
     }
 
     #[test]
@@ -168,35 +141,43 @@ mod tests {
         let (_temp, exe, cwd, home) = roots();
         let in_cwd = cwd.join(CONFIG_FILE_NAME);
         let in_home = profile_dir(&home).join(CONFIG_FILE_NAME);
-        write(&in_cwd, "http://cwd:1");
-        write(&in_home, "http://home:1");
+        std::fs::write(&in_cwd, "").expect("write cwd config");
+        std::fs::write(&in_home, "").expect("write profile config");
         let config = load_in(&exe, &cwd, Some(&home)).expect("loads");
-        assert_eq!(
-            config.gateway.base_url, "http://cwd:1",
-            "cwd beats the profile"
-        );
+        assert_eq!(config.server.state_dir, cwd, "cwd beats the profile");
 
         let in_exe = exe.join(CONFIG_FILE_NAME);
-        write(&in_exe, "http://exe:1");
+        std::fs::write(&in_exe, "").expect("write executable config");
         let config = load_in(&exe, &cwd, Some(&home)).expect("loads");
         assert_eq!(
-            config.gateway.base_url, "http://exe:1",
+            config.server.state_dir, exe,
             "beside the executable beats everything"
         );
     }
 
     #[test]
-    fn a_discovered_file_keeps_its_gateway_and_paths_but_not_the_listener() {
+    fn a_discovered_file_keeps_its_agent_paths_but_not_the_listener() {
         let (_temp, exe, cwd, home) = roots();
         let path = profile_dir(&home).join(CONFIG_FILE_NAME);
         std::fs::write(
             &path,
-            "[gateway]\nbase_url = \"http://gateway.lan:9999\"\napi_key = \"k\"\n\n\
-             [server]\nbind = \"127.0.0.1:7910\"\n",
+            format!(
+                "[server]\nbind = '127.0.0.1:7910'\n\
+                 [agents]\nmcp = 'tools.json'\n\
+                 [[agents.mounts]]\nsource = '{}'\nat = '/work'\n",
+                cwd.display()
+            ),
         )
         .expect("write fixture");
         let config = load_in(&exe, &cwd, Some(&home)).expect("the discovered file loads");
-        assert_eq!(config.gateway.base_url, "http://gateway.lan:9999");
+        assert_eq!(config.agents.mcp.as_deref(), Some(Path::new("tools.json")));
+        assert_eq!(
+            config.agents.mounts,
+            [MountConfig {
+                source: cwd,
+                at: "/work".to_owned(),
+            }]
+        );
         assert_eq!(
             config.server.bind, DESKTOP_BIND,
             "the desktop app owns the listener: an OS-assigned loopback port"
@@ -209,13 +190,10 @@ mod tests {
     }
 
     #[test]
-    fn no_file_defaults_to_discovery_with_profile_anchored_state() {
+    fn no_file_uses_profile_anchored_state_and_default_agents() {
         let (_temp, exe, cwd, home) = roots();
         let config = load_in(&exe, &cwd, Some(&home)).expect("the default config");
-        assert_eq!(
-            config.gateway.base_url, "",
-            "an empty base_url is the not-explicit signal resolution reads"
-        );
+        assert_eq!(config.agents, AgentsConfig::default());
         assert_eq!(config.server.bind, DESKTOP_BIND);
         assert_eq!(config.server.state_dir, profile_dir(&home));
     }
@@ -229,11 +207,8 @@ mod tests {
         name_plugin_dir(&mut config, Some(installed.clone()));
         assert_eq!(config.agents.plugins, Some(installed.clone()));
 
-        std::fs::write(
-            exe.join(CONFIG_FILE_NAME),
-            "[gateway]\nbase_url = \"http://x\"\napi_key = \"k\"\n\n[agents]\nplugins = \"mine\"\n",
-        )
-        .expect("write fixture");
+        std::fs::write(exe.join(CONFIG_FILE_NAME), "[agents]\nplugins = \"mine\"\n")
+            .expect("write fixture");
         let mut config = load_in(&exe, &cwd, Some(&home)).expect("the discovered file loads");
         name_plugin_dir(&mut config, Some(installed));
         assert_eq!(
@@ -253,7 +228,7 @@ mod tests {
     #[test]
     fn a_malformed_discovered_file_is_an_error() {
         let (_temp, exe, cwd, home) = roots();
-        std::fs::write(exe.join(CONFIG_FILE_NAME), "[gateway\n").expect("write fixture");
+        std::fs::write(exe.join(CONFIG_FILE_NAME), "[server\n").expect("write fixture");
         let error = load_in(&exe, &cwd, Some(&home)).expect_err("malformed TOML must fail");
         assert!(
             error.to_string().contains(CONFIG_FILE_NAME),

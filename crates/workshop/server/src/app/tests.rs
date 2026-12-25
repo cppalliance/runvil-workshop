@@ -2,12 +2,7 @@
 
 use super::*;
 
-use axum::http::{HeaderMap, header};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-
-use super::test_helpers::{body_bytes, config_for, spawn_gateway, state_for};
-use workshop_gateway::GatewayClient;
+use super::test_helpers::{body_bytes, config_for, state_for};
 
 /// The `last-workspace` pointer file inside `state_dir`.
 fn pointer_path(state_dir: &std::path::Path) -> std::path::PathBuf {
@@ -17,9 +12,8 @@ fn pointer_path(state_dir: &std::path::Path) -> std::path::PathBuf {
 /// Builds state anchored at `state_dir`, reopens the last workspace the
 /// way boot does, and returns the state with whether anything reopened.
 async fn booted_state(state_dir: &std::path::Path) -> (AppState, bool) {
-    let config = config_for("http://127.0.0.1:1", state_dir);
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(&config, &gateway).expect("boot never fails on the pointer");
+    let config = config_for(state_dir);
+    let state = AppState::new(&config).expect("boot never fails on the pointer");
     let reopened = state.reopen_last_workspace().await;
     (state, reopened)
 }
@@ -125,49 +119,16 @@ async fn boot_with_a_pointer_to_an_alien_database_starts_ephemeral() {
     assert_eq!(current["grants"], serde_json::json!([]));
 }
 
-/// Reports whether the request included an `Authorization` header, so
-/// the client tests can observe what was sent.
-async fn mock_auth_probe(headers: HeaderMap) -> Response {
-    let body = if headers.contains_key(header::AUTHORIZATION) {
-        "auth"
-    } else {
-        "no-auth"
-    };
-    ([(header::CONTENT_TYPE, "text/plain")], body).into_response()
-}
-
-#[tokio::test]
-async fn empty_api_key_sends_no_authorization_header() {
-    let base_url = spawn_gateway(Router::new().route("/v1/models", get(mock_auth_probe))).await;
-    let anonymous = GatewayClient::new(&base_url, "").expect("client builds");
-    let response = anonymous.list_models().await.expect("request completes");
-    assert_eq!(response.body, b"no-auth", "empty key sends no header");
-
-    let keyed = GatewayClient::new(&base_url, "test-key").expect("client builds");
-    let response = keyed.list_models().await.expect("request completes");
-    assert_eq!(response.body, b"auth", "a set key still authenticates");
-}
-
 #[test]
 fn default_bind_is_loopback_port_7910() {
     assert_eq!(workshop_support::DEFAULT_ADDR, "127.0.0.1:7910");
 }
 
 #[test]
-fn the_relay_deadline_outlasts_the_gateway_request_timeout() {
-    assert!(
-        workshop_support::RELAY_DEADLINE > workshop_gateway::REQUEST_TIMEOUT,
-        "the route deadline must let the gateway client time out first, \
-         so the caller sees the relay's 502 rather than a blunt 408"
-    );
-}
-
-#[test]
 fn boot_without_the_user_state_subsystem_fails_naming_its_store() {
     let dir = tempfile::TempDir::new().expect("tempdir");
-    let config = config_for("http://127.0.0.1:1", dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let error = state_with_gateway_omitting(&config, &gateway, Omit::UserState)
+    let config = config_for(dir.path());
+    let error = state_omitting(&config, Omit::UserState)
         .expect_err("boot fails when the user-state subsystem never registers");
     let cause = std::error::Error::source(&error)
         .expect("the composition failure reports the registry's cause");
@@ -184,9 +145,8 @@ fn startup_sweeps_orphaned_temp_files_from_the_state_directory() {
     // rename in a previous run.
     let orphan = dir.path().join("workshop-state.json.42-7.rv-tmp");
     std::fs::write(&orphan, "partial").expect("the simulated crash residue writes");
-    let config = config_for("http://127.0.0.1:1", dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let _state = state_with_gateway(&config, &gateway).expect("state builds");
+    let config = config_for(dir.path());
+    let _state = AppState::new(&config).expect("state builds");
     assert!(
         !orphan.exists(),
         "state construction sweeps orphaned temp files from the state directory"
@@ -201,7 +161,7 @@ fn startup_sweeps_orphaned_temp_files_from_the_state_directory() {
 async fn ws_route_rejects_a_non_upgrade_get() {
     use tower::ServiceExt as _;
 
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = axum::http::Request::builder()
         .uri("/ws")
         .body(axum::body::Body::empty())
@@ -218,7 +178,7 @@ async fn ws_route_rejects_a_non_upgrade_get() {
 async fn post_chat_is_absent_and_answers_not_found() {
     use tower::ServiceExt as _;
 
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = axum::http::Request::builder()
         .method("POST")
         .uri("/chat")
@@ -238,7 +198,7 @@ async fn post_chat_is_absent_and_answers_not_found() {
 async fn health_returns_serving() {
     use tower::ServiceExt as _;
 
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = axum::http::Request::builder()
         .uri("/health")
         .body(axum::body::Body::empty())

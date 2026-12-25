@@ -1270,7 +1270,12 @@ await assertNoLeaks(lifecycle, async () => {
       status.local[1]?.severity === "info",
     );
 
-    modelService.applySelected("local/alpha");
+    modelService.applySelected("local/alpha", false);
+    check(
+      "a matching model stays blocked until the server marks chat ready",
+      send.getAttribute("data-action") === "send-blocked" && input.getText() === "keep this draft",
+    );
+    modelService.applySelected("local/alpha", true);
     check(
       "selection arrival immediately lifts the send control gate",
       send.getAttribute("aria-disabled") === "false" && send.getAttribute("data-action") === "send",
@@ -1290,10 +1295,10 @@ await assertNoLeaks(lifecycle, async () => {
       "the disappearing catalog blocks retry even before the selection clears",
       retry.disabled && wire.responses.length === 1 && !view.element.querySelector(".ws-model-setup").hidden,
     );
-    modelService.applySelected(null);
+    modelService.applySelected(null, false);
     modelService.setModels([{ id: "other/alpha" }]);
     check("retry waits for the server's replacement selection", retry.disabled);
-    modelService.applySelected("other/alpha");
+    modelService.applySelected("other/alpha", true);
     input.setText("next draft");
     retry.click();
     check(
@@ -1381,7 +1386,7 @@ await assertNoLeaks(lifecycle, async () => {
       { id: "alpha", description: "first" },
       { id: "beta", description: "second" },
     ]);
-    modelService.applySelected("alpha");
+    modelService.applySelected("alpha", true);
     check(
       "the picker shows the service's current model",
       toolbar?.querySelector(".ws-model-picker-trigger__label")?.textContent === "alpha",

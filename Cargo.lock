@@ -8172,50 +8172,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "workshop-gateway"
-version = "0.0.0"
-dependencies = [
- "arc-swap",
- "axum",
- "futures-util",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.19",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "url",
- "workshop-gateway-discovery",
- "workshop-protocol",
- "workshop-registry",
- "workshop-support",
-]
-
-[[package]]
-name = "workshop-gateway-discovery"
-version = "0.3.1"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.19",
- "windows-sys 0.61.2",
- "workshop-gateway-discovery",
-]
-
-[[package]]
 name = "workshop-menu"
 version = "0.0.0"
 dependencies = [
- "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.19",
  "tokio",
- "tracing",
  "workshop-protocol",
  "workshop-registry",
  "workshop-support",
@@ -8291,7 +8253,6 @@ dependencies = [
  "tracing",
  "url",
  "workshop-agents",
- "workshop-gateway",
  "workshop-menu",
  "workshop-plugin-bashkit",
  "workshop-plugin-std",

@@ -7,8 +7,7 @@
 // The server owns the selection. setCurrent is a command: it sends a
 // select_model event through the injected send function and mutates
 // nothing. State changes only when the server's workbench snapshot
-// arrives - whoever handles the socket's onWorkbench calls
-// applySelected(frame.selected), which never sends, so a snapshot can
+// arrives. Applying the selection and readiness never sends, so a snapshot can
 // never echo back onto the wire. A refresh requests another catalog;
 // the current catalog stays usable while discovery runs.
 
@@ -24,6 +23,7 @@ import { createServiceToken, type ServiceToken } from "@workshop/platform/servic
 export class ModelService extends Disposable {
   private _models: readonly CatalogModel[] = [];
   private _current = "";
+  private ready = false;
   private _refreshing = false;
 
   private readonly _onDidChangeRefreshing = this._register(new Emitter<boolean>());
@@ -36,7 +36,7 @@ export class ModelService extends Disposable {
   readonly onDidChangeModels: Event<readonly CatalogModel[]> = this._onDidChangeModels.event;
 
   private readonly _onDidChangeCurrent = this._register(new Emitter<string>());
-  /** Fires with the new id whenever the current selection changes. */
+  /** Fires with the current id whenever the selection or its readiness changes. */
   readonly onDidChangeCurrent: Event<string> = this._onDidChangeCurrent.event;
 
   /**
@@ -72,6 +72,10 @@ export class ModelService extends Disposable {
   /** A catalog can change before the matching selection snapshot arrives. */
   get hasSelectedModel(): boolean {
     return this._current !== "" && this._models.some((model) => model.id === this._current);
+  }
+
+  get chatReady(): boolean {
+    return this.ready && this.hasSelectedModel;
   }
 
   get refreshing(): boolean {
@@ -114,16 +118,16 @@ export class ModelService extends Disposable {
   }
 
   /**
-   * Applies the server-owned selection from a workbench snapshot; null
-   * means no model is selected. Fires onDidChangeCurrent only on a real
-   * change, and never sends, so applying a snapshot cannot echo.
+   * The server can change readiness without changing the selected id.
+   * Apply both before notifying the picker and composer.
    */
-  applySelected(id: string | null): void {
+  applySelected(id: string | null, chatReady: boolean): void {
     const next = id ?? "";
-    if (next === this._current) {
+    if (next === this._current && chatReady === this.ready) {
       return;
     }
     this._current = next;
+    this.ready = chatReady;
     this._onDidChangeCurrent.fire(next);
   }
 }

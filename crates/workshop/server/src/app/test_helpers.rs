@@ -1,80 +1,32 @@
-//! Shared fixtures for the router tests here and in the
-//! [`crate::routes`] feature modules: state construction against a stub
-//! gateway address and the small helpers every route test leans on.
-//! [`spawn_gateway`] is additionally re-exported to the
-//! integration-test binary through the `test-fixtures` feature the
-//! crate's own dev-dependency enables.
+//! Router fixtures with isolated state directories.
 
-#[cfg(test)]
 use std::path::Path;
 
-use axum::Router;
-#[cfg(test)]
 use axum::body::{Bytes, to_bytes};
-#[cfg(test)]
 use axum::response::Response;
-#[cfg(test)]
 use tempfile::TempDir;
-#[cfg(test)]
-use workshop_gateway::{GatewayBinding, ResolvedGateway};
-#[cfg(test)]
-use workshop_support::{AgentsConfig, Config, GatewayConfig, ServerConfig};
+use workshop_support::{Config, ServerConfig};
 
-#[cfg(test)]
-use crate::app::{AppState, state_with_gateway};
+use crate::app::AppState;
 
-#[cfg(test)]
-impl AppState {
-    /// The replaceable Gateway binding shared with long-lived tasks.
-    pub(crate) fn gateway_binding(&self) -> GatewayBinding {
-        self.gateway_handles().binding().clone()
-    }
-}
-
-/// Builds a configuration pointing at `base_url`, anchoring the state
-/// directory at `state_dir`.
-#[cfg(test)]
-pub(crate) fn config_for(base_url: &str, state_dir: &Path) -> Config {
+pub(crate) fn config_for(state_dir: &Path) -> Config {
     Config {
-        gateway: GatewayConfig {
-            base_url: base_url.to_string(),
-            api_key: "test-key".to_string(),
-        },
         server: ServerConfig {
             state_dir: state_dir.to_path_buf(),
             ..ServerConfig::default()
         },
-        agents: AgentsConfig::default(),
+        ..Config::default()
     }
 }
 
-/// Builds state whose state directory is a fresh tempdir, returned
-/// alongside so the directory outlives the test. Discovery is
-/// bypassed: a test never consults the real run directory.
-#[cfg(test)]
-pub(crate) fn state_for(base_url: &str) -> (AppState, TempDir) {
-    let state_dir = TempDir::new().expect("tempdir");
-    let config = config_for(base_url, state_dir.path());
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(&config, &gateway).expect("state builds in tests");
-    (state, state_dir)
+pub(crate) fn state_for() -> (AppState, TempDir) {
+    let dir = TempDir::new().expect("tempdir");
+    let state = AppState::new(&config_for(dir.path())).expect("state builds in tests");
+    (state, dir)
 }
 
-/// Collects a response body already buffered in memory.
-#[cfg(test)]
 pub(crate) async fn body_bytes(response: Response) -> Bytes {
     to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("the body is in memory already")
-}
-
-/// Binds `app` as a mock gateway on a free loopback port and returns its
-/// base URL.
-///
-/// # Panics
-/// Panics when the loopback bind fails or the bound address cannot be
-/// read.
-pub async fn spawn_gateway(app: Router) -> String {
-    let (addr, _handle) = workshop_support::fixtures::serve(app).await;
-    format!("http://{addr}")
 }

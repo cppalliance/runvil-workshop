@@ -1,15 +1,11 @@
 // Speech-sandbox replay through the take reducer. Workshop owns every file
 // this test reads: the frozen snapshot streams and the two rendered-text
-// baselines under `test/fixtures/replay/`. The Gateway's own replay test
-// reads its speech-sandbox fixtures from its own tree, and neither suite
-// writes a file the other reads.
+// baselines under `test/fixtures/replay/`.
 //
 // These snapshots are a frozen copy, not a conformance copy. The test guards
 // how Workshop's take reducer renders a fixed sequence of transcription
-// events, and its baseline records how well that reduced to what was said. A
-// Gateway developer who edits a fixture is not changing Workshop's rendering,
-// so a drift check here would fail the wrong suite; the frozen input is what
-// makes this a regression guard rather than a moving target.
+// events, and its baseline records how well that reduced to what was said.
+// Freezing the input keeps changes to upstream recordings out of the comparison.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -67,7 +63,7 @@ function ratio(numerator, denominator) {
   return denominator === 0 ? 0 : numerator / denominator;
 }
 
-/** Counts the editor text sequence the way the Gateway replay counts transcripts. */
+/** Counts the editor text sequence using the replay baseline's transcript metrics. */
 function renderedMetrics(rendered) {
   const counts = rendered
     .slice(1)
@@ -85,7 +81,7 @@ function renderedMetrics(rendered) {
   };
 }
 
-/** The Gateway replay's UPWR rule, compared without division. */
+/** The replay's UPWR rule, compared without division. */
 function thresholdViolations(current, baseline) {
   return Object.entries(current).flatMap(([name, metrics]) => {
     const base = baseline[name];

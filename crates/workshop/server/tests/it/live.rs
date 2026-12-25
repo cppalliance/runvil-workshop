@@ -1,338 +1,235 @@
-//! Workshop chat against the real Gateway named by the environment.
-//!
-//! Every test here is ignored unless asked for, because it needs a running
-//! Gateway that serves a chat model:
-//!
-//! ```text
-//! RUNVIL_E2E_GATEWAY=http://127.0.0.1:8189/v1 RUNVIL_E2E_KEY=<key> \
-//!     cargo nextest run -p workshop-server -E 'test(live::)' --run-ignored ignored-only -j 1
-//! ```
-//!
-//! `RUNVIL_E2E_GATEWAY` is the Gateway's API root and `RUNVIL_E2E_KEY` is
-//! its key. The tests share that one Gateway, so `-j 1` runs them one at
-//! a time.
-//!
-//! The chat model the tests are run on is CheapSeek
-//! (<https://github.com/cppalliance/cheapseek>), a test server that
-//! answers by rule, with no inference. The Gateway reaches it as a remote
-//! endpoint. Each test asserts what any sensible reply satisfies and
-//! nothing about its wording. The model must offer a context of at least
-//! 32768 tokens, which the built-in chat agent requires, and one test
-//! needs the Gateway's `trust_loopback` off.
+//! Exercise the full chat protocol against a scripted loopback provider.
+//! These tests run by default. The desktop smoke tests use the same API.
 
-// clippy.toml's allow-expect-in-tests covers #[test] functions only, not
-// the helpers they share; failing a test by panicking with the invariant
-// named is exactly what these are for.
-#![expect(
-    clippy::expect_used,
-    reason = "test helpers fail by panicking with the invariant named"
-)]
+#![expect(clippy::expect_used, reason = "fixture failures name their invariant")]
 
-use std::path::Path;
-use std::time::Duration;
+use std::sync::Arc;
 
+use axum::Json;
+use axum::body::Body;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use futures_util::StreamExt as _;
 use serde_json::{Value, json};
-use workshop_server::{AgentsConfig, AppState, Config, GatewayConfig, MountConfig, ServerConfig};
+use tokio::sync::Notify;
+use workshop_server::MountConfig;
 
-use crate::common::{JsonSocket, launch, plugin_dir, spawn_router};
+use crate::agents::{answer, collect_turn, delta_text, next_wait};
+use crate::common::{
+    JsonSocket, RECV_TIMEOUT, call_round, chat_config, connect_agents, echo_stream, launch,
+    provider_models, spawn_direct_router, spawn_provider, sse_chunk, sse_line,
+};
 
-/// How long one step of a real run may take. CheapSeek answers in
-/// milliseconds; the margin covers a Gateway that is still starting.
-pub(crate) const STEP: Duration = Duration::from_secs(120);
+const MODEL: &str = "smoke";
+const READ: &str = "Read /mnt/host/greeting.txt";
 
-/// The Gateway the environment names: its base URL with no path, and its
-/// key.
-pub(crate) fn gateway() -> (String, String) {
-    let root = std::env::var("RUNVIL_E2E_GATEWAY").expect("RUNVIL_E2E_GATEWAY is the API root");
-    let key = std::env::var("RUNVIL_E2E_KEY").expect("RUNVIL_E2E_KEY is the Gateway's key");
-    let base = root.trim_end_matches('/').trim_end_matches("/v1");
-    (base.to_owned(), key)
+/// The model can only recall the earlier user message or a tool result if
+/// Workshop actually sent it on the wire.
+async fn complete(Json(request): Json<Value>) -> Response {
+    assert_eq!(request["model"], MODEL);
+    assert_eq!(request["stream"], true);
+    let messages = request["messages"].as_array().expect("messages");
+    let last = messages.last().expect("operator input or tool result");
+    let text = last["content"].as_str().expect("message text");
+    match (last["role"].as_str(), text) {
+        (Some("user"), "Recall my introduction") => {
+            let first = messages
+                .iter()
+                .find(|m| m["role"] == "user")
+                .expect("first input");
+            echo_stream(MODEL, first["content"].as_str().expect("introduction"))
+        }
+        (Some("user"), READ) => call_round(
+            MODEL,
+            "read_1",
+            "Read",
+            &json!({"path":"/mnt/host/greeting.txt"}),
+        ),
+        (Some("tool"), _) => {
+            assert_eq!(last["tool_call_id"], "read_1");
+            echo_stream(MODEL, text)
+        }
+        _ => echo_stream(MODEL, text),
+    }
 }
 
-/// A Workshop server backed by `state_dir` and the live model catalog.
-async fn live_server_in(state_dir: &Path, mounts: Vec<MountConfig>) -> (String, AppState) {
-    let (base_url, api_key) = gateway();
-    let config = Config {
-        gateway: GatewayConfig {
-            base_url: base_url.clone(),
-            api_key: api_key.clone(),
-        },
-        server: ServerConfig {
-            state_dir: state_dir.to_path_buf(),
-            ..ServerConfig::default()
-        },
-        agents: AgentsConfig {
-            plugins: Some(plugin_dir()),
-            mounts,
-            ..AgentsConfig::default()
-        },
-    };
-    let (state, base) = spawn_router(&config).await;
-    // The router is bound without the serving loop, which is what fetches
-    // the catalog in the product, so the test fetches it the same way.
-    let listed: Value = reqwest::Client::new()
-        .get(format!("{base_url}/v1/models"))
-        .bearer_auth(&api_key)
-        .send()
-        .await
-        .expect("the Gateway answers its model list")
-        .json()
-        .await
-        .expect("the model list is JSON");
-    let models = listed["data"]
-        .as_array()
-        .expect("the model list holds a `data` array")
-        .clone();
-    assert!(!models.is_empty(), "the Gateway serves at least one model");
-    state.catalog().publish(models);
-    (base, state)
-}
-
-/// Boot a server with a fresh state directory.
-pub(crate) async fn live_server() -> (String, tempfile::TempDir, AppState) {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let (base, state) = live_server_in(dir.path(), Vec::new()).await;
-    (base, dir, state)
-}
-
-/// Open the built-in chat.
-pub(crate) async fn launched(base: &str) -> JsonSocket {
-    let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    assert_eq!(
-        socket.recv_json().await["type"],
-        "agents",
-        "the connect-time push lists conversations"
-    );
-    launch(&mut socket).await;
-    socket
-}
-
-/// Receives frames until the event of kind `kind`, refusing an error
-/// frame on the way, and returns that event's frame.
-pub(crate) async fn event_of(socket: &mut JsonSocket, kind: &str) -> Value {
-    socket
-        .recv_until(STEP, |frame| {
-            assert_ne!(
-                frame["type"], "error",
-                "no error frame may come before `{kind}`: {frame}"
-            );
-            frame["type"] == "agent_event" && frame["event"]["kind"] == kind
-        })
-        .await
-}
-
-/// Sends the operator's message `text`.
-pub(crate) async fn say(socket: &mut JsonSocket, text: &str) {
-    socket
-        .send_json(&json!({ "type": "input_response", "text": text }))
-        .await;
-}
-
-#[tokio::test]
-#[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn a_chat_message_gets_a_text_reply() {
-    let (base, _dir, _state) = live_server().await;
-    let mut socket = launched(&base).await;
-    event_of(&mut socket, "awaiting_input").await;
-    say(&mut socket, "Say hello.").await;
-    let reply = event_of(&mut socket, "agent_message").await;
-    assert!(
-        reply["event"]["content"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty()),
-        "the model's reply reaches the client as text: {reply}"
-    );
-    event_of(&mut socket, "awaiting_input").await;
-    socket.close().await;
-}
-
-#[tokio::test]
-#[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn the_chat_agent_recalls_a_name_from_an_earlier_message() {
-    let (base, _dir, _state) = live_server().await;
-    let mut socket = launched(&base).await;
-
-    event_of(&mut socket, "awaiting_input").await;
-    say(&mut socket, "Hi, I'm Sam.").await;
-    event_of(&mut socket, "agent_message").await;
-    event_of(&mut socket, "awaiting_input").await;
-    say(&mut socket, "What is my name?").await;
-    let second = event_of(&mut socket, "agent_message").await;
-    let text = second["event"]["content"].as_str().unwrap_or_default();
-    assert!(
-        text.contains("Sam"),
-        "the second reply holds the name from the first message: {second}"
-    );
-    socket.close().await;
-}
-
-#[tokio::test]
-#[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn a_model_calls_a_chat_tool_then_replies() {
-    let (base, _dir, _state) = live_server().await;
-    let mut socket = launched(&base).await;
-    event_of(&mut socket, "awaiting_input").await;
-    say(
-        &mut socket,
-        "Call ListDir on / and tell me what it returned.",
+pub(crate) async fn local_provider() -> String {
+    spawn_provider(
+        get(|| async { Json(provider_models(&[MODEL])) }),
+        post(complete),
     )
-    .await;
-    event_of(&mut socket, "tool_call").await;
-    event_of(&mut socket, "tool_call_update").await;
-    let reply = event_of(&mut socket, "agent_message").await;
-    assert!(
-        reply["event"]["content"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty())
-    );
-    socket.close().await;
+    .await
+}
+
+pub(crate) async fn launch_chat(base: &str) -> (JsonSocket, String) {
+    let mut socket = connect_agents(base).await;
+    let id = launch(&mut socket).await;
+    next_wait(&mut socket).await;
+    (socket, id)
 }
 
 #[tokio::test]
-#[ignore = "needs a running Gateway with a chat model and `trust_loopback = false`; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn a_keyless_request_is_refused_and_workshops_run_still_ends_with_text() {
-    let (base_url, _key) = gateway();
-    let keyless = reqwest::Client::new()
-        .post(format!("{base_url}/v1/chat/completions"))
-        .json(&json!({
-            "model": "any",
-            "messages": [{ "role": "user", "content": "ping" }],
-        }))
-        .send()
-        .await
-        .expect("the Gateway answers the keyless request");
+async fn provider_requires_authentication_and_workshop_streams_the_reply() {
+    let root = local_provider().await;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("client");
+    for request in [
+        client.get(format!("{root}/models")),
+        client
+            .post(format!("{root}/chat/completions"))
+            .json(&json!({})),
+    ] {
+        assert_eq!(
+            request.send().await.expect("provider").status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    let dir = tempfile::tempdir().expect("state");
+    let (_state, base) = spawn_direct_router(&chat_config(dir.path()), &root).await;
+    let (mut socket, _) = launch_chat(&base).await;
+    answer(&mut socket, "Say hello.").await;
+    let turn = collect_turn(&mut socket).await;
+    assert_eq!(delta_text(&turn), "echo:Say hello.");
     assert_eq!(
-        keyless.status(),
-        reqwest::StatusCode::UNAUTHORIZED,
-        "a request with no key is refused; this test needs a Gateway whose `trust_loopback` is false"
+        turn.events.last().expect("answer")["event"]["content"],
+        "echo:Say hello."
     );
-
-    let (base, _dir, _state) = live_server().await;
-    let mut socket = launched(&base).await;
-    event_of(&mut socket, "awaiting_input").await;
-    say(&mut socket, "Say hello.").await;
-    let reply = event_of(&mut socket, "agent_message").await;
-    assert!(
-        reply["event"]["content"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty()),
-        "Workshop sends its key, so its run still ends with text: {reply}"
-    );
-    event_of(&mut socket, "awaiting_input").await;
+    next_wait(&mut socket).await;
     socket.close().await;
 }
 
 #[tokio::test]
-#[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
-async fn a_configured_mount_is_readable_read_only_during_a_live_run() {
-    let mounted = tempfile::TempDir::new().expect("tempdir for mount");
-    let host_file = mounted.path().join("greeting.txt");
-    std::fs::write(&host_file, "hello-from-mount").expect("the mounted host file writes");
-    let state_dir = tempfile::TempDir::new().expect("tempdir for server state");
-    let (base, _state) = live_server_in(
-        state_dir.path(),
-        vec![MountConfig {
-            source: mounted.path().to_path_buf(),
-            at: "/mnt/host".to_owned(),
-        }],
-    )
-    .await;
-    let mut socket = launched(&base).await;
-    event_of(&mut socket, "awaiting_input").await;
-    say(
-        &mut socket,
-        "Use Read on /mnt/host/greeting.txt and tell me its contents.",
-    )
-    .await;
-    let read = event_of(&mut socket, "tool_call_update").await;
-    assert!(
-        read["event"]["content"]
-            .as_str()
-            .is_some_and(|text| text.contains("hello-from-mount"))
-    );
-    event_of(&mut socket, "agent_message").await;
+async fn the_model_reads_a_mounted_file_and_replies_with_the_tool_result() {
+    let mounted = tempfile::tempdir().expect("mount");
+    let file = mounted.path().join("greeting.txt");
+    std::fs::write(&file, "hello-from-mount").expect("mounted greeting");
+    let dir = tempfile::tempdir().expect("state");
+    let mut config = chat_config(dir.path());
+    config.agents.mounts.push(MountConfig {
+        source: mounted.path().into(),
+        at: "/mnt/host".into(),
+    });
+    let (_state, base) = spawn_direct_router(&config, &local_provider().await).await;
+    let (mut socket, _) = launch_chat(&base).await;
+    answer(&mut socket, READ).await;
+    let turn = collect_turn(&mut socket).await;
+    assert_eq!(turn.events[1]["event"]["kind"], "tool_call");
+    let result = &turn.events[2]["event"];
+    assert_eq!(result["kind"], "tool_call_update");
+    assert_eq!(result["tool_call_id"], "read_1");
+    assert_eq!(result["content"], "hello-from-mount");
+    assert_eq!(delta_text(&turn), "echo:hello-from-mount");
     assert_eq!(
-        std::fs::read_to_string(&host_file).expect("the mounted host file still reads"),
-        "hello-from-mount",
-        "the mounted host directory stays untouched"
+        std::fs::read_to_string(file).expect("original"),
+        "hello-from-mount"
     );
     socket.close().await;
 }
 
 #[tokio::test]
-#[ignore = "needs a running Gateway with a chat model; set RUNVIL_E2E_GATEWAY and RUNVIL_E2E_KEY"]
 async fn a_reattached_chat_recalls_the_first_turn_and_discards() {
-    let state_dir = tempfile::TempDir::new().expect("tempdir for server state");
-    let (base, state) = live_server_in(state_dir.path(), Vec::new()).await;
-    let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
+    let dir = tempfile::tempdir().expect("state");
+    let (state, base) =
+        spawn_direct_router(&chat_config(dir.path()), &local_provider().await).await;
+    let (mut socket, session) = launch_chat(&base).await;
+    answer(&mut socket, "Hi, I'm Sam.").await;
+    let first = collect_turn(&mut socket).await;
+    let pending = next_wait(&mut socket).await;
+    socket.send_json(&json!({"type":"close"})).await;
+    socket.send_json(&json!({"type":"list"})).await;
+    let list = socket
+        .recv_until(RECV_TIMEOUT, |f| f["type"] == "agents")
+        .await;
     assert_eq!(
-        socket.recv_json().await["type"],
-        "agents",
-        "the connect-time push lists conversations"
+        list["resumable"],
+        json!([{"session":session,"agent":"chat","title":"Hi, I'm Sam."}])
     );
-    let session = launch(&mut socket).await;
-
-    event_of(&mut socket, "awaiting_input").await;
-    say(&mut socket, "Hi, I'm Sam.").await;
-    event_of(&mut socket, "agent_message").await;
-    event_of(&mut socket, "awaiting_input").await;
-
-    socket.send_json(&json!({ "type": "close" })).await;
     socket.close().await;
     assert!(state.agents().active(&session).is_some());
 
-    let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    let connect = socket.recv_json().await;
-    assert_eq!(
-        (&connect["type"], &connect["resumable"]),
-        (
-            &json!("agents"),
-            &json!([{ "session": session, "agent": "chat", "title": "Hi, I'm Sam." }])
-        ),
-        "the running server lists the detached chat: {connect}"
-    );
-    socket
-        .send_json(&json!({ "type": "resume", "session": session }))
+    let mut resumed = connect_agents(&base).await;
+    resumed
+        .send_json(&json!({"type":"resume","session":session}))
         .await;
-    let acknowledged = socket
-        .recv_until(STEP, |frame| {
-            frame["type"] == "agent_session" || frame["type"] == "error"
+    assert_eq!(resumed.recv_json().await["session"], session);
+    assert_eq!(collect_turn(&mut resumed).await.events, first.events);
+    assert_eq!(next_wait(&mut resumed).await, pending);
+    answer(&mut resumed, "Recall my introduction").await;
+    assert_eq!(
+        delta_text(&collect_turn(&mut resumed).await),
+        "echo:Hi, I'm Sam."
+    );
+    next_wait(&mut resumed).await;
+    resumed
+        .send_json(&json!({"type":"discard","session":session}))
+        .await;
+    let discarded = resumed
+        .recv_until(RECV_TIMEOUT, |f| f["type"] != "agents")
+        .await;
+    assert_eq!(discarded, json!({"type":"discarded","session":session}));
+    let mut check = JsonSocket::connect(&format!("{base}/agents/ws")).await;
+    assert_eq!(check.recv_json().await["resumable"], json!([]));
+    check.close().await;
+    resumed.close().await;
+}
+
+#[tokio::test]
+async fn losing_the_provider_mid_stream_reports_failure_and_chat_waits_again() {
+    let disconnect = Arc::new(Notify::new());
+    let stop = Arc::clone(&disconnect);
+    let provider = spawn_provider(
+        get(|| async { Json(provider_models(&[MODEL])) }),
+        post(move |request: Json<Value>| async move {
+            if request["messages"][0]["content"] != "interrupt" {
+                return complete(request).await;
+            }
+            let opening = sse_line(&sse_chunk(
+                MODEL,
+                &json!({"content":"partial"}),
+                &Value::Null,
+            ));
+            let stream = futures_util::stream::iter([Ok(opening)]).chain(
+                futures_util::stream::once(async move {
+                    stop.notified().await;
+                    Err(std::io::Error::other("provider disconnected"))
+                }),
+            );
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(stream),
+            )
+                .into_response()
+        }),
+    )
+    .await;
+    let dir = tempfile::tempdir().expect("state");
+    let (_state, base) = spawn_direct_router(&chat_config(dir.path()), &provider).await;
+    let (mut socket, _) = launch_chat(&base).await;
+    answer(&mut socket, "interrupt").await;
+    let partial = socket
+        .recv_until(RECV_TIMEOUT, |f| f["type"] == "agent_delta")
+        .await;
+    assert_eq!(partial["content"], "partial");
+    disconnect.notify_one();
+    let error = socket
+        .recv_until(RECV_TIMEOUT, |frame| {
+            assert_ne!(frame["event"]["kind"], "agent_message", "{frame}");
+            frame["type"] == "error"
         })
         .await;
-    assert_eq!(acknowledged["type"], "agent_session", "{acknowledged}");
-
-    let previous_user = event_of(&mut socket, "user_message").await;
-    assert_eq!(previous_user["event"]["content"], "Hi, I'm Sam.");
-    event_of(&mut socket, "agent_message").await;
-    event_of(&mut socket, "awaiting_input").await;
-
-    say(&mut socket, "What is my name?").await;
-    let second = event_of(&mut socket, "agent_message").await;
-    let text = second["event"]["content"].as_str().unwrap_or_default();
     assert!(
-        text.contains("Sam"),
-        "the reattached chat recalls the name from before the disconnect: {second}"
+        error["message"]
+            .as_str()
+            .expect("failure")
+            .contains("Model turn failed")
     );
-    event_of(&mut socket, "awaiting_input").await;
-
-    socket.send_json(&json!({ "type": "close" })).await;
-    socket
-        .send_json(&json!({ "type": "discard", "session": session }))
-        .await;
-    let discarded = socket
-        .recv_until(STEP, |frame| frame["type"] != "agents")
-        .await;
-    assert_eq!(
-        discarded,
-        json!({ "type": "discarded", "session": session }),
-        "discard removes the detached conversation"
-    );
-    let mut check = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    assert_eq!(
-        check.recv_json().await["resumable"],
-        json!([]),
-        "the discarded conversation no longer appears in history"
-    );
-    check.close().await;
+    next_wait(&mut socket).await;
+    answer(&mut socket, "again").await;
+    let retry = collect_turn(&mut socket).await;
+    assert_eq!(delta_text(&retry), "echo:interrupt\n\nagain");
     socket.close().await;
 }

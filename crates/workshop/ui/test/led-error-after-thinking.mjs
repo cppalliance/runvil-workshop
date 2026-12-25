@@ -30,7 +30,7 @@ await bootWorkbench(
     }
     emitStatus({
       label: "upstream connect error",
-      description: "the gateway rejected the completion",
+      description: "the provider rejected the completion",
       severity: "error",
       activity: "general",
     });

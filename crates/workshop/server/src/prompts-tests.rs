@@ -16,7 +16,7 @@ use crate::error::AppError;
 /// Posts `body` to `/prompts/contract` on the assembled server router and
 /// returns the status with the decoded JSON body.
 async fn post_contract(body: serde_json::Value) -> (StatusCode, serde_json::Value) {
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .method("POST")
         .uri("/prompts/contract")

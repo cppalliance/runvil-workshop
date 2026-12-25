@@ -8,8 +8,7 @@ repository.workspace = true
 
 [features]
 default = []
-# Exposes test seams (`ReconnectBackoff::is_escalated_for_test` and the
-# `fixtures::serve` mock HTTP server) to the dependent crates' tests.
+# Exposes the `fixtures::serve` mock HTTP server to dependent crates' tests.
 test-fixtures = []
 
 [dependencies]

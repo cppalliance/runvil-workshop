@@ -1,9 +1,8 @@
 //! The status bus: a broadcast bus for status bar updates from every
 //! subsystem to every connected `/ws` session.
 //!
-//! Anything with user-visible latency - startup phases, gateway round
-//! trips, dictation and transcription, model downloads - reports what
-//! it is doing as a [`StatusBarUpdate`]. The bus is a [`RetainedBus`]:
+//! Work with user-visible latency, such as startup or a model turn,
+//! reports its progress as a [`StatusBarUpdate`]. The bus is a [`RetainedBus`]:
 //! updates fan out to all current subscribers, a send with no
 //! subscribers is a no-op, and a subscriber that falls more than
 //! `STATUS_CHANNEL_CAPACITY` updates behind is told it lagged and resumes

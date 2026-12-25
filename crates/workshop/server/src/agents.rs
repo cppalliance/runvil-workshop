@@ -43,7 +43,7 @@ use workshop_protocol::Activity;
 use workshop_registry::{
     BackgroundTaskAdapter, Push, Registration, Registry, RouteRegistrarAdapter, ShutdownHandle,
 };
-use workshop_support::{Config, MountConfig, RELAY_DEADLINE, ReconnectBackoff, with_deadline};
+use workshop_support::{Config, MODEL_DISCOVERY_DEADLINE, MountConfig, with_deadline};
 
 use self::socket::Receivers;
 use self::wire::ResumableConversation;
@@ -79,13 +79,11 @@ const C_DRIVE_MOUNT: &str = "/c";
 /// itself is gone.
 const RUN_FAILED_LABEL: &str = "Agent failed";
 
-/// The sessions subsystem's routes: the `/v1/models` catalog relay on the
-/// relay deadline, and the `/agents/ws` WebSocket upgrade, which answers
-/// immediately and then outlives any deadline.
+/// Bound model discovery separately from the long-lived session socket.
 fn routes(state: SocketState) -> Router {
     with_deadline(
         Router::new().route("/v1/models", get(relay::models)),
-        RELAY_DEADLINE,
+        MODEL_DISCOVERY_DEADLINE,
     )
     .route("/agents/ws", get(socket::upgrade))
     .with_state(state)
@@ -232,14 +230,8 @@ impl Turns {
     }
 }
 
-/// Spawns the status reporter for `conversation`, reporting through `push`
-/// and resetting `backoff` on completed replies.
-fn spawn_reporter(
-    conversation: &Conversation,
-    push: Push,
-    backoff: ReconnectBackoff,
-    turns: Turns,
-) {
+/// Report the conversation's status through the registered sink.
+fn spawn_reporter(conversation: &Conversation, push: Push, turns: Turns) {
     let events = conversation.subscribe_events();
     let deltas = conversation.subscribe_deltas();
     let errors = conversation.subscribe_errors();
@@ -249,7 +241,6 @@ fn spawn_reporter(
         deltas,
         errors,
         push,
-        backoff,
         Some((turns, conversation.clone())),
     ));
 }
@@ -265,7 +256,6 @@ async fn report(
     mut deltas: broadcast::Receiver<Delta>,
     mut errors: broadcast::Receiver<SessionFailure>,
     push: Push,
-    backoff: ReconnectBackoff,
     turn: Option<(Turns, Conversation)>,
 ) {
     let (mut deltas_open, mut events_open, mut errors_open) = (true, true, true);
@@ -287,7 +277,7 @@ async fn report(
                 Err(RecvError::Closed) => deltas_open = false,
             },
             received = events.recv(), if events_open => match received {
-                Ok(event) => on_event(&event, &push, &backoff, turn.as_ref()),
+                Ok(event) => on_event(&event, &push, turn.as_ref()),
                 // A lagged receiver missed at most a status transition the
                 // next event restates; the transcript still holds every event.
                 Err(RecvError::Lagged(_)) => {}
@@ -329,21 +319,13 @@ fn on_delta(delta: &Delta, push: &Push) {
     push.push_activity("Streaming response...", "an agent response chunk", activity);
 }
 
-/// The side effects the server wires to the conversation's events: the
-/// backoff reset at a completed reply (an agent reply is useful gateway
-/// work), and the idle status that releases the turn-dispatch Thinking
+/// The idle status releases the turn-dispatch Thinking
 /// push once the main chain waits on its inbox or its run succeeds. A
 /// reply alone leaves the status busy, since a message that lands as it
 /// does makes the loop go on. A failed run's end pushes nothing, since
 /// its failure report sets the status.
-fn on_event(
-    event: &SessionEvent,
-    push: &Push,
-    backoff: &ReconnectBackoff,
-    turn: Option<&(Turns, Conversation)>,
-) {
+fn on_event(event: &SessionEvent, push: &Push, turn: Option<&(Turns, Conversation)>) {
     match &event.event {
-        ChatEvent::Answer { .. } => backoff.record_useful_work(),
         ChatEvent::UserMessage(_) => {
             if let Some((turns, conversation)) = turn {
                 let _ = turns.start(conversation);
@@ -509,11 +491,7 @@ pub struct AgentSessions {
 
 /// The shared state behind the cloneable handle.
 struct Inner {
-    /// The subsystem registry: the gateway and menu handles and the push
-    /// facade are read through it.
     registry: Registry,
-    /// Reset on completed replies: an agent reply is useful gateway work.
-    backoff: ReconnectBackoff,
     mounts: Vec<MountConfig>,
     plugins: Option<std::path::PathBuf>,
     mcp_servers: Value,
@@ -541,7 +519,7 @@ impl fmt::Debug for AgentSessions {
 impl AgentSessions {
     /// Reads MCP server settings once. Each conversation gets its own Packs.
     #[must_use]
-    pub fn new(config: &Config, registry: Registry, backoff: ReconnectBackoff) -> Self {
+    pub fn new(config: &Config, registry: Registry) -> Self {
         Self {
             inner: Arc::new(Inner {
                 mounts: config.agents.mounts.clone(),
@@ -551,7 +529,6 @@ impl AgentSessions {
                 clients: Mutex::default(),
                 turns: Turns::default(),
                 registry,
-                backoff,
             }),
         }
     }
@@ -571,7 +548,6 @@ impl AgentSessions {
         spawn_reporter(
             &conversation,
             self.inner.registry.push(),
-            self.inner.backoff.clone(),
             self.inner.turns.clone(),
         );
         let sessions = self.clone();

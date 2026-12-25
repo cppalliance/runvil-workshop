@@ -1,36 +1,26 @@
 //! Integration-test seams that exercise Workshop behavior in-process.
 
-#[cfg(feature = "test-fixtures")]
-use std::time::Duration;
+use crate::{AppState, Config};
 
-#[cfg(feature = "test-fixtures")]
-use workshop_gateway::{GatewayBinding, GatewayClient};
-
-#[cfg(feature = "test-fixtures")]
-use crate::{
-    AppState, Config, GatewayPublicationError, GatewayUpdater, ServerHandle, SpawnError, serve,
-};
-
-#[cfg(feature = "test-fixtures")]
-pub use crate::app::state_with_gateway_and_restart_bound;
-pub use crate::app::{Omit, state_with_gateway, state_with_gateway_omitting};
-pub use workshop_gateway::{GatewayHealth, Heartbeat};
+pub use crate::app::{Omit, state_omitting};
+pub use crate::spawn;
 pub use workshop_menu::catalog::CatalogBus;
 pub use workshop_menu::menu::{MenuBus, MenuRefusal};
 pub use workshop_protocol::{Activity, Severity, StatusBarUpdate};
 pub use workshop_registry::Push;
 pub use workshop_status::status::StatusBus;
-pub use workshop_support::ReconnectBackoff;
 
+/// Serve a provider on a free loopback port and return its HTTP origin.
 #[cfg(feature = "test-fixtures")]
-pub use crate::app::test_helpers::spawn_gateway;
-#[cfg(feature = "test-fixtures")]
-pub use workshop_gateway::test_gateway::{ValidatedGateway, run_validated_gateway_fixture_process};
+pub async fn spawn_provider(app: axum::Router) -> String {
+    let (addr, _handle) = workshop_support::fixtures::serve(app).await;
+    format!("http://{addr}")
+}
 
 /// Builds a router fixture and loads its direct catalog before returning.
 /// `base_url` is the OpenAI API root, including `/v1`; the fixture serves
-/// `GET /v1/models` and `POST /v1/chat/completions`. Gateway controls still
-/// use `config.gateway`. Fixtures never open the machine's credential store.
+/// `GET /v1/models` and `POST /v1/chat/completions`. Fixtures never open
+/// the machine's credential store.
 ///
 /// # Errors
 /// Rejects non-loopback roots, invalid keys, setup and discovery failures.
@@ -40,72 +30,12 @@ pub async fn state_with_direct(
     base_url: &str,
     api_key: &str,
 ) -> Result<AppState, String> {
-    let gateway = crate::ResolvedGateway::from_config(&config.gateway);
     let direct = crate::direct::Direct::fixture(base_url, api_key)?;
-    let state = crate::app::compose(config, &gateway, None, None, direct)
-        .map_err(|error| error.to_string())?;
+    let state = crate::app::compose(config, None, direct).map_err(|error| error.to_string())?;
     let direct = state
         .registry()
         .require::<crate::direct::Direct>()
         .map_err(|error| error.to_string())?;
     direct.refresh().await?;
     Ok(state)
-}
-
-/// Returns the embedding binary's restricted Gateway publisher from fixture state.
-#[cfg(feature = "test-fixtures")]
-#[must_use]
-pub fn gateway_updater(state: &AppState) -> GatewayUpdater {
-    state.gateway_updater()
-}
-
-/// Replaces a configured Gateway fixture without creating a production
-/// sidecar capability.
-///
-/// # Errors
-/// Returns [`GatewayPublicationError::Build`] when the fixture client
-/// cannot initialize, or
-/// [`GatewayPublicationError::PublicationClosed`] after teardown.
-#[cfg(feature = "test-fixtures")]
-pub fn replace_gateway(
-    updater: &GatewayUpdater,
-    base_url: &str,
-    api_key: &str,
-) -> Result<(), GatewayPublicationError> {
-    updater.replace_fixture(base_url, api_key)
-}
-
-/// Starts a heartbeat around a fixture Gateway client.
-#[cfg(feature = "test-fixtures")]
-#[must_use]
-pub fn spawn_heartbeat(
-    client: GatewayClient,
-    push: Push,
-    health: GatewayHealth,
-    interval: Duration,
-    backoff: ReconnectBackoff,
-) -> Heartbeat {
-    workshop_gateway::spawn_heartbeat(
-        GatewayBinding::from_client(client),
-        push,
-        health,
-        interval,
-        backoff,
-    )
-}
-
-/// The named child-process half of [`ValidatedGateway`]: the fixture
-/// spawns a copy of this test binary with this test's name, so the name
-/// must stay in sync with the `spawn_in` call sites.
-#[cfg(test)]
-#[test]
-#[ignore = "runs only as a named child process"]
-fn validated_gateway_fixture_process() {
-    run_validated_gateway_fixture_process();
-}
-
-/// Spawns a Workshop test server against the explicit configured Gateway.
-#[cfg(feature = "test-fixtures")]
-pub fn spawn(config: Config) -> Result<ServerHandle, SpawnError> {
-    serve::spawn_resolved(config)
 }

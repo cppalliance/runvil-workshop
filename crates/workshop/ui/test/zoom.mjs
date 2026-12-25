@@ -18,7 +18,7 @@
 // desktop path routing zoom to the native webview. The Ctrl+= /
 // Ctrl+Shift+= / Ctrl+- / Ctrl+NumPad+ / Ctrl+NumPad- / Ctrl+NumPad0 /
 // Ctrl+0 keybinding assertions
-// live in test/gateway-config-menu.mjs with the dispatcher.
+// live in test/workbench-actions.mjs with the dispatcher.
 // Overlay anchoring at non-1.0 zoom is a visual check,
 // deferred out of jsdom scope.
 // Run: node test/zoom.mjs

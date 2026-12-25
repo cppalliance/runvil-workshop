@@ -2,8 +2,8 @@
 //! ships in its Plugin directory: `plugin_web.dll` on Windows,
 //! `libplugin_web.so` on Linux, and `libplugin_web.dylib` on macOS. The
 //! Plugin inserts the Pack `runvil/web`, whose two tools search the web
-//! and fetch a page from it. A search goes to the Gateway that the
-//! server names in the resources it offers the Plugins it loads.
+//! and fetch a page from it. Workshop supplies the Brave search resource
+//! to this Plugin when the user has configured it in Runvil Agent.
 //!
 //! The Plugin's code lives in its own repository,
 //! `cppalliance/runvil-plugin-web`, which the root `Cargo.toml` pins by

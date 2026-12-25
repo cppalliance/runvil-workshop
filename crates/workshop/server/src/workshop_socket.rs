@@ -9,19 +9,8 @@
 //! publishes the fresh workbench snapshot, handled inline because a map
 //! lookup and a broadcast send cost microseconds; an unknown model is
 //! refused with an `error` frame. `{"type":"refresh_models"}` reloads
-//! direct credentials and publishes a new picker. `{"type":"switch_profile","name":...}`
-//! selects a gateway profile (`null` selects no profile): `begin_switch`
-//! publishes the pending snapshot (`switching` set)
-//! before the frame handler returns, and the selection itself runs on
-//! its own task - it persists the selection on the gateway, restarts a
-//! supervised sidecar when the gateway must reload, reports each step as
-//! determinate status-bar progress, refetches the profile state, and
-//! settles the menu. A second switch while one runs is
-//! refused with an `error` frame. Both events echo an `id` on their
-//! refusals when the frame included one. A frame that is not a
-//! well-formed menu event is answered with an `error` frame and the
-//! session continues. Chat itself is on the `/agents/ws` socket, served
-//! by the sessions subsystem.
+//! direct credentials and publishes the provider catalog. The chat
+//! session uses `/agents/ws`.
 //!
 //! One task owns the socket: a single `select!` loop reads inbound frames
 //! and writes every outbound frame itself - no outbox channel, no writer
@@ -38,10 +27,8 @@
 //! ([`SocketState::registry`]), not named directly: an unregistered
 //! slot degrades the session to no status frames rather than failing it.
 
-use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
@@ -53,91 +40,20 @@ use futures_util::future::BoxFuture;
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize as _;
 use serde_json::Value;
-use workshop_gateway::{GatewayClient, GatewaySnapshot, SwitchResponse, refresh_profiles};
-use workshop_menu::{CatalogBus, MenuBus, MenuHandles, SwitchOutcome};
-use workshop_protocol::{Activity, SelectModelFrame, SwitchProfileFrame};
-use workshop_registry::{Push, Registration, Registry, RouteRegistrarAdapter, StatusChannel};
+use workshop_menu::{CatalogBus, MenuBus, MenuHandles};
+use workshop_protocol::SelectModelFrame;
+use workshop_registry::{Registration, Registry, RouteRegistrarAdapter, StatusChannel};
 use workshop_support::recv_or_pending;
 
 use crate::direct::Direct;
 use crate::error::AppError;
 use crate::websocket::{SocketState, encode_frame, forward_broadcast, send_error, send_frame};
 
-/// How long a profile switch waits for a relaunched sidecar gateway to
-/// publish a replacement generation serving the selection before the
-/// switch fails. Model downloads never run inside this window (the boot
-/// load publishes its listener first), so it covers process exit, the
-/// supervisor's relaunch, and the bind.
-const DEFAULT_RESTART_BOUND: Duration = Duration::from_secs(90);
-
-/// The status-bar text while a selection runs; the bar stays busy under
-/// it until the switch settles with its own terminal frame.
-const SWITCHING_LABEL: &str = "Switching profile...";
-
-/// How often the sequence re-reads the published gateway generation while
-/// waiting for the relaunched sidecar.
-const REPLACEMENT_POLL: Duration = Duration::from_millis(250);
-
-/// The `/ws` route state: the socket state every socket route shares
-/// (registry, origin policy, and the gateway and push accessors, reached
-/// through `Deref`), plus the catalog and menu buses the session forwards
-/// and the bound a profile switch waits for a relaunched sidecar.
-#[derive(Debug, Clone)]
-pub(crate) struct WorkshopSocketState {
-    socket: SocketState,
-    restart_bound: Duration,
-}
-
-impl WorkshopSocketState {
-    /// Builds the route state over the subsystem registry and the
-    /// server's origin policy, with the default restart bound.
-    #[must_use]
-    pub(crate) fn new(registry: Registry, origin_allowed: fn(&HeaderMap) -> bool) -> Self {
-        Self {
-            socket: SocketState::new(registry, origin_allowed),
-            restart_bound: DEFAULT_RESTART_BOUND,
-        }
-    }
-
-    /// Replaces the bound a profile switch waits for a relaunched sidecar
-    /// (see [`DEFAULT_RESTART_BOUND`]); an embedding binary with a slower
-    /// supervisor, or a test that must trip the bound, sets it here.
-    #[must_use]
-    pub(crate) fn with_restart_bound(mut self, bound: Duration) -> Self {
-        self.restart_bound = bound;
-        self
-    }
-
-    /// The catalog bus every `/ws` session forwards from, or `None`
-    /// while the menu subsystem has not registered.
-    fn catalog(&self) -> Option<CatalogBus> {
-        self.registry()
-            .state::<MenuHandles>()
-            .map(|handles| handles.catalog().clone())
-    }
-
-    /// The menu bus every `/ws` session forwards and drives, or `None`
-    /// while the menu subsystem has not registered.
-    fn menu(&self) -> Option<MenuBus> {
-        self.registry()
-            .state::<MenuHandles>()
-            .map(|handles| handles.menu().clone())
-    }
-}
-
-impl Deref for WorkshopSocketState {
-    type Target = SocketState;
-
-    fn deref(&self) -> &SocketState {
-        &self.socket
-    }
-}
-
 /// Registers the `/ws` route into the registry, merged into the server's
 /// API router. The upgrade answers immediately and then outlives any
 /// deadline, so none applies. The returned guard keeps the registration
 /// alive; the composition root holds it for the process lifetime.
-pub(crate) fn register(registry: &Registry, state: &WorkshopSocketState) -> Registration {
+pub(crate) fn register(registry: &Registry, state: &SocketState) -> Registration {
     registry.register_routes(Arc::new(RouteRegistrarAdapter::new({
         let state = state.clone();
         move || {
@@ -171,7 +87,7 @@ impl Drop for ConnectionLog {
 /// browsers, so the server's loopback origin policy guards the upgrade
 /// itself.
 async fn upgrade(
-    State(state): State<WorkshopSocketState>,
+    State(state): State<SocketState>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
@@ -183,7 +99,7 @@ async fn upgrade(
 
 /// Runs one connection until the socket closes or fails: a single
 /// `select!` loop owning the socket for both reading and writing.
-async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
+async fn run_connection(mut socket: WebSocket, state: SocketState) {
     let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     tracing::info!(connection, "workshop socket opened");
     let _closed = ConnectionLog { connection };
@@ -194,33 +110,27 @@ async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
     // from the registry's state collection: unregistered is a graceful
     // no-op, so the branch below pends forever instead of failing.
     let status = state.registry().state::<dyn StatusChannel>();
-    let catalog = state.catalog();
-    let menu = state.menu();
+    let handles = state.registry().state::<MenuHandles>();
+    let catalog = handles.as_deref().map(MenuHandles::catalog);
+    let menu = handles.as_deref().map(MenuHandles::menu);
     let mut status_rx = status.as_ref().map(|channel| channel.subscribe());
-    let mut catalog_rx = catalog.as_ref().map(CatalogBus::subscribe);
-    let mut menu_rx = menu.as_ref().map(MenuBus::subscribe);
+    let mut catalog_rx = catalog.map(CatalogBus::subscribe);
+    let mut menu_rx = menu.map(MenuBus::subscribe);
     // The delivery contract resends the current status, catalog, and
     // workbench snapshots on reconnect; the buses retain the newest copy
     // for exactly this send, so the UI boots with zero HTTP state fetches.
-    // The status line is the one exception: a retained heartbeat transition
-    // ("Connected to gateway") describes a past moment, so the join line is
-    // recomputed from the current probe instead of replayed stale.
-    let retained = status.as_ref().and_then(|channel| channel.latest());
-    let join = match state.health() {
-        Some(health) => workshop_gateway::join_status(retained, &health),
-        None => retained,
-    };
+    let join = status.as_ref().and_then(|channel| channel.latest());
     if let Some(update) = join
         && !send_frame(&mut socket, &update.frame()).await
     {
         return;
     }
-    if let Some(catalog) = catalog.as_ref().and_then(CatalogBus::latest)
+    if let Some(catalog) = catalog.and_then(CatalogBus::latest)
         && !send_frame(&mut socket, &catalog.frame()).await
     {
         return;
     }
-    if let Some(snapshot) = menu.as_ref().and_then(MenuBus::latest)
+    if let Some(snapshot) = menu.and_then(MenuBus::latest)
         && !send_frame(&mut socket, &snapshot.frame()).await
     {
         return;
@@ -289,11 +199,9 @@ async fn run_connection(mut socket: WebSocket, state: WorkshopSocketState) {
     }
 }
 
-/// Handles one inbound text frame: model selection, refresh and profile controls
-/// drive the Model menu, and anything else is answered with an `error`
-/// frame. Refusals echo the frame's `id` when it included one.
+/// Refusals echo the request id when supplied.
 async fn handle_frame(
-    state: &WorkshopSocketState,
+    state: &SocketState,
     text: &str,
     socket: &mut WebSocket,
     refresh: &mut FuturesUnordered<Refresh>,
@@ -328,197 +236,21 @@ async fn handle_frame(
                 send_error(socket, id, "select_model needs a \"model\" string").await;
                 return;
             };
-            let Some(menu) = state.menu() else {
+            let Some(handles) = state.registry().state::<MenuHandles>() else {
                 send_error(socket, id, "the model menu is unavailable").await;
                 return;
             };
-            if let Err(refusal) = menu.set_selected(&request.model) {
+            if let Err(refusal) = handles.menu().set_selected(&request.model) {
                 send_error(socket, id, refusal.to_string()).await;
             }
-        }
-        Some("switch_profile") => {
-            let Ok(request) = SwitchProfileFrame::deserialize(&frame) else {
-                send_error(
-                    socket,
-                    id,
-                    "switch_profile needs a \"name\" string, or null for no profile",
-                )
-                .await;
-                return;
-            };
-            let Some(menu) = state.menu() else {
-                send_error(socket, id, "the model menu is unavailable").await;
-                return;
-            };
-            let Some(snapshot) = state.gateway_snapshot() else {
-                send_error(socket, id, "the gateway is unavailable").await;
-                return;
-            };
-            if let Err(refusal) = menu.begin_switch(request.name.as_deref()) {
-                send_error(socket, id, refusal.to_string()).await;
-                return;
-            }
-            // Deliberately not client-scoped - a stated exception to the crate's
-            // drop-guard cancellation rule: a profile selection is global server
-            // state, not work held on behalf of one client, so it runs to
-            // completion (and settles the menu) even if the clicking client
-            // disconnects mid-switch.
-            let push = state.push();
-            let state = state.clone();
-            tokio::spawn(async move {
-                run_switch(&state, snapshot, &push, &menu, request.name.as_deref()).await;
-            });
         }
         _ => {
             send_error(
                 socket,
                 id,
-                "unknown frame type; expected \"select_model\", \"refresh_models\" or \"switch_profile\"",
+                "unknown frame type; expected \"select_model\" or \"refresh_models\"",
             )
             .await;
-        }
-    }
-}
-
-/// Runs one profile selection to its end and settles the menu: the
-/// selection persisted and served (through a sidecar restart when the
-/// gateway asks for one) refetches the profile state
-/// through the serving gateway and completes; a selection a LAN gateway
-/// must be restarted by hand to load settles deferred, the running
-/// profile unchanged; a failure restores the truthful pre-switch state
-/// and reports itself.
-///
-/// The status bar goes busy once, here at the start; every settled arm
-/// ends with a non-busy frame (idle, the deferred notice, or the
-/// failure), so no separate idle push is needed.
-async fn run_switch(
-    state: &WorkshopSocketState,
-    snapshot: Arc<GatewaySnapshot>,
-    push: &Push,
-    menu: &MenuBus,
-    name: Option<&str>,
-) {
-    let detail = match name {
-        Some(name) => format!("switching to {name:?}"),
-        None => "switching to no profile".to_owned(),
-    };
-    push.push_busy(SWITCHING_LABEL, detail, Activity::General);
-
-    // `Ok(Some(client))` = serving immediately or after sidecar restart;
-    // `Ok(None)` = persisted on a non-sidecar gateway, operator must restart;
-    // `Err((message, gateway_serves))` = failed, with whether the published
-    // gateway generation still serves and should be refetched.
-    let result: Result<Option<GatewayClient>, (String, bool)> = async {
-        let outcome = match snapshot.client().switch_profile(name).await {
-            Ok(SwitchResponse::Selected(outcome)) => outcome,
-            Ok(SwitchResponse::Buffered(refusal)) => {
-                let message = serde_json::from_slice::<Value>(&refusal.body)
-                    .ok()
-                    .and_then(|body| {
-                        body.get("error")?
-                            .get("message")?
-                            .as_str()
-                            .map(str::to_owned)
-                    })
-                    .unwrap_or_else(|| {
-                        format!("gateway declined the switch with status {}", refusal.status)
-                    });
-                return Err((message, true));
-            }
-            // A variant this build does not know: the gateway may grow
-            // response shapes, and a lost selection never degrades the server.
-            Ok(_) => return Err(("unrecognized gateway answer".to_owned(), true)),
-            Err(error) => return Err((error.to_string(), true)),
-        };
-        if !outcome.restart_required {
-            return Ok(Some(snapshot.client().clone()));
-        }
-        if !snapshot.is_sidecar() {
-            return Ok(None);
-        }
-        let generation = snapshot.generation();
-        // The shutdown request is blocking I/O against the sidecar; the
-        // supervisor relaunches the sibling once the process exits.
-        let shutdown = Arc::clone(&snapshot);
-        match tokio::task::spawn_blocking(move || shutdown.request_shutdown()).await {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                return Err((
-                    format!("the gateway did not accept its shutdown request: {error}"),
-                    false,
-                ));
-            }
-            Err(join) => {
-                return Err((
-                    format!("the gateway did not accept its shutdown request: {join}"),
-                    false,
-                ));
-            }
-        }
-        // The captured pre-restart client is never used past this point: the
-        // relaunched sidecar binds a fresh port and key, published as a new
-        // generation by the supervisor.
-        let converged = async {
-            loop {
-                if let Some(candidate) = state.gateway_snapshot()
-                    && candidate.generation() > generation
-                {
-                    let matches = match candidate.client().profile_status().await {
-                        Ok(response) if response.status.is_success() => {
-                            serde_json::from_slice::<Value>(&response.body)
-                                .ok()
-                                .and_then(|body| match body.get("profile")? {
-                                    Value::Null => Some(name.is_none()),
-                                    Value::String(served) => Some(name == Some(served.as_str())),
-                                    _ => None,
-                                })
-                                .unwrap_or(false)
-                        }
-                        _ => false,
-                    };
-                    if matches {
-                        return candidate;
-                    }
-                }
-                tokio::time::sleep(REPLACEMENT_POLL).await;
-            }
-        };
-        let replacement = tokio::time::timeout(state.restart_bound, converged)
-            .await
-            .map_err(|_| ("gateway did not return after restart".to_owned(), false))?;
-        Ok(Some(replacement.client().clone()))
-    }
-    .await;
-
-    match result {
-        Ok(Some(client)) => {
-            refresh_profiles(&client, push).await;
-            menu.finish_switch(SwitchOutcome::Completed);
-            push.push_idle();
-        }
-        Ok(None) => {
-            let notice = name.map_or_else(
-                || {
-                    "no profile selected; restart the gateway to unload the running profile"
-                        .to_owned()
-                },
-                |name| format!("profile {name:?} selected; restart the gateway to load it"),
-            );
-            menu.finish_switch(SwitchOutcome::Deferred);
-            push.push_status_update("Profile selected", notice, Activity::General);
-        }
-        Err((message, gateway_serves)) => {
-            // A gateway that refused or dropped the selection still
-            // serves, and its state may have changed, so the menu
-            // refetches before it settles. A sidecar that was shut down
-            // and never came back has nothing truthful to fetch: the
-            // heartbeat reports the outage and repopulates the menu when
-            // a generation does appear.
-            if gateway_serves && let Some(current) = state.gateway_snapshot() {
-                refresh_profiles(current.client(), push).await;
-            }
-            menu.finish_switch(SwitchOutcome::Failed);
-            push.push_failure("Profile switch failed", message, Activity::General);
         }
     }
 }

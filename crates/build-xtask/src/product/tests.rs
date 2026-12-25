@@ -150,23 +150,19 @@ fn a_facade_dependency_on_a_workshop_crate_other_than_the_server_is_reported() {
 }
 
 #[test]
-fn a_crate_named_like_the_former_gateway_family_is_an_outside_crate() {
-    // The Gateway moved to its own repository, so no crate here is
-    // classified into a gateway family. A package that would have been one
-    // is an ordinary outside crate and is kept out of the workshop
-    // container like any other.
+fn an_unrelated_crate_cannot_depend_on_workshop_protocol() {
     let root = tempfile::TempDir::new().expect("tempdir");
     write_crate(
         root.path(),
-        "gateway-routing",
-        "gateway-routing",
+        "external-routing",
+        "external-routing",
         "[dependencies]\nworkshop-protocol = { path = \"../workshop/protocol\" }\n",
     );
     write_crate(root.path(), "workshop/protocol", "workshop-protocol", "");
     let violations = product_boundary_violations(root.path());
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
-        violations[0].starts_with("gateway-routing depends on workshop-protocol:")
+        violations[0].starts_with("external-routing depends on workshop-protocol:")
             && violations[0].contains("no outside crate may depend into it"),
         "container privacy binds it as it binds any other outside crate: {violations:?}"
     );

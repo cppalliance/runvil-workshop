@@ -39,7 +39,6 @@ const bundle = await esbuild.build({
       import "./src/parts/layout/layout.contribution.ts";
       import "./src/parts/status/status.contribution.ts";
       import "./src/parts/agent/agent.contribution.ts";
-      import "./src/parts/gateway/gateway.contribution.ts";
       import "./src/parts/run/run.contribution.ts";
       import "./src/parts/quickinput/quickinput.contribution.ts";
       export { Commands } from "@workshop/platform/command-registry";
@@ -126,7 +125,6 @@ const SPEC = {
     ["workbench.action.files.newUntitledFile", "1_new", "wired"],
     ["workbench.action.newWindow", "1_new", "stub", "New Window"],
     ["workbench.action.newAgentsWindow", "1_new", "wired"],
-    ["menubar/file/newWindowWithProfile", "1_new", "sub", "New Window with Profile"],
     ["workbench.action.files.openFile", "2_open", "wired"],
     ["workbench.action.files.openFolder", "2_open", "wired"],
     ["workbench.action.openWorkspace", "2_open", "wired", "Open Workspace from File..."],
@@ -137,7 +135,6 @@ const SPEC = {
     ["workbench.action.files.save", "4_save", "wired"],
     ["workbench.action.files.saveAs", "4_save", "wired"],
     ["workbench.action.files.saveAll", "4_save", "wired"],
-    ["menubar/file/share", "4_share", "sub", "Share"],
     ["workbench.action.toggleAutoSave", "5_settings", "stub", "Auto Save", "false"],
     ["menubar/file/preferences", "5_settings", "sub", "Preferences"],
     ["workbench.action.files.revert", "6_close", "wired"],
@@ -146,20 +143,12 @@ const SPEC = {
     ["workbench.action.closeWindow", "6_close", "wired"],
     ["workbench.action.quit", "z_Exit", "wired"],
   ],
-  "menubar/file/newWindowWithProfile": [
-    ["workbench.profiles.actions.createProfile", "2_new", "stub", "New Profile..."],
-  ],
   "menubar/file/recent": [
     ["workbench.action.reopenClosedEditor", "1_editor", "wired"],
     ["workbench.action.openRecent", "y_more", "wired"],
     ["workbench.action.clearRecentFiles", "z_clear", "wired"],
   ],
-  "menubar/file/share": [
-    ["workbench.profiles.actions.exportProfile", "1_profiles", "stub", "Export Profile (Default)..."],
-  ],
   "menubar/file/preferences": [
-    ["workbench.profiles.actions.manageProfiles", "1_settings", "stub", "Profiles"],
-    ["workbench.action.openSettings", "1_settings", "wired"],
     ["workbench.view.extensions", "1_settings", "stub", "Extensions"],
     ["workbench.action.openGlobalKeybindings", "1_settings", "stub", "Keyboard Shortcuts"],
     ["workbench.action.openSnippets", "1_settings", "stub", "Configure Snippets"],
@@ -473,14 +462,7 @@ const labelOf = (id) => KeybindingsRegistry.lookupKeybinding(id)?.getLabel();
 check("Toggle Developer Tools shows Ctrl+Shift+I", labelOf("workbench.action.toggleDevTools") === "Ctrl+Shift+I");
 check("Open View... shows Ctrl+Q", labelOf("workbench.action.quickOpenView") === "Ctrl+Q");
 check("Select All Occurrences shows Ctrl+Shift+L", labelOf("editor.action.selectHighlights") === "Ctrl+Shift+L");
-check(
-  "the Share flyout holds only Export Profile (Default)...",
-  Menus.getMenuItems("menubar/file/share").length === 1 && Commands.lookup("workbench.profiles.actions.importProfile") === undefined,
-);
-check(
-  "Share is alone in its group, between Save and Auto Save",
-  Menus.getMenuItems("menubar/file").filter((row) => row.group === "4_share").length === 1,
-);
+check("the palette offers direct model discovery", palette.has("composer.refreshModels"));
 
 if (failures.length > 0) {
   console.error(`menu-spec: ${failures.length} failure(s)`);

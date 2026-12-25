@@ -20,11 +20,9 @@ use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::TcpListener;
 use tokio::runtime;
 use tokio::sync::oneshot;
-use workshop_gateway::discovery::ValidatedConnection;
-use workshop_gateway::{GatewayUpdater, ResolvedGateway};
 use workshop_support::Config;
 
-use crate::app::{StateError, router, state_with_gateway};
+use crate::app::{AppState, StateError, router};
 
 /// How long a signaled shutdown waits for in-flight connections to drain
 /// before the watchdog abandons the graceful path. axum's drain waits on
@@ -57,8 +55,6 @@ pub enum Termination {
 #[derive(Debug)]
 pub struct ServerHandle {
     url: String,
-    gateway: GatewayUpdater,
-    initial_gateway_identity: Option<ValidatedConnection>,
     shutdown: Option<oneshot::Sender<()>>,
     stopped: mpsc::Receiver<Termination>,
     thread: Option<JoinHandle<io::Result<()>>>,
@@ -70,21 +66,6 @@ impl ServerHandle {
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
-    }
-
-    /// Returns the restricted local-Gateway handle used by an embedding
-    /// desktop app to replace a sidecar atomically and request shutdown from
-    /// the current validated generation.
-    #[must_use]
-    pub fn gateway_updater(&self) -> GatewayUpdater {
-        self.gateway.clone()
-    }
-
-    /// Returns the validated local Gateway identity initially published into
-    /// server state, or `None` when explicit configuration won resolution.
-    #[must_use]
-    pub fn initial_gateway_identity(&self) -> Option<&ValidatedConnection> {
-        self.initial_gateway_identity.as_ref()
     }
 
     /// Signals shutdown and waits for the server thread to finish,
@@ -99,7 +80,6 @@ impl ServerHandle {
     /// Returns `std::io::Error` if the server stopped with an error or the
     /// server thread panicked.
     pub fn shutdown(mut self) -> io::Result<Termination> {
-        self.gateway.close_publication();
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -133,7 +113,6 @@ impl ServerHandle {
 
 impl Drop for ServerHandle {
     fn drop(&mut self) {
-        self.gateway.close_publication();
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -145,8 +124,7 @@ impl Drop for ServerHandle {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SpawnError {
-    /// The gateway endpoint could not be resolved, or the shared state
-    /// could not be built.
+    /// A required server subsystem could not be initialized.
     #[non_exhaustive]
     #[error("build shared state")]
     State(#[from] StateError),
@@ -166,37 +144,17 @@ pub enum SpawnError {
 /// server is accepting connections at [`ServerHandle::url`].
 ///
 /// # Errors
-/// Returns [`SpawnError::State`] if the gateway endpoint cannot be
-/// resolved (no live gateway discovery file and no explicit `[gateway]` config)
-/// or the shared state cannot be built, and [`SpawnError::Io`] if the
-/// bind address is not loopback, the bind fails, or the server thread
-/// cannot be spawned.
+/// Returns [`SpawnError::State`] when shared state fails to initialize,
+/// or [`SpawnError::Io`] when the address, bind or server thread fails.
 pub fn spawn(config: Config) -> Result<ServerHandle, SpawnError> {
-    spawn_inner(config, None, SHUTDOWN_GRACE)
+    spawn_inner(config, SHUTDOWN_GRACE)
 }
 
-#[cfg(feature = "test-fixtures")]
-pub(crate) fn spawn_resolved(config: Config) -> Result<ServerHandle, SpawnError> {
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    spawn_inner(config, Some(gateway), SHUTDOWN_GRACE)
-}
-
-fn spawn_inner(
-    config: Config,
-    gateway: Option<ResolvedGateway>,
-    grace: Duration,
-) -> Result<ServerHandle, SpawnError> {
+fn spawn_inner(config: Config, grace: Duration) -> Result<ServerHandle, SpawnError> {
     // Composing state sweeps the state directory and reopening follows
     // the workspace pointer, so a refused address must fail before either.
     // `loopback_address` names the address in its message already.
     loopback_address(&config.server.bind).map_err(SpawnError::Io)?;
-    // Discovery runs before the server thread starts: a resolution
-    // failure is the plain no-gateway error, never a bind-then-fail.
-    let gateway = match gateway {
-        Some(gateway) => gateway,
-        None => workshop_gateway::resolve(&config.gateway).map_err(StateError::Resolution)?,
-    };
-    let initial_gateway_identity = gateway.identity().cloned();
     let (ready_tx, ready_rx) = mpsc::channel();
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let (stopped_tx, stopped_rx) = mpsc::channel();
@@ -215,7 +173,7 @@ fn spawn_inner(
                 }
             };
             let (outcome, result) = runtime.block_on(async move {
-                let state = match state_with_gateway(&config, &gateway) {
+                let state = match AppState::new(&config) {
                     Ok(state) => state,
                     Err(error) => {
                         let _ = ready_tx.send(Err(SpawnError::State(error)));
@@ -239,7 +197,7 @@ fn spawn_inner(
                 // followed starts ephemeral and never fails boot.
                 state.reopen_last_workspace().await;
                 let app = router(state.clone());
-                let _ = ready_tx.send(Ok((format!("http://{address}"), state.gateway_updater())));
+                let _ = ready_tx.send(Ok(format!("http://{address}")));
                 // The subsystems' registered background tasks start with serving
                 // and stop inside the same graceful-shutdown signal, so they
                 // never outlive the server.
@@ -272,12 +230,10 @@ fn spawn_inner(
                     let _ = draining_rx.await;
                     tokio::time::sleep(grace).await;
                 };
-                let outcome = tokio::select! {
+                tokio::select! {
                     result = serve => (Termination::Graceful, result),
                     () = watchdog => (Termination::Forced, Ok(())),
-                };
-                state.close_gateway_publication();
-                outcome
+                }
             });
             // The barrier reports before teardown: the embedding binary's join is
             // bounded by RUNTIME_TEARDOWN, not by what abandoned tasks still hold.
@@ -297,10 +253,8 @@ fn spawn_inner(
             ))
         })?;
     match ready_rx.recv() {
-        Ok(Ok((url, gateway))) => Ok(ServerHandle {
+        Ok(Ok(url)) => Ok(ServerHandle {
             url,
-            gateway,
-            initial_gateway_identity,
             shutdown: Some(shutdown_tx),
             stopped: stopped_rx,
             thread: Some(thread),

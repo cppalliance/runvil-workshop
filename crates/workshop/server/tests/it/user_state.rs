@@ -3,10 +3,9 @@
 //! and a value put into one server is served by a second server booted
 //! over the same state directory - the relaunch the bucket exists for.
 
-use axum::Router;
 use axum::http::StatusCode;
 
-use crate::common::{TestServer, spawn_gateway};
+use crate::common::TestServer;
 
 /// The state file the user bucket persists to.
 const USER_STATE_FILE: &str = "ui-state.json";
@@ -31,8 +30,7 @@ async fn get_state(client: &reqwest::Client, server: &TestServer) -> serde_json:
 
 #[tokio::test]
 async fn a_fresh_state_dir_answers_all_null_and_gains_no_file() {
-    let gateway = spawn_gateway(Router::new()).await;
-    let server = TestServer::spawn(&gateway);
+    let server = TestServer::spawn();
     let client = reqwest::Client::new();
 
     let state = get_state(&client, &server).await;
@@ -56,8 +54,7 @@ async fn a_fresh_state_dir_answers_all_null_and_gains_no_file() {
 
 #[tokio::test]
 async fn a_put_survives_a_relaunch_over_the_same_state_dir() {
-    let gateway = spawn_gateway(Router::new()).await;
-    let first = TestServer::spawn(&gateway);
+    let first = TestServer::spawn();
     let client = reqwest::Client::new();
 
     let response = client
@@ -81,7 +78,7 @@ async fn a_put_survives_a_relaunch_over_the_same_state_dir() {
     );
 
     let state_dir = first.shutdown_keeping_state_dir();
-    let second = TestServer::spawn_in(&gateway, state_dir);
+    let second = TestServer::spawn_in(state_dir);
 
     let state = get_state(&client, &second).await;
     assert_eq!(
@@ -98,8 +95,7 @@ async fn a_put_survives_a_relaunch_over_the_same_state_dir() {
 
 #[tokio::test]
 async fn a_refused_put_answers_the_envelope_through_the_full_router() {
-    let gateway = spawn_gateway(Router::new()).await;
-    let server = TestServer::spawn(&gateway);
+    let server = TestServer::spawn();
     let client = reqwest::Client::new();
 
     let response = client

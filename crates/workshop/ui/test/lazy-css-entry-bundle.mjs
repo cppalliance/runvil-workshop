@@ -48,7 +48,7 @@ try {
     agent: "ws-agent-session",
     chatbox: "ws-prompt-input__editor",
     editor: "ws-editor-panel",
-    gateway: "ws-gateway-config-panel",
+    modelPicker: "ws-model-picker-trigger",
     run: "ws-run-panel",
   };
 

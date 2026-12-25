@@ -4,26 +4,21 @@
 //! channels - so the assertions read like the bus-receiver assertions in
 //! the producers' own crates.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use tokio::sync::broadcast;
 use workshop_protocol::StatusBarUpdate;
 
 use super::*;
-use crate::{
-    CatalogSinkAdapter, MenuSinkAdapter, Registration, StatusSink, StatusSinkAdapter,
-    traits::{CatalogSink, MenuSink},
-};
+use crate::{CatalogSinkAdapter, Registration, StatusSinkAdapter};
 
-/// A registry wired with recording sinks: status and catalog frames go
-/// to broadcast receivers, menu mutator calls to a shared log.
+/// A registry wired with recording sinks for status and catalog frames.
 struct Recording {
     push: Push,
     status_rx: broadcast::Receiver<StatusBarUpdate>,
     catalog_rx: broadcast::Receiver<Vec<serde_json::Value>>,
-    menu_calls: Arc<Mutex<Vec<String>>>,
     // The registrations keep the sinks alive for the test's duration.
-    _guards: (Registration, Registration, Registration),
+    _guards: (Registration, Registration),
 }
 
 /// Wires a registry with recording sink adapters and returns its push
@@ -32,7 +27,6 @@ fn wired() -> Recording {
     let registry = Registry::new();
     let (status_tx, status_rx) = broadcast::channel(16);
     let (catalog_tx, catalog_rx) = broadcast::channel(16);
-    let menu_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let status_guard =
         registry.register_sink::<dyn StatusSink>(Arc::new(StatusSinkAdapter::new(move |update| {
             // A send only fails when the test dropped its receiver.
@@ -43,50 +37,12 @@ fn wired() -> Recording {
             let _ = catalog_tx.send(models);
         }),
     ));
-    let menu_guard = {
-        let calls = Arc::clone(&menu_calls);
-        registry.register_sink::<dyn MenuSink>(Arc::new(MenuSinkAdapter::new(
-            {
-                let calls = Arc::clone(&calls);
-                move |reachable| record(&calls, format!("reachable:{reachable}"))
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move |profiles, active| {
-                    record(&calls, format!("profiles:{}:{active:?}", profiles.len()));
-                }
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move || record(&calls, "restore".to_string())
-            },
-            move || record(&calls, "reconcile".to_string()),
-        )))
-    };
     Recording {
         push: registry.push(),
         status_rx,
         catalog_rx,
-        menu_calls,
-        _guards: (status_guard, catalog_guard, menu_guard),
+        _guards: (status_guard, catalog_guard),
     }
-}
-
-/// Appends one menu mutator call to the recording.
-fn record(calls: &Mutex<Vec<String>>, call: String) {
-    calls
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(call);
-}
-
-/// The menu mutator calls recorded so far.
-fn menu_calls(recording: &Recording) -> Vec<String> {
-    recording
-        .menu_calls
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
 }
 
 /// Status-push intent under test.
@@ -175,32 +131,6 @@ async fn a_models_catalog_reaches_the_sink_as_one_snapshot() {
     assert_eq!(received, models, "the catalog sink takes the raw models");
 }
 
-#[tokio::test]
-async fn a_catalog_push_reconciles_the_workbench_selection() {
-    let recording = wired();
-    recording
-        .push
-        .push_models_catalog(vec![serde_json::json!({"id": "model-a"})]);
-    assert_eq!(
-        menu_calls(&recording),
-        ["reconcile"],
-        "every catalog publish revalidates the menu's selection"
-    );
-}
-
-#[test]
-fn the_menu_handle_drives_the_menu_sink_mutators() {
-    let recording = wired();
-    let menu = recording.push.menu();
-    menu.set_gateway_reachable(true);
-    menu.set_profiles(vec!["main".to_string()], Some("main".to_string()));
-    menu.restore_selection();
-    assert_eq!(
-        menu_calls(&recording),
-        ["reachable:true", "profiles:1:Some(\"main\")", "restore"],
-    );
-}
-
 #[test]
 fn intents_on_empty_slots_are_no_ops() {
     let push = Registry::new().push();
@@ -211,10 +141,6 @@ fn intents_on_empty_slots_are_no_ops() {
     push.push_busy("label", "description", Activity::General);
     push.push_idle();
     push.push_models_catalog(Vec::new());
-    let menu = push.menu();
-    menu.set_gateway_reachable(false);
-    menu.set_profiles(Vec::new(), None);
-    menu.restore_selection();
 }
 
 #[test]

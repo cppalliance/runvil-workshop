@@ -4,7 +4,7 @@
 
 use workshop_protocol::{
     Activity, CatalogPush, ErrorFrame, SelectModelFrame, Severity, StatusBarUpdate,
-    SwitchProfileFrame, WorkbenchSnapshot,
+    WorkbenchSnapshot,
 };
 
 /// The shared workshop-frame fixture, asserted as the same JSON by the
@@ -31,14 +31,7 @@ fn the_shared_fixture_pins_exactly_the_agreed_case_list() {
     cases.sort_unstable();
     assert_eq!(
         cases,
-        [
-            "error",
-            "models",
-            "select_model",
-            "status",
-            "switch_profile",
-            "workbench",
-        ],
+        ["error", "models", "select_model", "status", "workbench"],
         "both suites pin exactly the same case list, so a case added on \
          one side fails the other"
     );
@@ -76,10 +69,6 @@ fn server_to_client_workshop_frames_match_the_shared_fixture() {
     assert_eq!(
         serde_json::to_value(
             WorkbenchSnapshot {
-                profiles: vec!["main".to_owned(), "coding".to_owned()],
-                active: Some("main".to_owned()),
-                switching: None,
-                switch_in_flight: false,
                 selected_model: Some("test-model".to_owned()),
                 chat_ready: true,
             }
@@ -97,14 +86,9 @@ fn server_to_client_workshop_frames_match_the_shared_fixture() {
 }
 
 #[test]
-fn client_to_server_workshop_frames_match_the_shared_fixture() {
-    // Both inbound frames parse through their typed bodies, which ignore
-    // the envelope tag and the optional `id` the session echoes.
+fn client_to_server_workshop_frame_matches_the_shared_fixture() {
     let fixture = workshop_fixture();
     let select: SelectModelFrame = serde_json::from_value(fixture["select_model"].clone())
         .expect("the fixture select_model parses");
     assert_eq!(select.model, "test-model");
-    let switch: SwitchProfileFrame = serde_json::from_value(fixture["switch_profile"].clone())
-        .expect("the fixture switch_profile parses");
-    assert_eq!(switch.name.as_deref(), Some("beta"));
 }

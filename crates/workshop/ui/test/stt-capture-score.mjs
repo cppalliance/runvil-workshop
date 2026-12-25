@@ -1,5 +1,5 @@
 // Scores a native Realtime capture against a line file. The capture is the
-// JSON the gateway's native Realtime capture test writes; its server events
+// JSON the native Realtime capture test writes; its server events
 // render through the take reducer the way Workshop shows them. A line file
 // is an array of `{ text, start_ms, end_ms }`, one entry per scripted line,
 // with times in milliseconds of clip audio. The capture appends audio at

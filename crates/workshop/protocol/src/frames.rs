@@ -2,7 +2,7 @@
 //! server) first, outbound frames (server to client) and HTTP error
 //! envelopes second.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The inbound model selection: `{"type":"select_model","model":"..."}`.
@@ -19,35 +19,6 @@ use serde_json::Value;
 pub struct SelectModelFrame {
     /// The catalog id to select for chat.
     pub model: String,
-}
-
-/// The inbound profile selection: `{"type":"switch_profile","name":...}`.
-///
-/// `name` is a profile name, or `null` to select no profile; the key
-/// itself is required, so a frame that omits it is malformed rather than
-/// a no-profile selection. The session routes on the envelope's `type`
-/// and deserializes the body with serde, which ignores the envelope tag
-/// and the optional `id` the session echoes on a refusal. Like every
-/// inbound frame it takes no delivery classification, because the server
-/// pushes none.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[non_exhaustive]
-pub struct SwitchProfileFrame {
-    /// The profile to select, or `None` (`null` on the wire) for no
-    /// profile.
-    #[serde(deserialize_with = "required_nullable")]
-    pub name: Option<String>,
-}
-
-/// Deserializes a nullable string whose key must be present: serde's
-/// derive treats a missing `Option` field as `None` unless the field
-/// names its own deserializer, and this field names one, so an absent
-/// `name` fails instead of selecting no profile.
-fn required_nullable<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Option::<String>::deserialize(deserializer)
 }
 
 /// The operator's message, sent at any time. Wire type `input_response`.
@@ -140,7 +111,7 @@ pub struct StatusFrame<'a> {
 /// One pushed model catalog.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CatalogPush {
-    /// The chat-capable subset of the gateway's model array.
+    /// Chat-capable entries in picker order.
     pub models: Vec<Value>,
 }
 
@@ -167,12 +138,8 @@ pub struct CatalogFrame<'a> {
     models: &'a [Value],
 }
 
-/// Whether one gateway catalog row can back a chat model binding.
-///
-/// This is wire semantics - it interprets the gateway's catalog shape -
-/// so it sits here rather than in any one subsystem: the menu filters
-/// its picker by it, and the gateway subsystem's catalog refresh reads
-/// readiness from it.
+/// Whether one catalog row can back a chat model binding. A model needs a
+/// nonempty string id and, when supplied, its kind must be `chat`.
 #[must_use]
 pub fn is_chat_capable(model: &Value) -> bool {
     let has_id = model
@@ -189,24 +156,10 @@ pub fn is_chat_capable(model: &Value) -> bool {
 
 /// One pushed workbench snapshot: the server-owned Model-menu state.
 ///
-/// The server computes `chat_ready` - a chat-capable model available, one
-/// selected, no switch in flight, gateway reachable - and the UI never
-/// derives it.
-///
-/// `switching` names the target when it is a profile; `switch_in_flight`
-/// is true for any in-flight target, including no profile.
+/// The server sets `chat_ready` when the selected model belongs to the
+/// current chat catalog.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkbenchSnapshot {
-    /// Every gateway profile name, in gateway order.
-    pub profiles: Vec<String>,
-    /// The profile the gateway is serving, once known.
-    pub active: Option<String>,
-    /// The profile a switch is loading, while one is in flight. `None`
-    /// when no switch runs and when the in-flight switch selects no
-    /// profile.
-    pub switching: Option<String>,
-    /// Whether a switch is in flight, whatever its target.
-    pub switch_in_flight: bool,
     /// The model chat requests go to, once one is selected.
     pub selected_model: Option<String>,
     /// Whether a chat can be submitted right now.
@@ -220,10 +173,6 @@ impl WorkbenchSnapshot {
     pub fn frame(&self) -> WorkbenchFrame<'_> {
         WorkbenchFrame {
             kind: "workbench",
-            profiles: &self.profiles,
-            active: self.active.as_deref(),
-            switching: self.switching.as_deref(),
-            switch_in_flight: self.switch_in_flight,
             selected: self.selected_model.as_deref(),
             chat_ready: self.chat_ready,
         }
@@ -231,8 +180,8 @@ impl WorkbenchSnapshot {
 }
 
 /// The serialized shape of a workbench push on the socket, matching the
-/// workshop protocol's frame taxonomy. Absent options serialize as `null`,
-/// never as omitted keys: every push is the complete menu state.
+/// workshop protocol's frame taxonomy. An empty selection serializes as
+/// `"selected": null` so every push represents the complete menu state.
 ///
 /// Delivery: ephemeral - every push is a complete snapshot of the menu
 /// state, retained and resent on reconnect, like the catalog frame.
@@ -240,10 +189,6 @@ impl WorkbenchSnapshot {
 pub struct WorkbenchFrame<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
-    profiles: &'a [String],
-    active: Option<&'a str>,
-    switching: Option<&'a str>,
-    switch_in_flight: bool,
     selected: Option<&'a str>,
     chat_ready: bool,
 }

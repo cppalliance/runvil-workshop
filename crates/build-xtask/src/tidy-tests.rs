@@ -248,7 +248,7 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
         Some(vec!["workshop-protocol"])
     );
     assert_eq!(
-        allowed_dependencies("workshop-gateway"),
+        allowed_dependencies("workshop-menu"),
         Some(packages(&[VOCABULARY]))
     );
     assert_eq!(
@@ -282,7 +282,7 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
             "a library Plugin names no workshop crate"
         );
     }
-    assert_eq!(allowed_dependencies("gateway"), None);
+    assert_eq!(allowed_dependencies("outside"), None);
 }
 
 #[test]

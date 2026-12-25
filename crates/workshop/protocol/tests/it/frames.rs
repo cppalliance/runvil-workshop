@@ -4,7 +4,7 @@
 
 use workshop_protocol::{
     Activity, ErrorEnvelope, ErrorFrame, InputResponse, SelectModelFrame, Severity,
-    StatusBarUpdate, SwitchProfileFrame, WorkbenchSnapshot,
+    StatusBarUpdate, WorkbenchSnapshot,
 };
 
 /// Non-baseline `StatusBarUpdate` variants.
@@ -49,12 +49,6 @@ const INBOUND_REFUSAL_CASES: &[(&str, &str, &str)] = &[
         "input",
         r#"{"type":"input_response","text":42}"#,
     ),
-    ("switch_no_name", "switch", r#"{"type":"switch_profile"}"#),
-    (
-        "switch_int_name",
-        "switch",
-        r#"{"type":"switch_profile","name":7}"#,
-    ),
     ("select_no_model", "select", r#"{"type":"select_model"}"#),
     (
         "select_null",
@@ -87,28 +81,15 @@ fn status_frame_variants_serialize_busy_severity_and_activity() {
 }
 
 #[test]
-fn workbench_in_flight_switches_preserve_target_and_flag() {
-    for (label, switching) in [
-        ("to_no_profile", None),
-        ("to_named_profile", Some("coding")),
-    ] {
-        let snapshot = WorkbenchSnapshot {
-            profiles: vec!["main".to_string()],
-            active: Some("main".to_string()),
-            switching: switching.map(str::to_string),
-            switch_in_flight: true,
-            selected_model: Some("claude-sonnet-4-6".to_string()),
-            chat_ready: false,
-        };
-        let frame = serde_json::to_value(snapshot.frame()).expect("workbench frame serializes");
-        assert_eq!(
-            frame["switching"],
-            switching.map_or(serde_json::Value::Null, serde_json::Value::from),
-            "{label}: switching"
-        );
-        assert_eq!(frame["switch_in_flight"], true, "{label}: switch_in_flight");
-        assert_eq!(frame["chat_ready"], false, "{label}: chat_ready");
-    }
+fn an_empty_workbench_explicitly_clears_the_selection() {
+    let snapshot = WorkbenchSnapshot {
+        selected_model: None,
+        chat_ready: false,
+    };
+    assert_eq!(
+        serde_json::to_value(snapshot.frame()).expect("workbench frame serializes"),
+        serde_json::json!({"type": "workbench", "selected": null, "chat_ready": false})
+    );
 }
 
 #[test]
@@ -119,21 +100,15 @@ fn inbound_frames_accept_valid_variants_and_refuse_malformed_payloads() {
             .expect("input_response parses");
     assert_eq!(response.text, gnarly);
 
-    let named: SwitchProfileFrame = serde_json::from_value(
-        serde_json::json!({"type": "switch_profile", "name": "beta", "id": 4}),
+    let select: SelectModelFrame = serde_json::from_value(
+        serde_json::json!({"type": "select_model", "model": "office/team/pick", "id": 4}),
     )
-    .expect("named switch_profile parses");
-    assert_eq!(named.name.as_deref(), Some("beta"));
-
-    let none: SwitchProfileFrame =
-        serde_json::from_value(serde_json::json!({"type": "switch_profile", "name": null}))
-            .expect("null selects no profile");
-    assert_eq!(none.name, None);
+    .expect("a select_model request with an id parses");
+    assert_eq!(select.model, "office/team/pick");
 
     for &(label, kind, raw) in INBOUND_REFUSAL_CASES {
         let refused = match kind {
             "input" => serde_json::from_str::<InputResponse>(raw).is_err(),
-            "switch" => serde_json::from_str::<SwitchProfileFrame>(raw).is_err(),
             "select" => serde_json::from_str::<SelectModelFrame>(raw).is_err(),
             _ => unreachable!("unknown kind {kind}"),
         };
@@ -143,22 +118,19 @@ fn inbound_frames_accept_valid_variants_and_refuse_malformed_payloads() {
 
 #[test]
 fn error_frame_omits_absent_id_and_error_envelope_wraps_message_and_code() {
-    let untagged = serde_json::to_value(ErrorFrame::new("Gateway unreachable".to_string(), None))
+    let untagged = serde_json::to_value(ErrorFrame::new("unknown model".to_string(), None))
         .expect("untagged error frame serializes");
     assert_eq!(
         untagged,
-        serde_json::json!({"type": "error", "message": "Gateway unreachable"})
+        serde_json::json!({"type": "error", "message": "unknown model"})
     );
 
     let id = serde_json::json!(7);
-    let tagged = serde_json::to_value(ErrorFrame::new(
-        "Gateway unreachable".to_string(),
-        Some(&id),
-    ))
-    .expect("tagged error frame serializes");
+    let tagged = serde_json::to_value(ErrorFrame::new("unknown model".to_string(), Some(&id)))
+        .expect("tagged error frame serializes");
     assert_eq!(
         tagged,
-        serde_json::json!({"type": "error", "message": "Gateway unreachable", "id": 7})
+        serde_json::json!({"type": "error", "message": "unknown model", "id": 7})
     );
 
     let envelope = ErrorEnvelope::new("file cannot be read", "read_file");

@@ -1,5 +1,5 @@
 // The pure wire types of the workshop protocol: the JSON frame and payload
-// shapes exchanged with the server over /ws, /agents/ws, and /v1/models,
+// shapes exchanged with the server over /ws and /agents/ws,
 // plus the guards that narrow parsed inbound frames to them. The socket
 // logic that sends and routes these frames stays in workshop-socket.ts and
 // agent-socket.ts. The
@@ -42,25 +42,10 @@ export interface ModelsFrame {
   models: CatalogModel[];
 }
 
-/**
- * One pushed workbench snapshot: the server-owned Model-menu state.
- * Absent options are `null`, never omitted keys - every push is the
- * complete menu state. The server computes `chat_ready`.
- * `switching` names the target when it is a
- * profile; `switch_in_flight` is true for any in-flight target,
- * including no profile.
- */
+/** Workshop confirms the selected endpoint/model and chat readiness together. */
 export interface WorkbenchFrame {
   type: "workbench";
-  profiles: string[];
-  active: string | null;
-  /**
-   * The profile a switch is loading, or null both when no switch runs
-   * and when the in-flight switch selects no profile.
-   */
-  switching: string | null;
-  /** Whether a switch is in flight, whatever its target. */
-  switch_in_flight: boolean;
+  /** The server's selected_model field is shortened to selected on the wire. */
   selected: string | null;
   chat_ready: boolean;
 }
@@ -79,16 +64,6 @@ export interface SelectModelFrame {
 /** Ask Workshop to reread the provider configuration and publish a catalog. */
 export interface RefreshModelsFrame {
   type: "refresh_models";
-}
-
-/**
- * The client frame selecting a gateway profile:
- * `{"type":"switch_profile","name":"..."}`, with an explicit `null` name
- * selecting no profile. The key is required; an absent `name` is refused.
- */
-export interface SwitchProfileFrame {
-  type: "switch_profile";
-  name: string | null;
 }
 
 /**
@@ -456,10 +431,6 @@ export const WORKSHOP_FRAME_GUARDS = {
   }),
   models: frame<ModelsFrame>("models", { models: arrayOf(isCatalogModel) }),
   workbench: frame<WorkbenchFrame>("workbench", {
-    profiles: arrayOf(isString),
-    active: nullable(isString),
-    switching: nullable(isString),
-    switch_in_flight: isBoolean,
     selected: nullable(isString),
     chat_ready: isBoolean,
   }),

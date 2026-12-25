@@ -1,14 +1,14 @@
 // Integration test for the activeEditor context key
 // (src/parts/layout/zones.ts, bindActiveEditorKey) against the panel
-// types the editor, agent, workspace, run, and gateway contributions
+// types the editor, agent, workspace and run contributions
 // register, plus a synthetic "probe" type. Mounts a real Dockview dock in
 // jsdom. The editor and probe panels render through the registry's lazy
 // renderer (src/parts/layout/panel-types.ts), so the real editor chunk
 // loads and runs its register(), and the probe's chunk resolves only
-// when the test releases it; the agent, tree, run, and config panels
+// when the test releases it; the agent, tree and run panels
 // render through an inert stand-in, so their chunks never load.
 // Covers: activeEditor holds each active panel's type id - editor,
-// agent, tree, run, config, and probe - before its chunk loads; it stays
+// agent, tree, run and probe - before its chunk loads; it stays
 // the type once the editor chunk and the probe chunk load; it follows
 // activation between panels; and it is unset while no panel is active.
 // Run: node --test test/active-editor-key.mjs
@@ -31,7 +31,6 @@ const bundle = await esbuild.build({
       import "./src/parts/agent/agent.contribution.ts";
       import "./src/parts/workspace/workspace.contribution.ts";
       import "./src/parts/run/run.contribution.ts";
-      import "./src/parts/gateway/gateway.contribution.ts";
       export { createDockview, themeDark } from "dockview";
       export {
         registerPanelFactory,
@@ -183,9 +182,8 @@ registerPanelType({
 });
 
 // The real types whose chunks stay unloaded: an inert renderer stands in
-// for the registry's lazy one, so no agent socket, tree fetch, or config
-// frame starts in jsdom.
-const STAND_INS = ["tree", "agent", "run", "config"];
+// for the registry's lazy one to keep network activity out of jsdom.
+const STAND_INS = ["tree", "agent", "run"];
 function createComponent(options) {
   if (STAND_INS.includes(options.name)) {
     return { element: window.document.createElement("div"), init() {} };

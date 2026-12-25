@@ -55,7 +55,7 @@ fn the_cache_policies_render_their_header_values() {
 
 /// Performs one GET against the router and returns the response.
 async fn get(uri: &str) -> Response<Body> {
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .uri(uri)
         .body(Body::empty())
@@ -94,7 +94,7 @@ fn manifest_target(logical: &str) -> String {
 /// Asserts a static UI route answers 200 with the expected content type
 /// and a non-empty body.
 async fn assert_ui_asset(uri: &str, expected_content_type: &str) {
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .uri(uri)
         .body(Body::empty())
@@ -129,7 +129,7 @@ async fn every_asset_forces_revalidation() {
         "/icons/runvil-icon.png",
         "/icons/runvil-icon@2x.png",
     ] {
-        let (state, _state_dir) = state_for("http://127.0.0.1:1");
+        let (state, _state_dir) = state_for();
         let request = Request::builder()
             .uri(uri)
             .body(Body::empty())
@@ -195,7 +195,7 @@ async fn a_code_split_chunk_is_served_as_javascript() {
 
 #[tokio::test]
 async fn a_chunk_without_a_bundle_extension_is_not_found() {
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .uri("/chunks/app.toml")
         .body(Body::empty())
@@ -209,7 +209,7 @@ async fn a_chunk_name_cannot_escape_the_asset_root() {
     // The wildcard captures the remainder raw; ui_asset's own tests pin
     // traversal refusal for the names it is handed. Here the route must
     // not 500 on a hostile name.
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .uri("/chunks/..%2F..%2FCargo.toml")
         .body(Body::empty())
@@ -220,7 +220,7 @@ async fn a_chunk_name_cannot_escape_the_asset_root() {
 
 #[tokio::test]
 async fn a_missing_chunk_is_not_found() {
-    let (state, _state_dir) = state_for("http://127.0.0.1:1");
+    let (state, _state_dir) = state_for();
     let request = Request::builder()
         .uri("/chunks/chunk-DEADBEEF00.js")
         .body(Body::empty())

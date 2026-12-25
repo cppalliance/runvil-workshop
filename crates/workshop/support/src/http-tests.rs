@@ -124,8 +124,8 @@ fn the_leak_flag_tracks_debug_assertions() {
 
 #[tokio::test]
 async fn an_envelope_that_cannot_serialize_answers_the_status_text() {
-    let response = envelope_response(StatusCode::BAD_GATEWAY, &Unserializable);
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let response = envelope_response(StatusCode::SERVICE_UNAVAILABLE, &Unserializable);
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = body_bytes(response).await;
-    assert_eq!(&body[..], b"Bad Gateway");
+    assert_eq!(&body[..], b"Service Unavailable");
 }

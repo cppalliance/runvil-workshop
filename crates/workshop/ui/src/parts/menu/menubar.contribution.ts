@@ -1,17 +1,15 @@
 // The menubar contribution: the menu tree's skeleton,
 // registered eagerly at module scope, before any service exists. The
 // eight top-level rows on MenubarMainMenu - File, Edit, Selection,
-// View, Go, Run, Terminal, Help - plus the fourteen nested submenu
+// View, Go, Run, Terminal, Help - plus the nested submenu
 // declarations: a top-level menu is a SubmenuItem on the root menu and
 // a flyout is a SubmenuItem on another menu, so the whole tree is rows
 // in the one registry and the menubar widget generates its buttons from
 // the root's sort order.
 //
 // Only the skeleton lives here: every command row arrives with its
-// action from the feature contributions (or the stub table). File > New
-// Window with Profile's dynamic profile rows have no backing store -
-// the workshop has no window profiles - so that flyout holds only its
-// static New Profile... stub. Open Recent's dynamic rows come from the
+// action from the feature contributions (or the stub table).
+// Open Recent's dynamic rows come from the
 // workspace contribution's provider, not from this table.
 //
 // Placements follow the spec's row order: the root menu's rows stay
@@ -44,9 +42,7 @@ const submenuRows = [
   { menu: MenuId.MenubarMainMenu, submenu: MenuId.MenubarRunMenu, title: "Run", order: 6 },
   { menu: MenuId.MenubarMainMenu, submenu: MenuId.MenubarTerminalMenu, title: "Terminal", order: 7 },
   { menu: MenuId.MenubarMainMenu, submenu: MenuId.MenubarHelpMenu, title: "Help", order: 8 },
-  { menu: MenuId.MenubarFileMenu, submenu: "menubar/file/newWindowWithProfile", title: "New Window with Profile", group: "1_new", order: 4 },
   { menu: MenuId.MenubarFileMenu, submenu: MenuId.MenubarRecentMenu, title: "Open Recent", group: "2_open", order: 4 },
-  { menu: MenuId.MenubarFileMenu, submenu: "menubar/file/share", title: "Share", group: "4_share", order: 1 },
   { menu: MenuId.MenubarFileMenu, submenu: "menubar/file/preferences", title: "Preferences", group: "5_settings", order: 3 },
   { menu: "menubar/file/preferences", submenu: "menubar/file/preferences/themes", title: "Themes", group: "1_settings", order: 7 },
   { menu: MenuId.MenubarViewMenu, submenu: "menubar/view/appearance", title: "Appearance", group: "2_submenus", order: 1 },

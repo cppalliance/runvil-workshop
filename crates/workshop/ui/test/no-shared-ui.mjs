@@ -1,5 +1,5 @@
 // The fork guard: the Workshop UI takes its visual layer from
-// `@workshop/look`, never from `crates/shared-ui`, the Gateway's copy.
+// `@workshop/look`, never from `crates/shared-ui`.
 // Walks every file under `src/` and `test/` and fails on any line that
 // contains `shared-ui`, naming the file and line. This file is skipped:
 // it has to spell the name it forbids. No jsdom: this is a source-text

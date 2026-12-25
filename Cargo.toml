@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
+members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
 # crates/workshop is a manifestless container holding Workshop's crates.
 # Cargo prunes excluded subtrees from member globs, so a "crates/workshop/*"
 # glob beside the exclude below would match nothing; the container crates
@@ -10,7 +10,7 @@ exclude = ["crates/workshop"]
 # the server it embeds, and the server's facade: the rest compile on a
 # fresh macOS or Linux clone with no Node install and no Tauri system
 # packages. The desktop app is an explicit choice: `cargo build -p workshop`.
-default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/gateway", "crates/workshop/gateway-discovery", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
+default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
 
 [workspace.package]
 version = "0.3.1"
@@ -55,10 +55,8 @@ bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https:/
 # crate's own library has the name of the file Workshop ships,
 # `plugin_web`.
 web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "6cd3e91a94f4aa619502ec5e825e18a4b4682d4f", default-features = false }
-workshop-gateway-discovery = { path = "crates/workshop/gateway-discovery" }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
-workshop-gateway = { path = "crates/workshop/gateway" }
 workshop-menu = { path = "crates/workshop/menu" }
 workshop-protocol = { path = "crates/workshop/protocol" }
 workshop-status = { path = "crates/workshop/status" }
@@ -114,7 +112,6 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tower = { version = "0.5", features = ["util"] }
-arc-swap = "1"
 # Serves the UIs: reads $OUT_DIR/ui-dist from disk in debug builds, embeds it
 # into the binary in release builds. interpolate-folder-path resolves the
 # $OUT_DIR prefix in the `folder` attribute.
@@ -130,10 +127,6 @@ turso = { version = "=0.7.2", default-features = false }
 socket2 = { version = "0.6", features = ["all"] }
 # Cross-platform Ctrl-C handling for the Workshop build orchestrator.
 ctrlc = "3.5"
-# Thin process-image shims for the Workshop gateway discovery reader's stale
-# detection; both are already in the tree transitively.
-libc = "0.2"
-windows-sys = { version = "0.61", default-features = false }
 # Tauri v2 desktop framework for workshop. tauri is pinned to the
 # minor because `with_webview` exposes webview2-com/webkit2gtk types that may
 # shift in a Tauri minor release (the upstream guidance for `with_webview`).

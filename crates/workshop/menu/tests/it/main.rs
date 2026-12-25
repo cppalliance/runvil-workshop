@@ -1,9 +1,8 @@
-//! Integration tests for `workshop-menu`: the registration contract -
-//! the catalog sink, the workbench sink, and the menu's state handles
-//! served through the registry's contribution collections.
+//! Integration tests for `workshop-menu`: a single catalog push updates
+//! both buses served through the registry's menu handles.
 
 use workshop_menu::{CatalogBus, MenuBus, MenuHandles, register};
-use workshop_registry::{CatalogSink, MenuSink, Registry};
+use workshop_registry::{CatalogSink, Registry};
 
 /// A catalog of chat models with the given ids.
 fn models(ids: &[&str]) -> Vec<serde_json::Value> {
@@ -13,49 +12,35 @@ fn models(ids: &[&str]) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn the_registered_sinks_drive_the_registered_buses() {
+fn a_catalog_push_reconciles_the_registered_menu_after_filtering() {
     let registry = Registry::new();
     let catalog = CatalogBus::new();
-    let menu = MenuBus::new(catalog.clone(), None);
+    let menu = MenuBus::direct(catalog.clone());
     let _guards = register(&registry, &catalog, &menu);
-    let catalog_sink = registry
-        .sink::<dyn CatalogSink>()
-        .expect("the catalog sink is registered");
-    let menu_sink = registry
-        .sink::<dyn MenuSink>()
-        .expect("the menu sink is registered");
-
-    catalog_sink.publish(models(&["model-a"]));
+    let push = registry.push();
+    let audio = serde_json::json!({"id": "audio", "kind": "transcription"});
+    let mut entries = vec![audio.clone()];
+    entries.extend(models(&["model-a", "model-b"]));
+    push.push_models_catalog(entries);
     assert_eq!(
         catalog.latest().expect("the catalog sink publishes").models,
-        models(&["model-a"]),
+        models(&["model-a", "model-b"]),
         "the catalog sink publishes onto the caller's catalog bus"
     );
 
-    menu_sink.set_profiles(vec!["main".to_owned()], Some("main".to_owned()));
-    menu_sink.set_gateway_reachable(true);
-    menu_sink.restore_selection();
-    let ready = menu.latest().expect("the menu sink publishes");
-    assert_eq!(ready.profiles, ["main"]);
-    assert_eq!(ready.active.as_deref(), Some("main"));
-    assert_eq!(
-        ready.selected_model.as_deref(),
-        Some("model-a"),
-        "the restore selects from the catalog the sink published"
-    );
-    assert!(
-        ready.chat_ready,
-        "the reachability verdict reached the menu"
-    );
+    let ready = menu.latest().expect("the first catalog selects a model");
+    assert_eq!(ready.selected_model.as_deref(), Some("model-a"));
+    assert!(ready.chat_ready);
+    assert!(menu.set_selected("audio").is_err());
 
-    catalog_sink.publish(models(&["model-b"]));
-    menu_sink.reconcile_catalog();
+    push.push_models_catalog(models(&["model-b"]));
     assert_eq!(
         menu.latest()
             .expect("the reconcile republishes")
-            .selected_model,
-        None,
-        "the reconcile clears a selection the new catalog lacks"
+            .selected_model
+            .as_deref(),
+        Some("model-b"),
+        "a missing selection falls back to the first available chat model"
     );
 
     let handles = registry
@@ -71,18 +56,21 @@ fn the_registered_sinks_drive_the_registered_buses() {
         menu.latest(),
         "the state handles share the caller's menu bus"
     );
+
+    push.push_models_catalog(vec![audio]);
+    let empty = handles.menu().latest().expect("empty menu snapshot");
+    assert_eq!(empty.selected_model, None);
+    assert!(!empty.chat_ready);
 }
 
 #[test]
 fn dropping_the_guards_deregisters_every_contribution() {
     let registry = Registry::new();
     let catalog = CatalogBus::new();
-    let guards = register(&registry, &catalog, &MenuBus::new(catalog.clone(), None));
+    let guards = register(&registry, &catalog, &MenuBus::direct(catalog.clone()));
     assert!(registry.sink::<dyn CatalogSink>().is_some());
-    assert!(registry.sink::<dyn MenuSink>().is_some());
     assert!(registry.state::<MenuHandles>().is_some());
     drop(guards);
     assert!(registry.sink::<dyn CatalogSink>().is_none());
-    assert!(registry.sink::<dyn MenuSink>().is_none());
     assert!(registry.state::<MenuHandles>().is_none());
 }

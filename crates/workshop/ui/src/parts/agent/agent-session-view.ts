@@ -276,7 +276,7 @@ export class AgentSessionView extends Disposable {
       action: generating
         ? "stop"
         : this.service.started
-          ? this.modelService?.hasSelectedModel !== false
+          ? this.modelService?.chatReady !== false
             ? "send"
             : "send-blocked"
           : "idle",
@@ -397,7 +397,7 @@ export class AgentSessionView extends Disposable {
       error.tryAgain = "enabled";
     } else if (this.lastUserText() !== null) {
       error.tryAgain =
-        this.service.started && this.modelService?.hasSelectedModel !== false ? "enabled" : "disabled";
+        this.service.started && this.modelService?.chatReady !== false ? "enabled" : "disabled";
     }
     this.chatBox.update({ error });
   }
@@ -409,7 +409,7 @@ export class AgentSessionView extends Disposable {
       return;
     }
     const text = this.lastUserText();
-    if (text === null || !this.service.started || this.modelService?.hasSelectedModel === false) {
+    if (text === null || !this.service.started || this.modelService?.chatReady === false) {
       return;
     }
     // this.stt.discardIfRecording();
@@ -431,11 +431,13 @@ export class AgentSessionView extends Disposable {
     if (text === "") {
       return;
     }
-    if (this.modelService?.hasSelectedModel === false) {
+    if (this.modelService?.chatReady === false) {
       this.status.showLocal(
         this.modelService.models.length === 0
           ? "Run runvil login in a terminal, then choose Refresh models."
-          : "Select a model before sending.",
+          : this.modelService.hasSelectedModel
+            ? "The selected model is not ready yet."
+            : "Select a model before sending.",
         "info",
       );
       return;

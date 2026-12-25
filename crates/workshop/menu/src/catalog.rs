@@ -1,15 +1,9 @@
 //! The chat-capable model catalog push channel, rebroadcast to every
 //! connected `/ws` session as a `{"type":"models",...}` frame.
 //!
-//! The heartbeat republishes the catalog when the gateway comes back
-//! (unreachable to connected), so a UI that booted while the gateway was
-//! down refreshes its model picker without a reload. The channel is a
-//! [`RetainedBus`]: publishing never blocks, a publish with no sessions
-//! is a no-op, and a lagging session skips ahead - every push is a
-//! complete snapshot, so an overwritten one loses nothing. The bus also
-//! retains the newest push, so a session that connects later sends the
-//! current catalog immediately - the delivery contract's
-//! resend-on-reconnect for ephemeral frames.
+//! Each catalog refresh replaces the entire picker. The [`RetainedBus`]
+//! lets lagging sessions skip intermediate pushes and new sessions read
+//! the current catalog immediately.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -20,9 +14,7 @@ use workshop_support::RetainedBus;
 
 pub use workshop_protocol::is_chat_capable;
 
-/// Ring capacity of the catalog bus. Pushes are rare (one per gateway
-/// reconnect) and each is a full snapshot, so a handful of slots is
-/// generous.
+/// Each catalog push is a full snapshot, so a small ring suffices.
 const CATALOG_CHANNEL_CAPACITY: usize = 4;
 
 /// One immutable chat-capable catalog generation.

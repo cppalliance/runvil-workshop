@@ -14,29 +14,29 @@ await bootWorkbench("status frames render into the bar", async (ctx) => {
 
   emitStatus({
     label: "Streaming response...",
-    description: "gateway stream open",
+    description: "model stream open",
     activity: "thinking",
   });
   if (statusText.textContent !== "Streaming response...") {
     failures.push("a status frame did not update the bar text");
   }
-  if (statusBar.title !== "gateway stream open") {
+  if (statusBar.title !== "model stream open") {
     failures.push("the status description did not land on the bar tooltip");
   }
   emitStatus({ label: "per-delta pulse", description: "debug", severity: "debug", activity: "generating" });
   if (statusText.textContent !== "Streaming response...") {
     failures.push("a debug status frame changed the bar text");
   }
-  if (statusBar.title !== "gateway stream open") {
+  if (statusBar.title !== "model stream open") {
     failures.push("a debug status frame changed the tooltip");
   }
   emitStatus({
-    label: "Gateway error: 500",
+    label: "Provider error: 500",
     description: "upstream declined",
     severity: "error",
     activity: "general",
   });
-  if (statusText.textContent !== "Gateway error: 500") {
+  if (statusText.textContent !== "Provider error: 500") {
     failures.push("an error frame did not update the bar text");
   }
   if (!statusText.classList.contains("status-bar__text--error")) {

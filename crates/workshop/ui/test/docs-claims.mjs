@@ -93,9 +93,7 @@ test("rulebooks use Engine, Harness, Host, and Plugin as the root AGENTS.md defi
     if (/\bhost(s|ed|ing)?\b|\bhost-/.test(text.replace(HOST_ALLOWED, " "))) {
       offenders.push(`${where} (lowercase "host": required "Host" for the application, another word for any other sense)`);
     }
-    // The scan applies one rule everywhere, the Gateway tree included: a
-    // Gateway rulebook that means the speech engine says "speech engine",
-    // which TERM_ALLOWED allows.
+    // Qualified uses such as "speech engine" have a distinct meaning.
     const terms = /(?<![-_/:\w])(engine|harness)(?![-_/:\w])/;
     if (terms.test(text.replace(TERM_ALLOWED, " "))) {
       offenders.push(`${where} (lowercase "engine" or "harness": required "Engine" or "Harness" for the defined term)`);
@@ -107,10 +105,8 @@ test("rulebooks use Engine, Harness, Host, and Plugin as the root AGENTS.md defi
   assert.deepEqual(offenders, [], "rulebook lines break the root AGENTS.md Definitions");
 });
 
-// Packs are installed once, when the Host sets up, and each run makes its
-// own instance of each Pack it holds and takes a snapshot of them, so docs
-// say a Pack is made for each run, never activated. Comment lines are
-// checked, not code, so a local variable keeps its name.
+// Check the shipped tool Packs, their loader and the chat turn loop.
+// Match comments only so a local variable can keep its name.
 const PLUGIN_DOC_DIRS = [
   "crates/workshop/plugin-std",
   "crates/workshop/plugin-bashkit",

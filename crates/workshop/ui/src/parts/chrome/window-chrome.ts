@@ -5,9 +5,9 @@
 // the current window through @tauri-apps/api, which esbuild bundles the
 // same way as the rest of the UI.
 //
-// The bar also carries two toolbars of icon buttons, built here from a
+// The bar also has two toolbars of icon buttons, built here from a
 // fixed list of commands: Toggle Primary Side Bar after the menus on the
-// left, and Toggle Agents and the settings gear before the window controls
+// left, and Toggle Agents before the window controls
 // on the right. A press runs the command through the command registry, and
 // the tooltip names its chord. The bar follows the window's focus too: while
 // the window is blurred it wears the inactive modifier, which dims its text.
@@ -16,7 +16,7 @@ import "./window-chrome.css";
 
 import { getCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
 
-import { ICON_GEAR, ICON_LAYOUT_SIDEBAR_LEFT, ICON_LAYOUT_SIDEBAR_RIGHT } from "@workshop/look/icons";
+import { ICON_LAYOUT_SIDEBAR_LEFT, ICON_LAYOUT_SIDEBAR_RIGHT } from "@workshop/look/icons";
 import { Commands, logCommandFailure, type CommandRegistry } from "@workshop/platform/command-registry";
 import { DisposableStore, toDisposable, type IDisposable } from "@workshop/platform/lifecycle";
 import { CONTEXT_KEY_SERVICE } from "@workshop/platform/context-key-service";
@@ -93,10 +93,9 @@ const LEFT_TOOLS: readonly ToolButtonSpec[] = [
   { commandId: "workbench.action.toggleSidebarVisibility", label: "Toggle Primary Side Bar", icon: ICON_LAYOUT_SIDEBAR_LEFT },
 ];
 
-/** The right toolbar, before the window controls: Toggle Agents (the right zone) and the settings gear. */
+/** The right toolbar, before the window controls. */
 const RIGHT_TOOLS: readonly ToolButtonSpec[] = [
   { commandId: "workbench.action.toggleAuxiliaryBar", label: "Toggle Agents", icon: ICON_LAYOUT_SIDEBAR_RIGHT },
-  { commandId: "workbench.action.openSettings", label: "Settings", icon: ICON_GEAR },
 ];
 
 /** The active-window state's modifier class on the bar. */

@@ -1,6 +1,5 @@
-//! The Workshop program started beside a running Gateway: it finds that
-//! Gateway through the Gateway's discovery file, reports its address, and
-//! a chat with the built-in agent gets a reply.
+//! Start the actual Workshop program with an isolated home, credential
+//! directory and loopback OpenAI provider.
 //!
 //! The one test here starts the program itself, on a display of its own
 //! and a message bus of its own, so that no window opens on the person's
@@ -9,15 +8,9 @@
 //! it runs on Linux only. It is ignored unless asked for:
 //!
 //! ```text
-//! RUNVIL_E2E_GATEWAY=http://127.0.0.1:8189/v1 \
-//! RUNVIL_E2E_GATEWAY_HOME=<home folder of the running Gateway> \
 //! RUNVIL_E2E_WORKSHOP_BIN=<path to runvil-workshop> \
 //!     cargo nextest run -p workshop-server -E 'test(live_program::)' --run-ignored ignored-only
 //! ```
-//!
-//! `RUNVIL_E2E_GATEWAY_HOME` is the home folder the running Gateway was
-//! started with. The program is started with the same one, since that is
-//! where it looks for the Gateway's discovery file.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
 // the helpers they share; failing a test by panicking with the invariant
@@ -27,14 +20,17 @@
     reason = "test helpers fail by panicking with the invariant named"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use crate::common::{JsonSocket, plugin_dir};
-use crate::live::STEP;
+use crate::agents::{answer, collect_turn, delta_text};
+use crate::common::{PROVIDER_KEY, plugin_dir};
+use crate::live::{launch_chat, local_provider};
+
+pub(crate) const STEP: Duration = Duration::from_secs(120);
 
 /// A program this suite started, in a session of its own with every
 /// process it starts. All of them are killed when the value is dropped.
@@ -96,9 +92,9 @@ impl Drop for OwnSession {
     }
 }
 
-/// Starts `command` in `folder`, with the home folder `home`, in a
-/// session of its own, on a display and a message bus of its own.
-pub(crate) fn own_session(folder: &Path, home: &str, command: &[&str]) -> OwnSession {
+/// Isolate the production credential loader from the desktop keyring,
+/// user files and any provider keys present in the test runner's environment.
+pub(crate) fn own_session(folder: &Path, provider: &str, command: &[&str]) -> OwnSession {
     let log = |name: &str| {
         Stdio::from(std::fs::File::create(folder.join(name)).expect("the log file creates"))
     };
@@ -107,10 +103,16 @@ pub(crate) fn own_session(folder: &Path, home: &str, command: &[&str]) -> OwnSes
     let child = Command::new("setsid")
         .args(["dbus-run-session", "--", "xvfb-run", "-a"])
         .args(command)
-        .env("HOME", home)
-        // With these two, a window can only be drawn on the display that
-        // `xvfb-run` makes, never on the person's own session.
-        .env_remove("WAYLAND_DISPLAY")
+        .env_clear()
+        .env(
+            "PATH",
+            std::env::var_os("PATH").expect("test tool search path"),
+        )
+        .env("HOME", folder)
+        .env("LANG", "C.UTF-8")
+        .env(runvil_keys::CREDENTIALS_DIR_ENV, folder.join("credentials"))
+        .env("OPENAI_BASE_URL", provider)
+        .env("OPENAI_API_KEY", PROVIDER_KEY)
         .env("GDK_BACKEND", "x11")
         .current_dir(folder)
         .stdin(Stdio::null())
@@ -125,16 +127,13 @@ pub(crate) fn own_session(folder: &Path, home: &str, command: &[&str]) -> OwnSes
 /// the first `workshop.toml` it finds, beside itself and then in the
 /// folder it starts in, and keeps its state beside that file.
 /// [`workshop_program`] refuses a program with a file beside it, so the
-/// program reads this one. The file must name a Gateway; this one names
-/// an address nothing listens on, so a Gateway the program uses can only
-/// be one it found through a discovery file or started itself.
+/// program reads this one to locate the test Plugin directory.
 pub(crate) fn settings_folder() -> tempfile::TempDir {
     let folder = tempfile::TempDir::new().expect("tempdir");
     std::fs::write(
         folder.path().join("workshop.toml"),
         format!(
-            "[gateway]\nbase_url = \"http://127.0.0.1:1\"\napi_key = \"unused\"\n\n\
-             [agents]\nplugins = {:?}\n",
+            "[agents]\nplugins = {:?}\n",
             plugin_dir().display().to_string()
         ),
     )
@@ -151,7 +150,7 @@ pub(crate) fn workshop_program() -> String {
         .expect("RUNVIL_E2E_WORKSHOP_BIN is the Workshop program to start");
     // Workshop looks beside the file a link leads to, so the link is
     // followed here too.
-    let real = std::fs::canonicalize(&program).unwrap_or_else(|_| PathBuf::from(&program));
+    let real = std::fs::canonicalize(&program).expect("the Workshop program exists");
     let beside = real.with_file_name("workshop.toml");
     assert!(
         !beside.exists(),
@@ -159,12 +158,11 @@ pub(crate) fn workshop_program() -> String {
          the test's own settings; name a copy of the program in a folder of its own",
         beside.display()
     );
-    program
+    real.to_string_lossy().into_owned()
 }
 
 /// The loopback port on which the program serves Workshop's page.
-async fn served_port(workshop: &OwnSession) -> u16 {
-    let client = reqwest::Client::new();
+async fn served_port(workshop: &OwnSession, client: &reqwest::Client) -> u16 {
     tokio::time::timeout(STEP, async {
         loop {
             for port in workshop.loopback_ports() {
@@ -188,72 +186,36 @@ async fn served_port(workshop: &OwnSession) -> u16 {
 }
 
 #[tokio::test]
-#[ignore = "starts the Workshop program; needs a running Gateway; set RUNVIL_E2E_GATEWAY, RUNVIL_E2E_GATEWAY_HOME and RUNVIL_E2E_WORKSHOP_BIN"]
-async fn the_workshop_program_reports_the_running_gateways_address_and_its_chat_replies() {
-    let root = std::env::var("RUNVIL_E2E_GATEWAY").expect("RUNVIL_E2E_GATEWAY is the API root");
-    let gateway = root
-        .trim_end_matches('/')
-        .trim_end_matches("/v1")
-        .to_owned();
-    let home = std::env::var("RUNVIL_E2E_GATEWAY_HOME")
-        .expect("RUNVIL_E2E_GATEWAY_HOME is the running Gateway's home folder");
-    let client = reqwest::Client::new();
-    assert!(
-        client
-            .get(format!("{gateway}/health"))
-            .send()
-            .await
-            .is_ok_and(|health| health.status().is_success()),
-        "a Gateway must be running at {gateway} before this test starts"
-    );
-
+#[ignore = "starts the desktop program under Xvfb; set RUNVIL_E2E_WORKSHOP_BIN"]
+async fn the_workshop_program_discovers_a_direct_model_and_streams_a_reply() {
+    let provider = local_provider().await;
     let folder = settings_folder();
-    let workshop = own_session(folder.path(), &home, &[&workshop_program()]);
-    let port = served_port(&workshop).await;
-
-    let reported = tokio::time::timeout(STEP, async {
-        loop {
-            let origin = client
-                .get(format!("http://127.0.0.1:{port}/gateway/origin"))
-                .send()
-                .await;
-            if let Ok(origin) = origin
-                && let Ok(body) = origin.json::<Value>().await
-                && body["origin"] == gateway.as_str()
-            {
-                return body;
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-    })
-    .await
-    .expect("Workshop reports the running Gateway's address within the deadline");
-    assert_eq!(reported["origin"], gateway.as_str());
-
-    let mut socket = JsonSocket::connect(&format!("ws://127.0.0.1:{port}/agents/ws")).await;
-    assert_eq!(socket.recv_json().await["type"], "agents");
-    socket
-        .send_json(&json!({ "type": "launch", "agent": "chat" }))
-        .await;
-    let event = |kind: &'static str| {
-        move |frame: &Value| {
-            assert_ne!(
-                frame["type"], "error",
-                "no error frame may come before `{kind}`: {frame}"
-            );
-            frame["type"] == "agent_event" && frame["event"]["kind"] == kind
-        }
-    };
-    socket.recv_until(STEP, event("awaiting_input")).await;
-    socket
-        .send_json(&json!({ "type": "input_response", "text": "Reply with one short greeting." }))
-        .await;
-    let reply = socket.recv_until(STEP, event("agent_message")).await;
-    assert!(
-        reply["event"]["content"]
-            .as_str()
-            .is_some_and(|text| !text.trim().is_empty()),
-        "the chat's run gets a reply through the Gateway the program found: {reply}"
+    let workshop = own_session(folder.path(), &provider, &[&workshop_program()]);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("loopback client");
+    let port = served_port(&workshop, &client).await;
+    let catalog = client
+        .get(format!("http://127.0.0.1:{port}/v1/models"))
+        .timeout(STEP)
+        .send()
+        .await
+        .expect("Workshop answers discovery")
+        .error_for_status()
+        .expect("the provider accepts the fixture login")
+        .json::<Value>()
+        .await
+        .expect("model catalog");
+    assert_eq!(catalog["data"][0]["id"], "openai/smoke");
+    assert!(!catalog.to_string().contains(PROVIDER_KEY));
+    let (mut socket, _) = launch_chat(&format!("ws://127.0.0.1:{port}")).await;
+    answer(&mut socket, "Say hello.").await;
+    let turn = collect_turn(&mut socket).await;
+    assert_eq!(delta_text(&turn), "echo:Say hello.");
+    assert_eq!(
+        turn.events.last().expect("reply")["event"]["content"],
+        "echo:Say hello."
     );
     socket.close().await;
 }

@@ -105,7 +105,7 @@ await assertNoLeaks(lifecycle, async () => {
       "the chevron is a codicon",
       trigger.element.querySelector(".ws-model-picker-trigger__icon svg") !== null,
     );
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     check("the trigger shows the current model id", labelOf(trigger) === "alpha");
     check("the tooltip stays the same after a selection", trigger.element.title === "Switch Model (Ctrl+/)");
     trigger.dispose();
@@ -115,7 +115,7 @@ await assertNoLeaks(lifecycle, async () => {
 
   {
     const service = new ModelService(() => true);
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     const trigger = new ModelPickerTrigger(service);
     check("the initial render reads the service's selection", labelOf(trigger) === "beta");
     trigger.dispose();
@@ -127,7 +127,7 @@ await assertNoLeaks(lifecycle, async () => {
   {
     const service = new ModelService(() => true);
     service.setModels([{ id: "alpha", description: "the alpha model" }, { id: "beta" }]);
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     const trigger = new ModelPickerTrigger(service);
     document.body.appendChild(trigger.element);
     trigger.element.click();
@@ -210,7 +210,7 @@ await assertNoLeaks(lifecycle, async () => {
     trigger.open();
     const menu = menuEl();
     service.setModels([{ id: "west/chat" }, { id: "east/chat" }]);
-    service.applySelected("west/chat");
+    service.applySelected("west/chat", true);
     check(
       "discovery updates the open menu and removes the setup message",
       refreshes === 2 && menu === menuEl() && trigger.setup.hidden &&
@@ -220,7 +220,7 @@ await assertNoLeaks(lifecycle, async () => {
     menuItems()[1].click();
     check("selection sends the entire endpoint/model slug", sent.join() === "east/chat");
     check("the trigger waits for server confirmation", labelOf(trigger) === "west/chat");
-    service.applySelected("east/chat");
+    service.applySelected("east/chat", true);
     check("the server's selection reaches the picker", labelOf(trigger) === "east/chat");
     trigger.dispose();
     button.click();
@@ -236,7 +236,7 @@ await assertNoLeaks(lifecycle, async () => {
     const sent = [];
     const service = new ModelService((id) => (sent.push(id), true));
     service.setModels([{ id: "alpha" }, { id: "beta" }]);
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     const trigger = new ModelPickerTrigger(service);
     document.body.appendChild(trigger.element);
     trigger.element.click();
@@ -250,7 +250,7 @@ await assertNoLeaks(lifecycle, async () => {
       "the label waits for the snapshot instead of updating optimistically",
       labelOf(trigger) === "alpha",
     );
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     check("the confirming snapshot updates the label", labelOf(trigger) === "beta");
     trigger.dispose();
     service.dispose();
@@ -262,15 +262,15 @@ await assertNoLeaks(lifecycle, async () => {
   {
     const service = new ModelService(() => true);
     service.setModels([{ id: "alpha", description: "the alpha model" }]);
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     const trigger = new ModelPickerTrigger(service);
     document.body.appendChild(trigger.element);
     check("the label follows the selection", labelOf(trigger) === "alpha");
     service.setModels([{ id: "alpha", description: "the renamed alpha" }, { id: "beta" }]);
     check("a catalog change leaves the label and the fixed tooltip alone", labelOf(trigger) === "alpha" && trigger.element.title === "Switch Model (Ctrl+/)");
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     check("a new selection updates the label", labelOf(trigger) === "beta");
-    service.applySelected("gamma");
+    service.applySelected("gamma", true);
     check(
       "a selection absent from the catalog shows its id",
       labelOf(trigger) === "gamma" && trigger.element.title === "Switch Model (Ctrl+/)",
@@ -295,7 +295,7 @@ await assertNoLeaks(lifecycle, async () => {
       "dispose restores the trigger's aria state",
       trigger.element.getAttribute("aria-expanded") === null,
     );
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     check("a disposed trigger stops reacting to the service", labelOf(trigger) === "Select model");
     trigger.element.click();
     check("a disposed trigger does not reopen its menu", menuEl() === null);

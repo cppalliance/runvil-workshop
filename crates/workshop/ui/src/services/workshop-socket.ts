@@ -1,8 +1,7 @@
 // The persistent workshop socket: one WebSocket to /ws delivers the
 // server's downstream JSON - unsolicited status, catalog, and workbench
-// pushes - and the inbound menu events (select_model, refresh_models,
-// switch_profile) the agent toolbar's picker and profile surfaces
-// send. Chat goes over the /agents/ws socket (agent-socket.ts). The
+// pushes - and the model picker's select_model and refresh_models
+// requests. Chat goes over the /agents/ws socket (agent-socket.ts). The
 // frame shapes themselves live in protocol.ts.
 
 import { Emitter, type Event } from "@workshop/platform/event";
@@ -14,7 +13,6 @@ import {
   type RefreshModelsFrame,
   type SelectModelFrame,
   type StatusFrame,
-  type SwitchProfileFrame,
   WORKSHOP_FRAME_GUARDS,
   type WorkbenchFrame,
 } from "./protocol";
@@ -174,16 +172,6 @@ export class WorkshopSocket extends Disposable {
 
   refreshModels(): boolean {
     return this.sendFrame({ type: "refresh_models" } satisfies RefreshModelsFrame);
-  }
-
-  /**
-   * Sends one `switch_profile` event frame selecting a gateway profile,
-   * or no profile for `null` (an explicit `null` name on the wire). The
-   * failure contract matches `selectModel`: false when the socket is
-   * down, nothing sent.
-   */
-  switchProfile(name: string | null): boolean {
-    return this.sendFrame({ type: "switch_profile", name } satisfies SwitchProfileFrame);
   }
 
   /** Sends one JSON frame; false when the socket is down or the send threw. */

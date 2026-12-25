@@ -3,13 +3,9 @@
 //! bus payload (SiYuan's `PushReloadFiletree` pattern).
 //!
 //! Producers hold a [`Push`] and speak in intents - a status update, a
-//! failure, an activity pulse, busy, idle, a fresh model catalog;
-//! workbench producers drive the Model-menu mutators through
-//! [`Push::menu`], and every mutation publishes its own snapshot. What
-//! each intent becomes on the wire is decided here and in
-//! `workshop-protocol`, nowhere else. The sinks stay the transport:
-//! every `/ws` session subscribes to the status, catalog, and menu
-//! buses behind the sink slots and serializes what it receives.
+//! failure, an activity pulse, busy, idle, a fresh model catalog.
+//! Each `/ws` session subscribes to the status, catalog, and menu buses
+//! and serializes what it receives.
 //!
 //! Every intent degrades to a no-op while its sink slot is empty, so a
 //! producer spawned before its subsystem registers never fails.
@@ -18,10 +14,9 @@ use serde_json::Value;
 use workshop_protocol::{Activity, Severity, StatusBarUpdate};
 
 use crate::Registry;
-use crate::traits::{CatalogSink, MenuSink, StatusSink};
+use crate::traits::{CatalogSink, StatusSink};
 
-/// The intent-named push handle over the status, catalog, and menu sink
-/// slots.
+/// The intent-named push handle over the status and catalog sinks.
 ///
 /// Clones are cheap (a few `Arc` bumps) and every clone reads the same
 /// registry slots, so producers take their own copy, as they did with
@@ -92,27 +87,12 @@ impl Push {
         self.push_status_update("Ready", "idle", Activity::General);
     }
 
-    /// Pushes one complete model catalog snapshot: a
-    /// `{"type":"models",...}` `CatalogFrame` containing only chat-capable
-    /// entries. The single choke point for catalog publishes: the menu
-    /// revalidates its selection against the new catalog and republishes
-    /// the workbench snapshot when it changed.
+    /// Pushes one complete model catalog. The catalog sink filters it to
+    /// chat models, publishes the `models` frame and revalidates the
+    /// selected model.
     pub fn push_models_catalog(&self, models: Vec<Value>) {
         if let Some(catalog) = self.registry.sink::<dyn CatalogSink>() {
             catalog.publish(models);
-        }
-        if let Some(menu) = self.registry.sink::<dyn MenuSink>() {
-            menu.reconcile_catalog();
-        }
-    }
-
-    /// The menu sink behind the facade, for producers that drive the
-    /// Model-menu mutators directly: the heartbeat feeds reachability
-    /// and the gateway's profile state through this handle.
-    #[must_use]
-    pub fn menu(&self) -> MenuPush {
-        MenuPush {
-            registry: self.registry.clone(),
         }
     }
 
@@ -136,42 +116,6 @@ impl Push {
             severity,
             activity,
         });
-    }
-}
-
-/// The menu-mutator face of [`Push`]: the workbench mutators the
-/// gateway subsystem drives, reading the registry's menu sink slot.
-/// Every mutator is a no-op while the menu subsystem has not
-/// registered.
-#[derive(Debug, Clone)]
-pub struct MenuPush {
-    registry: Registry,
-}
-
-impl MenuPush {
-    /// Records the heartbeat's verdict on the gateway; `chat_ready` is
-    /// false while the gateway is down.
-    pub fn set_gateway_reachable(&self, reachable: bool) {
-        if let Some(menu) = self.registry.sink::<dyn MenuSink>() {
-            menu.set_gateway_reachable(reachable);
-        }
-    }
-
-    /// Records the gateway's profile list and active profile. A failed
-    /// or declined profile fetch feeds an empty list - a state, not an
-    /// error.
-    pub fn set_profiles(&self, profiles: Vec<String>, active: Option<String>) {
-        if let Some(menu) = self.registry.sink::<dyn MenuSink>() {
-            menu.set_profiles(profiles, active);
-        }
-    }
-
-    /// Restores a boot-time selection when none is applied; with a
-    /// selection already applied this is a no-op.
-    pub fn restore_selection(&self) {
-        if let Some(menu) = self.registry.sink::<dyn MenuSink>() {
-            menu.restore_selection();
-        }
     }
 }
 

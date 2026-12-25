@@ -51,12 +51,7 @@ const stubRows = [
   // Open Workspace from File..., Save Workspace As..., and Duplicate Workspace are wired by the workspace-document contribution.
   { id: "workbench.action.toggleAutoSave", title: "Auto Save", menu: MenuId.MenubarFileMenu, group: "5_settings", order: 2, toggled: "false" },
   { id: "workbench.action.closeFolder", title: "Close Folder", menu: MenuId.MenubarFileMenu, group: "6_close", order: 3, keybinding: "ctrlcmd+m f" },
-  // File > New Window with Profile (the dynamic profile rows have no backing store)
-  { id: "workbench.profiles.actions.createProfile", title: "New Profile...", menu: "menubar/file/newWindowWithProfile", group: "2_new", order: 1 },
-  // File > Share (Cursor offers only the export, labeled for the Default profile)
-  { id: "workbench.profiles.actions.exportProfile", title: "Export Profile (Default)...", menu: "menubar/file/share", group: "1_profiles", order: 1 },
-  // File > Preferences (Settings is wired by the gateway contribution; Extensions and Tasks land here as second placements below)
-  { id: "workbench.profiles.actions.manageProfiles", title: "Profiles", menu: "menubar/file/preferences", group: "1_settings", order: 1 },
+  // File > Preferences (Extensions and Tasks have second placements below)
   { id: "workbench.action.openGlobalKeybindings", title: "Keyboard Shortcuts", menu: "menubar/file/preferences", group: "1_settings", order: 4, keybinding: "ctrlcmd+m ctrlcmd+s" },
   { id: "workbench.action.openSnippets", title: "Configure Snippets", menu: "menubar/file/preferences", group: "1_settings", order: 5 },
   { id: "workbench.action.openOnlineServicesSettings", title: "Online Services Settings", menu: "menubar/file/preferences", group: "2_online", order: 1 },

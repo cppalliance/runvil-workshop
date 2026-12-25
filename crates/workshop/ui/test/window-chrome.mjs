@@ -8,9 +8,9 @@
 // primary button; double-click toggles maximize; and the maximized state
 // read back on resize switches the glyph and aria-label on transitions
 // only, with the listener dying at dispose. Also covers the title bar's
-// toolbars (Toggle Primary Side Bar on the left, Toggle Agents and the
-// settings gear on the right: icon buttons that run their command and
-// carry the chord in their tooltip) and the inactive-window class that
+// toolbars (Toggle Primary Side Bar on the left, Toggle Agents on the
+// right: icon buttons that run their command and show its chord in
+// their tooltip) and the inactive-window class that
 // follows the window's blur and focus.
 // Run: node test/window-chrome.mjs
 import { readFile } from "node:fs/promises";
@@ -57,7 +57,6 @@ const commands = new CommandRegistry();
 for (const id of [
   "workbench.action.toggleSidebarVisibility",
   "workbench.action.toggleAuxiliaryBar",
-  "workbench.action.openSettings",
 ]) {
   commands.register(id, { run: () => ran.push(id) });
 }
@@ -215,7 +214,7 @@ function scenario({ desktop }) {
   );
 }
 
-// --- Toolbars: Toggle Primary Side Bar left; Toggle Agents and the gear right ---
+// Toolbars: Toggle Primary Side Bar left; Toggle Agents right.
 
 for (const desktop of [false, true]) {
   const mode = desktop ? "desktop" : "browser";
@@ -245,9 +244,9 @@ for (const desktop of [false, true]) {
   );
   const rightButtons = [...(rightToolbar?.querySelectorAll("button") ?? [])];
   check(
-    `${mode}: the right toolbar is Toggle Agents then Settings`,
+    `${mode}: the right toolbar is exactly Toggle Agents`,
     rightButtons.map((button) => `${button.dataset.commandId}:${button.getAttribute("aria-label")}`).join(",") ===
-      "workbench.action.toggleAuxiliaryBar:Toggle Agents,workbench.action.openSettings:Settings",
+      "workbench.action.toggleAuxiliaryBar:Toggle Agents",
   );
   check(
     `${mode}: a tooltip without a chord is the bare name`,
@@ -261,7 +260,7 @@ for (const desktop of [false, true]) {
   check(
     `${mode}: each toolbar button runs its command`,
     ran.join(",") ===
-      "workbench.action.toggleSidebarVisibility,workbench.action.toggleAuxiliaryBar,workbench.action.openSettings",
+      "workbench.action.toggleSidebarVisibility,workbench.action.toggleAuxiliaryBar",
   );
 
   chrome.dispose();

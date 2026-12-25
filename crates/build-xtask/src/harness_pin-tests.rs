@@ -64,7 +64,7 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
 }
 
 #[test]
-fn the_old_facade_gateway_client_and_bundled_mcp_are_rejected() {
+fn the_old_facade_client_and_bundled_mcp_are_rejected() {
     for package in ["runvil", "harness-client", "plugin-mcp"] {
         let root = workspace(&format!(
             "[workspace.dependencies]\n\

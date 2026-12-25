@@ -1,14 +1,12 @@
-//! Agent status tests: which conversation events push a status frame and reset the backoff.
+//! Agent status tests: which conversation events push a status frame.
 
 use std::fmt;
-use std::time::Duration;
 
 use tokio::sync::broadcast;
 use workshop_agents::{ChatEvent, Conversations, Delta, FailureKind, SessionEvent, SessionFailure};
 use workshop_protocol::{Activity, Severity};
 use workshop_registry::{Push, Registry};
 use workshop_status::StatusBus;
-use workshop_support::ReconnectBackoff;
 
 use crate::agents::{Turns, on_delta, on_error, on_event, report};
 
@@ -102,33 +100,12 @@ fn every_error_report_pushes_a_terminal_failure_status() {
 #[test]
 fn the_status_stays_busy_across_a_reply_and_goes_idle_at_the_main_chains_wait() {
     let (push, mut status_rx, _guards) = wired_push();
-    let backoff = ReconnectBackoff::with_schedule(
-        Duration::from_millis(1),
-        Duration::from_millis(8),
-        Duration::from_secs(1),
-    );
-    let _ = backoff.next_delay();
-    assert!(
-        backoff.is_escalated_for_test(),
-        "a handed-out delay escalates the schedule"
-    );
-
-    on_event(&session_event(reply_event()), &push, &backoff, None);
+    on_event(&session_event(reply_event()), &push, None);
     assert!(
         status_rx.try_recv().is_err(),
         "a reply does not end the turn: a message that lands as it does makes the loop go on"
     );
-    assert!(
-        !backoff.is_escalated_for_test(),
-        "an agent reply is useful gateway work and resets the backoff"
-    );
-
-    on_event(
-        &session_event(ChatEvent::AwaitingInput),
-        &push,
-        &backoff,
-        None,
-    );
+    on_event(&session_event(ChatEvent::AwaitingInput), &push, None);
     let update = status_rx
         .try_recv()
         .expect("the main chain's wait on its inbox pushes the idle status");
@@ -140,11 +117,9 @@ fn the_status_stays_busy_across_a_reply_and_goes_idle_at_the_main_chains_wait() 
 #[test]
 fn the_main_chains_run_success_pushes_the_idle_status() {
     let (push, mut status_rx, _guards) = wired_push();
-    let backoff = ReconnectBackoff::new();
     on_event(
         &session_event(ChatEvent::Ended { failed: true }),
         &push,
-        &backoff,
         None,
     );
     assert!(
@@ -155,7 +130,6 @@ fn the_main_chains_run_success_pushes_the_idle_status() {
     on_event(
         &session_event(ChatEvent::Ended { failed: false }),
         &push,
-        &backoff,
         None,
     );
     let update = status_rx
@@ -193,7 +167,7 @@ async fn the_reporter_drains_every_channel_after_they_close() {
         .expect("the reporter's receiver is subscribed");
     drop((events_tx, deltas_tx, errors_tx));
 
-    report(events, deltas, errors, push, ReconnectBackoff::new(), None).await;
+    report(events, deltas, errors, push, None).await;
 
     let labels: Vec<String> = std::iter::from_fn(|| status_rx.try_recv().ok())
         .map(|update| update.label)
@@ -248,7 +222,7 @@ fn a_tool_result_keeps_the_status_busy() {
         tool_call_id: "lookup".into(),
         content: "ok".into(),
     });
-    on_event(&event, &push, &ReconnectBackoff::new(), None);
+    on_event(&event, &push, None);
     assert!(status_rx.try_recv().is_err());
 }
 
@@ -273,7 +247,6 @@ async fn closing_mid_turn_pushes_idle_once_no_other_turn_is_active() {
         deltas_rx_a,
         errors_rx_a,
         push.clone(),
-        ReconnectBackoff::new(),
         Some((turns.clone(), first)),
     )
     .await;
@@ -288,7 +261,6 @@ async fn closing_mid_turn_pushes_idle_once_no_other_turn_is_active() {
         deltas_rx_b,
         errors_rx_b,
         push,
-        ReconnectBackoff::new(),
         Some((turns, second)),
     )
     .await;
@@ -323,7 +295,6 @@ async fn closing_after_a_failure_does_not_overwrite_with_idle() {
         deltas_rx,
         errors_rx,
         push,
-        ReconnectBackoff::new(),
         Some((turns, conversation)),
     )
     .await;
@@ -351,7 +322,6 @@ async fn starting_a_turn_after_the_reporter_exited_is_rejected() {
         deltas_rx,
         errors_rx,
         push,
-        ReconnectBackoff::new(),
         Some((turns.clone(), conversation.clone())),
     )
     .await;
@@ -374,7 +344,6 @@ async fn idle_event_from_another_conversation_does_not_clear_an_active_turn() {
     on_event(
         &session_event(ChatEvent::AwaitingInput),
         &push,
-        &ReconnectBackoff::new(),
         Some(&(turns.clone(), idle)),
     );
     assert!(status_rx.try_recv().is_err());
@@ -382,7 +351,6 @@ async fn idle_event_from_another_conversation_does_not_clear_an_active_turn() {
     on_event(
         &session_event(ChatEvent::AwaitingInput),
         &push,
-        &ReconnectBackoff::new(),
         Some(&(turns, busy)),
     );
     let update = status_rx.try_recv().expect("idle update after busy turn");
@@ -413,7 +381,6 @@ async fn closing_after_live_delta_without_prior_start_pushes_idle() {
         deltas_rx,
         errors_rx,
         push,
-        ReconnectBackoff::new(),
         Some((turns, conversation)),
     )
     .await;
@@ -446,7 +413,6 @@ async fn live_delta_drained_after_close_does_not_push_streaming_without_idle() {
         deltas_rx,
         errors_rx,
         push,
-        ReconnectBackoff::new(),
         Some((turns, conversation)),
     )
     .await;

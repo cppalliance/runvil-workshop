@@ -2,9 +2,7 @@
 //! snapshots (status, catalog, workbench), the unsolicited status frames
 //! sent on the socket, and the Model-menu events, pinned end to end.
 //!
-//! The root holds the shared test fixtures - mock gateways, the server
-//! fixture, frame readers - and each child module pins one behavior area
-//! of the socket.
+//! Each session uses real discovery against a loopback model listing.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
 // the helpers they share; failing a test by panicking with the invariant
@@ -17,72 +15,39 @@
 mod menu;
 mod status;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use axum::extract::State;
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use futures_util::StreamExt as _;
-use tokio_tungstenite::tungstenite;
-
+use axum::http::StatusCode;
+use axum::routing::{MethodRouter, get, post};
+use serde_json::{Value, json};
 use workshop_server::AppState;
 
-use crate::common::{spawn_router, test_config};
+use crate::common::{
+    JsonSocket, RECV_TIMEOUT, provider_models, spawn_direct_router, spawn_provider, test_config,
+};
 
-const CATALOG: &str =
-    r#"{"object":"list","data":[{"id":"test-model","object":"model","owned_by":"runvil"}]}"#;
-
-/// A mock `/health` whose answer flips under test control.
-async fn flippable_health(State(healthy): State<Arc<AtomicBool>>) -> Response {
-    if healthy.load(Ordering::Relaxed) {
-        StatusCode::OK.into_response()
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE.into_response()
-    }
-}
-
-/// A static mock catalog for the reconnect push test.
-async fn mock_models() -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], CATALOG).into_response()
-}
-
-/// Binds the workshop router against the gateway at `base_url` on a
-/// free loopback port and returns the `/ws` URL, the tempdir keeping
-/// the state directory alive, and a handle on the shared state (for
-/// poking the status and catalog buses directly).
-async fn spawn_session_server(base_url: &str) -> (String, tempfile::TempDir, AppState) {
+async fn spawn_session_server(models: MethodRouter) -> (String, tempfile::TempDir, AppState) {
+    let provider = spawn_provider(models, post(|| async { StatusCode::NOT_IMPLEMENTED })).await;
     let state_dir = tempfile::TempDir::new().expect("tempdir");
-    let (state, base) = spawn_router(&test_config(base_url, state_dir.path())).await;
+    let (state, base) = spawn_direct_router(&test_config(state_dir.path()), &provider).await;
     (format!("{base}/ws"), state_dir, state)
 }
 
-/// Reads one text frame from the client socket and parses it as JSON.
-async fn read_frame<S>(socket: &mut S) -> serde_json::Value
-where
-    S: futures_util::Stream<Item = Result<tungstenite::Message, tungstenite::Error>> + Unpin,
-{
-    let message = socket
-        .next()
-        .await
-        .expect("a frame follows")
-        .expect("the frame is not a socket error");
-    let text = message.into_text().expect("the frame is text");
-    serde_json::from_str(&text).expect("the frame is JSON")
+fn two_models() -> MethodRouter {
+    get(|| async { axum::Json(provider_models(&["alpha", "team/beta"])) })
 }
 
-/// Reads frames until one arrives that is not a status update. Status
-/// frames are unsolicited - the snapshot on connect, then bus pushes
-/// that may interleave with replies at any point - so reply assertions
-/// skip them.
-async fn read_non_status_frame<S>(socket: &mut S) -> serde_json::Value
-where
-    S: futures_util::Stream<Item = Result<tungstenite::Message, tungstenite::Error>> + Unpin,
-{
-    loop {
-        let frame = read_frame(socket).await;
-        if frame["type"] != "status" {
-            return frame;
-        }
-    }
+/// The workbench follows the status and catalog snapshots on connection.
+async fn ready_socket(url: &str) -> JsonSocket {
+    let mut socket = JsonSocket::connect(url).await;
+    assert_eq!(socket.recv_json().await["type"], "status");
+    assert_eq!(socket.recv_json().await["type"], "models");
+    let menu = socket.recv_json().await;
+    assert_eq!(menu["type"], "workbench");
+    assert_eq!(menu["chat_ready"], true);
+    socket
+}
+
+async fn next_frame(socket: &mut JsonSocket, kind: &str) -> Value {
+    socket
+        .recv_until(RECV_TIMEOUT, |frame| frame["type"] == kind)
+        .await
 }

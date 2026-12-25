@@ -22,20 +22,13 @@
 //! - Zero I/O: no sockets, tasks, or clocks, so every wire shape is
 //!   pinned by a plain test.
 //!
-//! # Inbound workshop-socket frames
+//! # Inbound workshop-socket frame
 //!
 //! `{"type":"select_model","model":"..."}`
 //! ([`SelectModelFrame`]) selects the chat model: the menu validates the
 //! id against the retained catalog and publishes a fresh
 //! [`WorkbenchFrame`] on success; an unknown model is refused with an
-//! `error` frame. `{"type":"switch_profile","name":"..."}`
-//! ([`SwitchProfileFrame`]) selects a gateway profile, `null` selecting
-//! no profile: the pending snapshot publishes immediately, the steps of
-//! the selection arrive as [`StatusFrame`]s, and the settled menu
-//! publishes a final [`WorkbenchFrame`] and a [`CatalogFrame`]; a switch
-//! requested while one runs is refused with an `error` frame. Both
-//! events may include an optional `id`, echoed on the `error` frame that
-//! refuses them.
+//! `error` frame. The optional request `id` is echoed on that refusal.
 //!
 //! No inbound frame is pushed by the server, so none takes a delivery
 //! classification; the reply frames they trigger are classified below.
@@ -70,7 +63,8 @@
 //! channels (a broadcast where the state fans out); a client too slow
 //! to drain its channel lags out and its connection may drop. The drop is
 //! harmless because every ephemeral frame has a self-contained repair
-//! path: status and catalog are complete snapshots resent on reconnect.
+//! path: status, catalog and workbench are complete snapshots resent on
+//! reconnect.
 //!
 //! ## Classification
 //!
@@ -96,6 +90,6 @@ mod frames;
 
 pub use frames::{
     Activity, CatalogFrame, CatalogPush, ErrorEnvelope, ErrorFrame, InputResponse,
-    SelectModelFrame, Severity, StatusBarUpdate, StatusFrame, SwitchProfileFrame, WorkbenchFrame,
-    WorkbenchSnapshot, is_chat_capable,
+    SelectModelFrame, Severity, StatusBarUpdate, StatusFrame, WorkbenchFrame, WorkbenchSnapshot,
+    is_chat_capable,
 };

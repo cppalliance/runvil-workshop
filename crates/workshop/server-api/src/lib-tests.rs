@@ -25,7 +25,6 @@ fn the_desktop_app_facing_surface_names_every_re_export() {
     // Configuration.
     assert_eq!(short_name::<AgentsConfig>(), "AgentsConfig");
     assert_eq!(short_name::<Config>(), "Config");
-    assert_eq!(short_name::<GatewayConfig>(), "GatewayConfig");
     assert_eq!(short_name::<MountConfig>(), "MountConfig");
     assert_eq!(short_name::<ServerConfig>(), "ServerConfig");
     // The in-process server lifecycle.
@@ -33,12 +32,6 @@ fn the_desktop_app_facing_surface_names_every_re_export() {
     assert_eq!(short_name::<ServerHandle>(), "ServerHandle");
     assert_eq!(short_name::<SpawnError>(), "SpawnError");
     assert_eq!(short_name::<Termination>(), "Termination");
-    // The Gateway publication seam.
-    assert_eq!(short_name::<GatewayUpdater>(), "GatewayUpdater");
-    assert_eq!(
-        short_name::<GatewayPublicationError>(),
-        "GatewayPublicationError"
-    );
     // The listing of a Plugin directory.
     list_signature(list_plugin_dir);
     assert_eq!(short_name::<PluginListing>(), "PluginListing");

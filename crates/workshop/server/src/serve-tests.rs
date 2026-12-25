@@ -8,20 +8,14 @@ use crate::app::test_helpers::config_for;
 const TEST_GRACE: Duration = Duration::from_millis(200);
 
 fn test_config(bind: &str, state_dir: &Path) -> Config {
-    let mut config = config_for("http://127.0.0.1:1", state_dir);
+    let mut config = config_for(state_dir);
     config.server.bind = bind.to_string();
     config
 }
 
-fn spawn_with_grace(config: Config, grace: Duration) -> Result<ServerHandle, SpawnError> {
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    spawn_inner(config, Some(gateway), grace)
-}
-
 fn spawn_test_server(grace: Duration) -> (ServerHandle, tempfile::TempDir) {
     let dir = tempfile::TempDir::new().expect("tempdir");
-    let server =
-        spawn_with_grace(test_config("127.0.0.1:0", dir.path()), grace).expect("server spawns");
+    let server = spawn_inner(test_config("127.0.0.1:0", dir.path()), grace).expect("server spawns");
     (server, dir)
 }
 
@@ -114,7 +108,7 @@ async fn readiness_means_the_health_endpoint_answers() {
 }
 
 #[tokio::test]
-async fn the_server_boots_and_serves_the_ui_with_an_unreachable_gateway() {
+async fn the_server_boots_and_serves_the_ui_before_login() {
     let (server, _dir) = spawn_test_server(SHUTDOWN_GRACE);
     let url = server.url().to_string();
     for path in ["/health", "/"] {
@@ -129,7 +123,7 @@ async fn the_server_boots_and_serves_the_ui_with_an_unreachable_gateway() {
 #[tokio::test]
 async fn spawn_reopens_the_pointed_workspace_before_readiness() {
     let authored = AuthoredWorkspace::new().await;
-    let server = spawn_with_grace(
+    let server = spawn_inner(
         test_config("127.0.0.1:0", authored.state_dir.path()),
         SHUTDOWN_GRACE,
     )
@@ -197,40 +191,6 @@ async fn an_idle_shutdown_completes_gracefully_without_spending_the_window() {
     );
 }
 
-#[test]
-fn server_shutdown_permanently_closes_every_host_updater_clone() {
-    let (server, _dir) = spawn_test_server(SHUTDOWN_GRACE);
-    let updater = server.gateway_updater();
-    let clone = updater.clone();
-    server.shutdown().expect("graceful shutdown");
-    assert!(updater.publication_closed());
-    assert!(clone.publication_closed());
-}
-
-#[test]
-fn server_handle_reports_the_identity_initially_published_into_state() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let gateway = workshop_gateway::test_gateway::ValidatedGateway::spawn_in(
-        "initial-key",
-        "fixtures::validated_gateway_fixture_process",
-    );
-    let identity = gateway.validate("initial-key", 1_778_000_001, "2026-09-08T18:00:01Z");
-    let resolved = ResolvedGateway::from_validated(identity.clone());
-    let server = spawn_inner(
-        test_config("127.0.0.1:0", dir.path()),
-        Some(resolved),
-        SHUTDOWN_GRACE,
-    )
-    .expect("server spawns");
-
-    assert!(
-        server
-            .initial_gateway_identity()
-            .is_some_and(|published| published.same_boot(&identity))
-    );
-    server.shutdown().expect("graceful shutdown");
-}
-
 #[tokio::test]
 async fn the_stopped_barrier_reports_after_serving_has_ended() {
     let (server, _dir) = spawn_test_server(TEST_GRACE);
@@ -264,7 +224,7 @@ fn a_bind_conflict_fails_spawn_with_io_error() {
     let blocker = std::net::TcpListener::bind("127.0.0.1:0").expect("bind blocker");
     let address = blocker.local_addr().expect("blocker address");
     let dir = tempfile::TempDir::new().expect("tempdir");
-    let error = spawn_with_grace(
+    let error = spawn_inner(
         test_config(&address.to_string(), dir.path()),
         SHUTDOWN_GRACE,
     )
@@ -281,7 +241,7 @@ async fn a_bind_conflict_leaves_the_pointed_workspace_unopened() {
     let address = blocker.local_addr().expect("blocker address");
     let authored = AuthoredWorkspace::new().await;
 
-    let error = spawn_with_grace(
+    let error = spawn_inner(
         test_config(&address.to_string(), authored.state_dir.path()),
         SHUTDOWN_GRACE,
     )
@@ -305,7 +265,7 @@ async fn a_non_loopback_bind_fails_spawn_before_state_is_composed() {
         .join("workshop-state.json.42-7.rv-tmp");
     std::fs::write(&orphan, "partial").expect("simulated crash residue writes");
 
-    let error = spawn_with_grace(
+    let error = spawn_inner(
         test_config("0.0.0.0:0", authored.state_dir.path()),
         SHUTDOWN_GRACE,
     )

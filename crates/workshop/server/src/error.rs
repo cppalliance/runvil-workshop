@@ -7,8 +7,7 @@
 //! Conversions in are explicit - handler seams name a variant constructor;
 //! no `#[from]` derive exists on this side of the boundary. The feature
 //! crates map their own error types at their own route boundaries
-//! (`workshop_workspace::WorkspaceError`, the sessions relay's gateway
-//! envelope); this server type covers the server's own routes.
+//! (`workshop_workspace::WorkspaceError` and the models envelope); this server type covers the server's own routes.
 //! Internal failure detail (the source chain) reaches the response body in
 //! debug builds only; production bodies stay at each variant's own message,
 //! close to the status text. Rich construction-time errors sit elsewhere
@@ -18,7 +17,6 @@
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use runvil_types::{Error, ErrorCode};
-use workshop_gateway::GatewayError;
 use workshop_protocol::ErrorEnvelope;
 use workshop_support::{LEAK_DETAIL, envelope_response, render_message};
 
@@ -30,11 +28,6 @@ use workshop_support::{LEAK_DETAIL, envelope_response, render_message};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub(crate) enum AppError {
-    /// An attempted gateway call failed in transport. Transparent so the
-    /// wire message stays the [`GatewayError`]'s own summary line.
-    #[error(transparent)]
-    Gateway(GatewayError),
-
     /// The request arrived from a cross-site browser context: a
     /// `Sec-Fetch-Site: cross-site` marking, a non-loopback `Host`
     /// (DNS rebinding), or a foreign WebSocket `Origin` (see
@@ -45,11 +38,6 @@ pub(crate) enum AppError {
     /// A body-bearing request did not declare an `application/json` body.
     #[error("request body is not application/json")]
     NotJson,
-
-    /// The config-panel proxy refused to forward a path outside its
-    /// allowlist (see [`crate::routes::gateway_config`]).
-    #[error("path is not forwardable to the gateway")]
-    ForwardDenied,
 
     /// An embedded UI asset is missing from the bundle.
     #[error("ui asset not found: {0}")]
@@ -95,8 +83,7 @@ impl AppError {
     /// The one HTTP status this failure answers with.
     fn status(&self) -> StatusCode {
         match self {
-            Self::Gateway(_) => StatusCode::BAD_GATEWAY,
-            Self::CrossSite | Self::ForwardDenied => StatusCode::FORBIDDEN,
+            Self::CrossSite => StatusCode::FORBIDDEN,
             Self::NotJson => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::PromptParse { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             Self::AssetMissing(_) => StatusCode::NOT_FOUND,
@@ -107,10 +94,8 @@ impl AppError {
     /// the failures rendered as plain text instead of the envelope.
     fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Gateway(_) => Some("gateway_unreachable"),
             Self::CrossSite => Some("cross_site"),
             Self::NotJson => Some("not_json"),
-            Self::ForwardDenied => Some("forward_denied"),
             Self::PromptParse { code, .. } => Some(code),
             Self::AssetMissing(_) => None,
         }
@@ -137,25 +122,10 @@ impl IntoResponse for AppError {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
     use serde_json::Value;
 
     use super::*;
     use crate::app::test_helpers::body_bytes;
-
-    /// A distinctive injected cause for leak-boundary assertions.
-    fn injected_io() -> io::Error {
-        io::Error::other("injected disk failure")
-    }
-
-    #[test]
-    fn gateway_failures_map_to_bad_gateway() {
-        let transport =
-            AppError::Gateway(GatewayError::transport_for_test(Box::new(injected_io())));
-        assert_eq!(transport.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(transport.code(), Some("gateway_unreachable"));
-    }
 
     #[test]
     fn the_asset_miss_maps_to_not_found_with_no_envelope_code() {
@@ -194,41 +164,6 @@ mod tests {
         assert_eq!(
             &body_bytes(response).await[..],
             b"ui asset not found: app.js"
-        );
-    }
-
-    #[test]
-    fn production_messages_stay_at_the_variant_text() {
-        let gateway = AppError::Gateway(GatewayError::transport_for_test(Box::new(injected_io())));
-        assert_eq!(
-            render_message(&gateway, false),
-            "gateway transport error",
-            "the transport failure keeps its pre-split production message"
-        );
-    }
-
-    #[test]
-    fn debug_messages_append_the_source_chain() {
-        let gateway = AppError::Gateway(GatewayError::transport_for_test(Box::new(injected_io())));
-        assert_eq!(
-            render_message(&gateway, true),
-            "gateway transport error: injected disk failure"
-        );
-    }
-
-    /// Tests run under debug assertions, so the live envelope must
-    /// include the detail the debug side of the boundary promises, in
-    /// the exact message format.
-    #[cfg(debug_assertions)]
-    #[tokio::test]
-    async fn debug_builds_leak_detail_into_the_live_envelope() {
-        let response = AppError::Gateway(GatewayError::transport_for_test(Box::new(injected_io())))
-            .into_response();
-        let body = body_bytes(response).await;
-        let json: Value = serde_json::from_slice(&body).expect("the envelope is JSON");
-        assert_eq!(
-            json["error"]["message"],
-            "gateway transport error: injected disk failure"
         );
     }
 }

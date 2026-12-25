@@ -17,11 +17,8 @@ use tokio::time::timeout;
 /// produced in time answers 408.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Deadline for routes that relay a buffered gateway call: longer than the
-/// gateway client's own request timeout, so a stalled gateway surfaces as
-/// the relay's 502 with its failure shape rather than a blunt 408 from the
-/// route deadline.
-pub const RELAY_DEADLINE: Duration = Duration::from_secs(35);
+/// Allow several batches of provider listings within a single HTTP refresh.
+pub const MODEL_DISCOVERY_DEADLINE: Duration = Duration::from_secs(35);
 
 /// The machine-readable wire code of a deadline-elapsed failure. Both UIs
 /// key on this string, so it is a wire contract.

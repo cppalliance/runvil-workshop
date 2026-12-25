@@ -33,19 +33,16 @@ workshop-plugin-bashkit.workspace = true
 # The web Plugin's dynamic library, which holds the web Pack
 # `runvil/web`. Like std's, it is here only so that Cargo builds it.
 workshop-plugin-web.workspace = true
-reqwest.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tokio-tungstenite.workspace = true
 tracing.workspace = true
 url.workspace = true
 # Workshop chat commands, typed events, transcripts and session table.
 workshop-agents.workspace = true
-workshop-gateway.workspace = true
 workshop-menu.workspace = true
 workshop-protocol.workspace = true
 workshop-registry.workspace = true
@@ -53,21 +50,20 @@ workshop-status.workspace = true
 workshop-support.workspace = true
 workshop-user-state.workspace = true
 workshop-workspace.workspace = true
-tempfile = { workspace = true, optional = true }
 
 [features]
 default = []
 test-fixtures = [
-    "dep:tempfile",
-    "workshop-gateway/test-fixtures",
     "workshop-support/test-fixtures",
     "workshop-workspace/test-fixtures",
 ]
 
 [dev-dependencies]
 workshop-server = { path = ".", features = ["test-fixtures"] }
+reqwest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+tokio-tungstenite.workspace = true
 tower.workspace = true
 
 # The build script bundles the UI with esbuild into OUT_DIR through the
@@ -78,7 +74,6 @@ build-ui = { path = "../../build-ui" }
 [lints]
 workspace = true
 
-# Not released through cargo-dist; the gateway is the only disted package
-# (see dist-workspace.toml).
+# The desktop app embeds this library.
 [package.metadata.dist]
 dist = false

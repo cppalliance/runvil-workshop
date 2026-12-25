@@ -4,9 +4,7 @@
    The palette tier of @workshop/look and the single source of truth for
    every visual value the Workshop family's UIs share: palette, type,
    spacing, radius, and the status bar's progress and LED effects. No
-   component stylesheet hardcodes a color or a themed length. The Gateway
-   config UI keeps its own copy in crates/shared-ui; edits here never
-   reach it.
+   component stylesheet hardcodes a color or a themed length.
 
    The surface, text, border, spacing, radius, shadow, and motion values
    mirror Cursor's dark theme (extracted from its workbench tokens), with

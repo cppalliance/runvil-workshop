@@ -8,7 +8,7 @@
 //!
 //! - Tier: feature; may depend on: `workshop-protocol`,
 //!   `workshop-registry`, `workshop-support`. Never on
-//!   `workshop-workspace`, `workshop-server`, or any `gateway-*` or
+//!   `workshop-workspace`, `workshop-server`, or any
 //!   `runvil-*` crate. `cargo test -p build-xtask` enforces the product
 //!   and container boundaries.
 //! - The SPA owns every value's schema.

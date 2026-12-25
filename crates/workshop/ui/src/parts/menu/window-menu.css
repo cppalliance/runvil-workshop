@@ -155,12 +155,6 @@
   color: var(--text);
 }
 
-/* The pending mark: an ellipsis on the profile a switch is loading,
-   muted where the settled check is not. */
-.ws-window-titlebar__item-check--pending {
-  color: var(--text-muted);
-}
-
 .ws-window-titlebar__separator {
   height: var(--ws-size-1);
   margin: var(--ws-size-5) 0;

@@ -208,7 +208,7 @@ function probeContent(panel) {
 
 check(
   "the core declares no panel type of its own",
-  !["tree", "editor", "config", "agent", "run"].some((type) => isPanelType(type)),
+  !["tree", "editor", "agent", "run"].some((type) => isPanelType(type)),
 );
 
 // --- Synthetic types, registered the way a feature contribution does ---------

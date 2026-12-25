@@ -12,16 +12,13 @@
 //! forge), and requires body-bearing requests to declare
 //! `application/json`, which forces a CORS preflight no cross-site page
 //! passes. WebSocket upgrades bypass Sec-Fetch in older browsers, so all
-//! three upgrade handlers additionally check the `Origin`. The `/ws` and
+//! upgrade handlers additionally check the `Origin`. The `/ws` and
 //! `/agents/ws` handlers use [`origin_allowed`]: an `Origin` header, when
 //! present, must be a loopback http(s) origin - which admits both the
 //! desktop app webview (it loads the workshop's own loopback URL) and a
 //! browser tab on the workshop's address, and refuses every foreign site.
-//! The `/v1/realtime` handler is stricter: a browser `Origin` must match
-//! the request's own authority, host and port. A request with no `Origin`
-//! is a native client, not a browser, and passes. `/health` and the UI
-//! assets stay outside the guard so the desktop app probe and heartbeat keep
-//! working.
+//! A request without an `Origin` belongs to a native client and passes.
+//! The local `/health` probe and UI assets stay outside the guard.
 //!
 //! The desktop app loads the UI as an External-origin Tauri webview, so
 //! the page's Content-Security-Policy is the server's to set via
@@ -46,22 +43,6 @@ use url::{Host, Url};
 
 use crate::error::AppError;
 
-/// Shares the common Content-Security-Policy directive prefix across the
-/// strict and self-frameable variants.
-macro_rules! csp_policy {
-    ($frame_ancestors:literal) => {
-        concat!(
-            "default-src 'self'; script-src 'self'; ",
-            "style-src 'self' 'unsafe-inline'; ",
-            "connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ",
-            "ws://localhost:* ws://[::1]:*; img-src 'self' data: blob: https:; ",
-            "worker-src 'self'; object-src 'none'; base-uri 'none'; ",
-            "frame-ancestors ",
-            $frame_ancestors,
-        )
-    };
-}
-
 /// The policy value, one header for every response.
 ///
 /// `img-src` keeps `https:` so model-written markdown can still render
@@ -71,24 +52,20 @@ macro_rules! csp_policy {
 /// emits inline `style` color attributes, which Chromium gates through
 /// the `style-src-attr` fallback to `style-src`. The directives that gate
 /// code execution and connections stay strict.
-const POLICY: &str = csp_policy!("'none'");
+const POLICY: &str = concat!(
+    "default-src 'self'; script-src 'self'; ",
+    "style-src 'self' 'unsafe-inline'; ",
+    "connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ",
+    "ws://localhost:* ws://[::1]:*; img-src 'self' data: blob: https:; ",
+    "worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+);
 
-/// The same policy with self-framing allowed, for the proxied config SPA
-/// only: the Gateway Config panel iframes `/gateway/config/` from the
-/// workshop window, and `frame-ancestors 'none'` makes Chromium refuse
-/// the frame outright ("refused to connect"). `'self'` admits the
-/// same-origin desktop app and still forbids every foreign framer.
-const POLICY_FRAMEABLE: &str = csp_policy!("'self'");
-
-/// Middleware stamping `Content-Security-Policy` on every response,
-/// including error envelopes. The proxied config SPA (`/gateway/config/`)
-/// receives the self-frameable variant; everything else forbids framing.
+/// Stamp every response, including error envelopes, with the same policy.
 pub(crate) async fn csp_header(request: Request, next: Next) -> Response {
-    let frameable = request.uri().path().starts_with("/gateway/config/");
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(if frameable { POLICY_FRAMEABLE } else { POLICY }),
+        HeaderValue::from_static(POLICY),
     );
     response
 }
@@ -226,7 +203,7 @@ mod tests {
 
     /// Fetches `uri` against the composed router and returns the response.
     async fn get(uri: &str) -> axum::response::Response {
-        let (state, _state_dir) = state_for("http://127.0.0.1:1");
+        let (state, _state_dir) = state_for();
         router(state)
             .oneshot(
                 Request::builder()
@@ -269,7 +246,7 @@ mod tests {
 
     #[tokio::test]
     async fn cross_site_requests_are_refused_and_health_stays_exempt() {
-        let (state, _state_dir) = state_for("http://127.0.0.1:1");
+        let (state, _state_dir) = state_for();
         let app = router(state);
         for path in ["/v1/models", "/ws", "/workspace/tree"] {
             let request = Request::builder()
@@ -310,13 +287,13 @@ mod tests {
         assert_eq!(
             response.status(),
             StatusCode::OK,
-            "/health stays exempt for the desktop app probe and heartbeat"
+            "/health stays exempt for the desktop app readiness probe"
         );
     }
 
     #[tokio::test]
     async fn a_dns_rebound_host_is_refused() {
-        let (state, _state_dir) = state_for("http://127.0.0.1:1");
+        let (state, _state_dir) = state_for();
         let app = router(state);
         // A rebound page's fetch arrives same-origin under Sec-Fetch with
         // any content type it likes; only Host betrays it.
@@ -350,7 +327,7 @@ mod tests {
 
     #[tokio::test]
     async fn post_bodies_must_declare_json() {
-        let (state, _state_dir) = state_for("http://127.0.0.1:1");
+        let (state, _state_dir) = state_for();
         let app = router(state);
         let dir = tempfile::TempDir::new().expect("tempdir");
         let body = serde_json::json!({ "path": dir.path() }).to_string();
@@ -411,7 +388,7 @@ mod tests {
     #[tokio::test]
     async fn ws_upgrades_enforce_the_origin_allowlist() {
         let state_dir = tempfile::TempDir::new().expect("tempdir");
-        let mut config = config_for("http://127.0.0.1:1", state_dir.path());
+        let mut config = config_for(state_dir.path());
         config.server.bind = "127.0.0.1:0".to_string();
         let server = crate::serve::spawn(config).expect("server spawns");
         let url = server.url().to_string();
@@ -450,22 +427,6 @@ mod tests {
                 .unwrap_or_else(|| panic!("{uri} is stamped with the policy"));
             assert_eq!(value, POLICY, "{uri} is stamped with the exact policy");
         }
-    }
-
-    #[tokio::test]
-    async fn the_proxied_config_spa_allows_self_framing() {
-        // The Gateway Config panel iframes `/gateway/config/` from the
-        // workshop window; `frame-ancestors 'none'` there makes Chromium
-        // refuse the frame ("refused to connect"). The gateway is
-        // unreachable in this fixture, so the answer is a 502 - the
-        // middleware stamps the header on error envelopes too, which is
-        // the point: the policy must not depend on the proxy's outcome.
-        let response = get("/gateway/config/").await;
-        let value = response
-            .headers()
-            .get(header::CONTENT_SECURITY_POLICY)
-            .expect("the proxied config route is stamped with the policy");
-        assert_eq!(value, POLICY_FRAMEABLE, "self-framing for the panel");
     }
 
     #[tokio::test]

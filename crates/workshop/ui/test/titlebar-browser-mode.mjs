@@ -54,9 +54,9 @@ await bootWorkbench("the title bar works in browser mode without ipc", async ({ 
     const toolLabels = [...titlebar.querySelectorAll(".ws-window-titlebar__tool")].map((button) =>
       button.getAttribute("aria-label"),
     );
-    if (toolLabels.join(",") !== "Toggle Primary Side Bar,Toggle Agents,Settings") {
+    if (toolLabels.join(",") !== "Toggle Primary Side Bar,Toggle Agents") {
       failures.push(
-        `title bar toolbars are "${toolLabels.join(",")}", expected "Toggle Primary Side Bar,Toggle Agents,Settings"`,
+        `title bar toolbars are "${toolLabels.join(",")}", expected "Toggle Primary Side Bar,Toggle Agents"`,
       );
     }
     if (titlebar.querySelector(".ws-command-center__folder") === null) {

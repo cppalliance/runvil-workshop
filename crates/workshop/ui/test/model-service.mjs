@@ -52,6 +52,7 @@ await assertNoLeaks(lifecycle, () => {
     const service = new ModelService((id) => (sent.push(id), true));
     check("a new service starts with an empty catalog", service.models.length === 0);
     check("a new service starts with no selection", service.current === "");
+    check("chat waits for the first server snapshot", service.chatReady === false);
     service.setModels([{ id: "alpha", description: "the alpha model" }, { id: "beta" }]);
     check("setModels records the catalog", ids(service.models) === "alpha,beta");
     check("a new catalog leaves the selection untouched", service.current === "");
@@ -91,14 +92,14 @@ await assertNoLeaks(lifecycle, () => {
     const service = new ModelService((id) => (sent.push(id), true));
     const currents = [];
     service.onDidChangeCurrent((id) => currents.push(id));
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     check("applying a snapshot selection records it", service.current === "alpha");
     check("applying a snapshot selection fires the change event", currents.join("|") === "alpha");
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     check("re-applying the same selection fires nothing", currents.join("|") === "alpha");
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     check("a changed selection fires with the new id", currents.join("|") === "alpha|beta");
-    service.applySelected(null);
+    service.applySelected(null, false);
     check("a null selection clears the current model", service.current === "");
     check("clearing fires with the empty id", currents.join("|") === "alpha|beta|");
     check("apply never re-sends, so a snapshot cannot echo", sent.length === 0);
@@ -121,14 +122,20 @@ await assertNoLeaks(lifecycle, () => {
     service.setModels([]);
     check("an empty result still settles refresh", !service.refreshing);
     service.refresh();
-    service.applySelected("east/chat");
-    check("an early selection waits for its catalog", !service.hasSelectedModel);
+    service.applySelected("east/chat", true);
+    check("an early selection waits for its catalog", !service.chatReady);
     service.setModels([{ id: "east/chat" }, { id: "west/chat" }]);
-    check("the matching catalog makes the confirmed model available", service.hasSelectedModel);
+    check("the matching catalog makes the confirmed model available", service.chatReady);
+    const readiness = [];
+    service.onDidChangeCurrent(() => readiness.push(service.chatReady));
+    service.applySelected("east/chat", false);
+    service.applySelected("east/chat", false);
+    service.applySelected("east/chat", true);
+    check("readiness changes with the same model reach subscribers once", readiness.join() === "false,true");
     service.setModels([{ id: "west/chat" }]);
     check(
       "a replacement catalog waits for reconciliation even if the short names match",
-      !service.hasSelectedModel && service.current === "east/chat",
+      !service.chatReady && service.current === "east/chat",
     );
     check("each pending refresh settles once", states.join() === "true,false,true,false,true,false");
     service.dispose();
@@ -143,11 +150,11 @@ await assertNoLeaks(lifecycle, () => {
     const modelsSubscription = service.onDidChangeModels((models) => catalogs.push(ids(models)));
     const currentSubscription = service.onDidChangeCurrent((id) => currents.push(id));
     service.setModels([{ id: "alpha" }]);
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     modelsSubscription.dispose();
     currentSubscription.dispose();
     service.setModels([{ id: "gamma" }]);
-    service.applySelected("gamma");
+    service.applySelected("gamma", true);
     check("a disposed catalog subscription receives nothing", catalogs.join("|") === "alpha");
     check("a disposed selection subscription receives nothing", currents.join("|") === "alpha");
     check("state still updates after subscribers leave", service.current === "gamma");

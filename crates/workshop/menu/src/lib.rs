@@ -1,8 +1,7 @@
 //! workshop-menu - the server-owned Model menu subsystem: the workbench
 //! snapshot pushed to every `/ws` session as a `{"type":"workbench",...}`
-//! frame, the chat-capable model catalog channel rebroadcast as
-//! `{"type":"models",...}` frames, and the per-profile model memory
-//! persisted in the state directory.
+//! frame and the chat-capable model catalog channel rebroadcast as
+//! `{"type":"models",...}` frames.
 //!
 //! ## Invariants
 //!
@@ -15,9 +14,9 @@
 //!   a lagging session skips ahead - every push is a complete snapshot, so
 //!   an overwritten one loses nothing. Both buses retain the newest push,
 //!   so a session connecting later receives the current state immediately.
-//! - A refused mutation is a value returned to the caller, and a
-//!   missing, unreadable, or corrupt memory file means "no memory yet" -
-//!   logged and tolerated, never fatal.
+//! - Catalog refreshes preserve a listed selection and otherwise pick
+//!   the first chat model. Invalid picks return a [`MenuRefusal`] and
+//!   leave the current selection intact.
 
 pub mod catalog;
 mod handles;
@@ -25,4 +24,4 @@ pub mod menu;
 
 pub use catalog::{CatalogBus, ChatCatalog, is_chat_capable};
 pub use handles::{MenuHandles, MenuRegistrations, register};
-pub use menu::{MenuBus, MenuRefusal, SwitchOutcome};
+pub use menu::{MenuBus, MenuRefusal};

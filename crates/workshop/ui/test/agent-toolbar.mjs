@@ -130,7 +130,7 @@ await assertNoLeaks(lifecycle, async () => {
     const service = new ModelService(() => true);
     const toolbar = new AgentToolbar(service);
     document.body.appendChild(toolbar.element);
-    service.applySelected("alpha");
+    service.applySelected("alpha", true);
     check(
       "the picker reads the toolbar's model service",
       toolbar.element.querySelector(".ws-model-picker-trigger__label")?.textContent ===
@@ -185,7 +185,7 @@ await assertNoLeaks(lifecycle, async () => {
     service.onDidChangeCurrent(() => {
       serviceFired = true;
     });
-    service.applySelected("beta");
+    service.applySelected("beta", true);
     check(
       "a disposed toolbar leaves the borrowed model service alive",
       serviceFired === true,

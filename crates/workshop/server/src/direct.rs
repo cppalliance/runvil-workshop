@@ -142,7 +142,7 @@ impl Direct {
         result
     }
 
-    /// The menu pick overrides the saved default, including for Harness role resolution.
+    /// The menu pick overrides the saved default for both model and role selection.
     pub(crate) fn selected(&self, slug: &str) -> Result<(Arc<Broker>, ModelInfo), String> {
         let mut current = self.current();
         let catalog = current
@@ -171,7 +171,7 @@ impl Direct {
         Some(self.current().as_ref()?.as_ref().ok()?.default.clone())
     }
 
-    /// Replayed on reconnect even if a Gateway status replaced the startup error.
+    /// Replayed on reconnect even if another status replaced the startup error.
     pub(crate) fn failure(&self) -> Option<&'static str> {
         self.current().as_ref()?.as_ref().err().copied()
     }

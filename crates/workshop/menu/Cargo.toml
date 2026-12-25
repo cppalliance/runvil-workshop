@@ -7,17 +7,14 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-tracing.workspace = true
 workshop-protocol.workspace = true
 workshop-registry.workspace = true
 workshop-support.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

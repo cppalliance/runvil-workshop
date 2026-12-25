@@ -1,8 +1,9 @@
 // The TS half of the workshop-frame wire contract: every frame in the
 // shared fixture crates/workshop/protocol/tests/fixtures/workshop-frames.json
-// routes through WorkshopSocket unchanged (server-to-client), and every
-// frame the socket sends matches its fixture entry byte-for-byte as parsed
-// JSON (client-to-server). The Rust half is the fixture test in
+// routes through WorkshopSocket unchanged (server-to-client), and the
+// select_model request matches its fixture entry as parsed JSON. The
+// socket-only refresh_models request is covered by workbench-frames.mjs.
+// The Rust half is the fixture test in
 // crates/workshop/protocol/tests/it/workshop_frames.rs; both suites pin the
 // same case list, so a wire drift or a case added on one side fails the
 // other. Every inbound fixture frame also passes its protocol.ts guard, and
@@ -61,7 +62,6 @@ const CASES = [
   "models",
   "select_model",
   "status",
-  "switch_profile",
   "workbench",
 ];
 check(
@@ -190,10 +190,9 @@ await assertNoLeaks(lifecycle, async () => {
   // --- Client-to-server: each send matches its fixture entry --------------
 
   socket.selectModel(fixture.select_model.model);
-  socket.switchProfile(fixture.switch_profile.name);
   check(
-    "select_model and switch_profile sends match their fixture entries",
-    isDeepStrictEqual(wire.sent, [fixture.select_model, fixture.switch_profile]),
+    "model selection matches its fixture entry",
+    isDeepStrictEqual(wire.sent, [fixture.select_model]),
   );
   socket.dispose();
 });

@@ -26,17 +26,7 @@ import { JSDOM } from "jsdom";
 import { assertNoLeaks } from "./helpers/leak-check.mjs";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
-// The canonical Realtime fixtures Workshop owns, under the server's test
-// fixtures. The Gateway keeps its own copies.
-const fixtureDir = path.join(
-  testDir,
-  "..",
-  "..",
-  "server",
-  "tests",
-  "fixtures",
-  "realtime",
-);
+const fixtureDir = path.join(testDir, "fixtures", "realtime");
 const canonicalSequences = JSON.parse(
   await readFile(path.join(fixtureDir, "valid-sequences.json"), "utf8"),
 );

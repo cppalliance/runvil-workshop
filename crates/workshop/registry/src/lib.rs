@@ -6,9 +6,8 @@
 //! so the composition root never hand-wires what a subsystem can
 //! announce itself.
 //!
-//! The runtime links the subsystem-named seams carry: the gateway
-//! drives the menu through [`MenuPush`], and publishing a model catalog
-//! forces a menu reconcile through [`Push::push_models_catalog`].
+//! [`Push::push_models_catalog`] sends the catalog to the menu subsystem,
+//! which updates the picker and revalidates the selected model.
 //!
 //! ## Invariants
 //!
@@ -18,14 +17,10 @@
 //! - Every subsystem trait is sealed (a private empty supertrait), so
 //!   only this crate implements them: registrants plug in through the
 //!   adapters provided here, never by implementing a trait downstream.
-//! - Subsystem names live in the sealed traits ([`MenuSink`],
-//!   [`CatalogSink`], [`StatusChannel`], [`StatusSink`]) and in the
-//!   [`MenuPush`] struct behind
-//!   [`Push::menu`], the facade's one per-subsystem accessor; the
-//!   collections stay keyed by type, never by a per-subsystem field. A
-//!   new subsystem adds its trait and adapter here, a compose helper in
-//!   the server's composition root, and a [`Registry::require`] there
-//!   for its handle set.
+//! - Subsystem names live in the sealed traits ([`CatalogSink`],
+//!   [`StatusChannel`], [`StatusSink`]); the collections stay keyed by
+//!   type. The composition root uses [`Registry::require`] for each
+//!   subsystem's handle set.
 //! - An unregistered contribution is a graceful no-op, never an error:
 //!   consumers branch on `None` and continue degraded, and the [`Push`]
 //!   facade drops intents whose sink is unregistered. The composition
@@ -39,10 +34,10 @@ mod push;
 mod registry;
 mod traits;
 
-pub use push::{MenuPush, Push};
+pub use push::Push;
 pub use registry::{MissingContribution, Registration, Registry};
 pub use traits::{
-    BackgroundTask, BackgroundTaskAdapter, CatalogSink, CatalogSinkAdapter, MenuSink,
-    MenuSinkAdapter, RouteRegistrar, RouteRegistrarAdapter, ShutdownHandle, StatusChannel,
-    StatusChannelAdapter, StatusSink, StatusSinkAdapter,
+    BackgroundTask, BackgroundTaskAdapter, CatalogSink, CatalogSinkAdapter, RouteRegistrar,
+    RouteRegistrarAdapter, ShutdownHandle, StatusChannel, StatusChannelAdapter, StatusSink,
+    StatusSinkAdapter,
 };

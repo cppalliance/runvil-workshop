@@ -1,21 +1,16 @@
 //! `workshop.toml` loading: TOML parsing, `${VAR}` environment
 //! interpolation, and defaults.
 //!
-//! Interpolation follows the runvil convention (gateway-config CFG-007):
-//! the TOML is parsed first and only string *values* are interpolated, so
+//! TOML is parsed first and only string *values* are interpolated, so
 //! `${VAR}` inside comments or keys is never expanded and an interpolated
 //! value containing a quote, backslash, or newline cannot corrupt the
 //! document. `$$` is a literal `$`. An unset variable interpolates to the
-//! empty string: an empty `gateway.base_url` leaves the endpoint to
-//! resolution (it attaches through the gateway discovery file or fails
-//! plainly), and an empty `gateway.api_key` omits the `Authorization`
-//! header. In `agents.mounts`, an unset or empty variable fails the load
-//! instead.
+//! empty string. In `agents.mounts`, an unset or empty variable fails
+//! the load instead.
 
 use std::collections::HashSet;
 use std::env::{self, VarError};
 use std::error::Error;
-use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,11 +25,9 @@ pub const DEFAULT_ADDR: &str = "127.0.0.1:7910";
 pub const DEFAULT_CONFIG_PATH: &str = "workshop.toml";
 
 /// Workshop server configuration loaded from `workshop.toml`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Connection settings for the Runvil gateway.
-    pub gateway: GatewayConfig,
     /// HTTP server settings.
     #[serde(default)]
     pub server: ServerConfig,
@@ -97,8 +90,6 @@ impl Config {
             path: path.map(Path::to_path_buf),
             source: Box::new(source),
         })?;
-        // An empty `gateway.base_url` is kept as-is: it is the not-explicit
-        // signal endpoint resolution reads, so no default is filled here.
         // The path-shaped defaults anchor beside the config file. A config
         // parsed from a string has no file, so the anchor degrades to the
         // working directory.
@@ -117,28 +108,6 @@ impl Config {
         if self.server.state_dir.as_os_str().is_empty() {
             self.server.state_dir = anchor.to_path_buf();
         }
-    }
-}
-
-/// Gateway connection settings: where the gateway listens and how to
-/// authenticate to it.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
-pub struct GatewayConfig {
-    /// Base URL of the gateway, for example `http://127.0.0.1:8081`. Empty
-    /// leaves the endpoint to resolution: it attaches through the gateway
-    /// discovery file, or fails plainly when no live file exists.
-    pub base_url: String,
-    /// Bearer key for the gateway API; supports `${VAR}` interpolation.
-    pub api_key: String,
-}
-
-// Manual so the bearer key is never written to logs.
-impl fmt::Debug for GatewayConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GatewayConfig")
-            .field("base_url", &self.base_url)
-            .field("api_key", &"<redacted>")
-            .finish()
     }
 }
 

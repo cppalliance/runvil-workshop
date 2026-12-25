@@ -27,11 +27,8 @@ use serde_json::json;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use workshop_server::fixtures::{state_with_direct, state_with_gateway};
-use workshop_server::{
-    AgentsConfig, AppState, Config, GatewayConfig, ResolvedGateway, ServerConfig, ServerHandle,
-    router,
-};
+use workshop_server::fixtures::state_with_direct;
+use workshop_server::{AgentsConfig, AppState, Config, ServerConfig, ServerHandle, router};
 
 /// How long one frame read may take before the test fails: generous enough
 /// for a slow CI runner, far below any test's own deadline.
@@ -122,30 +119,15 @@ pub(crate) struct TestServer {
 }
 
 impl TestServer {
-    /// Spawns the server against the gateway at `gateway_base_url` over a
-    /// fresh state directory. Discovery is bypassed: a test never
-    /// consults the real run directory.
-    pub(crate) fn spawn(gateway_base_url: &str) -> Self {
-        Self::spawn_in(gateway_base_url, tempfile::TempDir::new().expect("tempdir"))
+    /// Start the full serving loop with an isolated state directory.
+    pub(crate) fn spawn() -> Self {
+        Self::spawn_in(tempfile::TempDir::new().expect("tempdir"))
     }
 
-    /// Spawns the server against the gateway at `gateway_base_url` over
-    /// `state_dir`, which the fixture then owns: the relaunch seam, fed
-    /// by [`TestServer::shutdown_keeping_state_dir`] of a previous
-    /// server.
-    pub(crate) fn spawn_in(gateway_base_url: &str, state_dir: tempfile::TempDir) -> Self {
-        let config = Config {
-            gateway: GatewayConfig {
-                base_url: gateway_base_url.to_string(),
-                api_key: "test-key".to_string(),
-            },
-            server: ServerConfig {
-                bind: "127.0.0.1:0".to_string(),
-                state_dir: state_dir.path().to_path_buf(),
-            },
-            agents: AgentsConfig::default(),
-        };
-        let handle = workshop_server::fixtures::spawn(config).expect("the workshop server spawns");
+    /// Reuse the directory returned by [`TestServer::shutdown_keeping_state_dir`].
+    pub(crate) fn spawn_in(state_dir: tempfile::TempDir) -> Self {
+        let handle = workshop_server::spawn(test_config(state_dir.path()))
+            .expect("the workshop server spawns");
         Self {
             handle: Some(handle),
             state_dir: Some(state_dir),
@@ -171,8 +153,7 @@ impl TestServer {
             .expect("the state dir is held until shutdown")
     }
 
-    /// The `ws://` URL of `path` on this server, for example `/ws` or
-    /// `/v1/realtime`.
+    /// The `ws://` URL of `path` on this server.
     pub(crate) fn ws_url(&self, path: &str) -> String {
         let url = self
             .handle
@@ -195,18 +176,6 @@ impl TestServer {
                 .url()
         )
     }
-
-    /// Atomically replaces the local sidecar endpoint and bearer used by
-    /// every gateway-dependent Workshop path.
-    pub(crate) fn replace_gateway(&self, gateway_base_url: &str, api_key: &str) {
-        let updater = self
-            .handle
-            .as_ref()
-            .expect("the handle is held until drop")
-            .gateway_updater();
-        workshop_server::fixtures::replace_gateway(&updater, gateway_base_url, api_key)
-            .expect("the replacement endpoint publishes");
-    }
 }
 
 impl Drop for TestServer {
@@ -218,35 +187,22 @@ impl Drop for TestServer {
     }
 }
 
-// The crate's own fixture, shared here instead of duplicated: binds a mock
-// gateway on a free loopback port and returns its base URL.
-pub(crate) use workshop_server::fixtures::spawn_gateway;
-
-/// The configuration a router-level test composes state from: the
-/// gateway at `gateway_base_url` under the fixture bearer, state in
-/// `state_dir`, and the default chat settings.
-pub(crate) fn test_config(gateway_base_url: &str, state_dir: &Path) -> Config {
+/// Each test owns its loopback port and its state directory.
+pub(crate) fn test_config(state_dir: &Path) -> Config {
     Config {
-        gateway: GatewayConfig {
-            base_url: gateway_base_url.to_string(),
-            api_key: "test-key".to_string(),
-        },
         server: ServerConfig {
+            bind: "127.0.0.1:0".into(),
             state_dir: state_dir.to_path_buf(),
-            ..ServerConfig::default()
         },
         agents: AgentsConfig::default(),
     }
 }
 
 /// Composes state from `config` and binds the full workshop router over
-/// it, returning the state and the server's `ws://` base URL. Discovery
-/// is bypassed: a test never consults the real run directory. The
-/// router is bound without the serving loop, so no registered task runs
-/// unless the test spawns it.
+/// it without starting background tasks. The fixture build uses an
+/// empty credential store.
 pub(crate) async fn spawn_router(config: &Config) -> (AppState, String) {
-    let gateway = ResolvedGateway::from_config(&config.gateway);
-    let state = state_with_gateway(config, &gateway).expect("state builds in tests");
+    let state = AppState::new(config).expect("state builds in tests");
     let base = serve_router(&state).await;
     (state, base)
 }
@@ -258,15 +214,14 @@ pub(crate) async fn serve_router(state: &AppState) -> String {
     format!("ws://{addr}")
 }
 
-/// Chat has a separate provider endpoint. Keep Gateway controls pointed at
-/// a different, unused loopback port so they cannot serve a chat request.
+/// Chat tests use the same three native Plugins as the desktop program.
 pub(crate) fn chat_config(state_dir: &Path) -> Config {
-    let mut config = test_config("http://127.0.0.1:1", state_dir);
+    let mut config = test_config(state_dir);
     config.agents.plugins = Some(plugin_dir());
     config
 }
 
-const PROVIDER_KEY: &str = "mock-direct-key";
+pub(crate) const PROVIDER_KEY: &str = "mock-direct-key";
 
 /// Start the full router with an in-memory login and real model discovery.
 pub(crate) async fn spawn_direct_router(config: &Config, base_url: &str) -> (AppState, String) {
@@ -301,8 +256,8 @@ pub(crate) async fn spawn_provider(models: MethodRouter, completions: MethodRout
         .route("/v1/models", models)
         .route("/v1/chat/completions", completions)
         .layer(middleware::from_fn(authorize_provider));
-    let (addr, _task) = workshop_support::fixtures::serve(provider).await;
-    format!("http://{addr}/v1")
+    let origin = workshop_server::fixtures::spawn_provider(provider).await;
+    format!("{origin}/v1")
 }
 
 /// The provider lists upstream names. Workshop adds the route prefix.

@@ -1,5 +1,5 @@
-// Browser Realtime transcription service, pinned to the canonical wire
-// fixtures shared with the Rust implementation. Run: node test/stt-stream.mjs
+// Browser Realtime transcription service, pinned to the frozen UI wire
+// fixtures. Run: node test/stt-stream.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mock } from "node:test";
@@ -10,9 +10,7 @@ import { JSDOM } from "jsdom";
 import { assertNoLeaks } from "./helpers/leak-check.mjs";
 
 const uiDir = path.dirname(fileURLToPath(import.meta.url));
-// Workshop's own copy of the canonical wire fixtures, beside the Rust test
-// that reads the same files, the way `agent-frames.json` is shared.
-const fixtures = path.join(uiDir, "..", "..", "server", "tests", "fixtures", "realtime");
+const fixtures = path.join(uiDir, "fixtures", "realtime");
 const bundle = await esbuild.build({
   stdin: {
     contents: `
@@ -1452,7 +1450,7 @@ await assertNoLeaks(lifecycle, async () => {
     const service = withLowerBoundJitter(() => new RealtimeTranscriptionService({
       socket: () => {
         attempts += 1;
-        throw new Error("gateway is still starting");
+        throw new Error("speech service is still starting");
       },
     }));
 
@@ -1492,7 +1490,7 @@ await assertNoLeaks(lifecycle, async () => {
       socket: (url) => {
         attempts += 1;
         if (attempts === 1) {
-          throw new Error("gateway is still starting");
+          throw new Error("speech service is still starting");
         }
         const socket = new ScriptedSocket(url);
         sockets.push(socket);

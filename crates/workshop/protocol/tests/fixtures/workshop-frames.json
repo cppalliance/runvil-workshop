@@ -10,13 +10,8 @@
     "activity": "general",
     "busy": false
   },
-  "switch_profile": { "type": "switch_profile", "name": "beta" },
   "workbench": {
     "type": "workbench",
-    "profiles": ["main", "coding"],
-    "active": "main",
-    "switching": null,
-    "switch_in_flight": false,
     "selected": "test-model",
     "chat_ready": true
   }

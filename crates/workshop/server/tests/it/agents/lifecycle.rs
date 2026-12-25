@@ -47,13 +47,8 @@ async fn two_sessions_do_not_cross_talk() {
 }
 
 #[tokio::test]
-async fn status_frames_fire_in_order_and_a_completed_reply_resets_the_backoff() {
-    let (base, _dir, state) = spawn_agent_server().await;
-    // The backoff stands escalated, as after an outage; the completed
-    // reply is the useful work that returns it to base.
-    let _ = state.backoff().next_delay();
-    let _ = state.backoff().next_delay();
-    assert!(state.backoff().is_escalated_for_test());
+async fn status_frames_follow_the_direct_turn_from_dispatch_to_idle() {
+    let (base, _dir, _state) = spawn_agent_server().await;
 
     // Status updates arrive on the main `/ws` socket as unsolicited frames.
     let mut status = JsonSocket::connect(&format!("{base}/ws")).await;
@@ -86,10 +81,7 @@ async fn status_frames_fire_in_order_and_a_completed_reply_resets_the_backoff() 
         })
         .await;
     assert_eq!(idle["activity"], "general");
-    assert!(
-        !state.backoff().is_escalated_for_test(),
-        "a completed reply records useful work and resets the backoff"
-    );
+    assert_eq!(idle["busy"], false);
     socket.close().await;
     status.close().await;
 }

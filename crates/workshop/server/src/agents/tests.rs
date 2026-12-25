@@ -16,7 +16,7 @@ use runvil_vfs::{Origin, VfsError, VfsRef};
 use serde_json::{Value, json};
 use workshop_agents::{ChatEvent, Conversation, ConversationId, SessionState};
 use workshop_registry::Registry;
-use workshop_support::{MountConfig, ReconnectBackoff};
+use workshop_support::MountConfig;
 use workshop_tools::Tools;
 
 use super::{
@@ -181,9 +181,9 @@ async fn the_server_snapshots_mcp_settings_and_each_namespace_reaches_the_model(
         }
     });
     let (dir, path) = mcp_file(&document.to_string());
-    let mut config = config_for("http://127.0.0.1:1", dir.path());
+    let mut config = config_for(dir.path());
     config.agents.mcp = Some(path.clone());
-    let sessions = AgentSessions::new(&config, Registry::new(), ReconnectBackoff::new());
+    let sessions = AgentSessions::new(&config, Registry::new());
     std::fs::write(path, "{}").expect("change the fixture after startup");
     let inner = &sessions.inner;
     assert_eq!(inner.mcp_servers, document["mcpServers"]);
@@ -567,7 +567,7 @@ async fn ready(chat: &Conversation) {
 
 #[tokio::test]
 async fn launch_holds_its_conversation_before_returning() {
-    let (state, _dir) = state_for("http://127.0.0.1:1");
+    let (state, _dir) = state_for();
     let sessions = state.agents();
 
     let (conversation, _receivers, hold) = sessions.launch().expect("launch succeeds");
@@ -599,7 +599,7 @@ async fn launch_holds_its_conversation_before_returning() {
 
 #[tokio::test]
 async fn shutdown_drains_attached_and_detached_chats_waiting_for_input() {
-    let (state, _dir) = state_for("http://127.0.0.1:1");
+    let (state, _dir) = state_for();
     let sessions = state.agents();
     let (attached, _, _hold) = sessions.launch().expect("chat launches");
     let (detached, _, hold) = sessions.launch().expect("chat launches");
@@ -617,7 +617,7 @@ async fn shutdown_drains_attached_and_detached_chats_waiting_for_input() {
 
 #[tokio::test]
 async fn discarding_unknown_valid_id_does_not_broadcast_list_change() {
-    let (state, _dir) = state_for("http://127.0.0.1:1");
+    let (state, _dir) = state_for();
     let sessions = state.agents();
     let lists = sessions.subscribe_lists();
     let id = ConversationId::fresh();

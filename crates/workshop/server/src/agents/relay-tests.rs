@@ -1,4 +1,4 @@
-//! The HTTP refresh and socket picker must agree even when the Gateway is down.
+//! The HTTP refresh and socket picker share the direct catalog.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -34,9 +34,9 @@ async fn http_refresh_publishes_only_direct_chat_models() {
             Json(json!({"data":[{"id":"team/model","private":"mock-direct-key"}]}))
         }),
     );
-    let root = fixtures::spawn_gateway(upstream).await;
+    let root = fixtures::spawn_provider(upstream).await;
     let dir = tempfile::TempDir::new().unwrap();
-    let config = config_for("http://127.0.0.1:1", dir.path());
+    let config = config_for(dir.path());
     let state = fixtures::state_with_direct(&config, &format!("{root}/v1"), "mock-direct-key")
         .await
         .unwrap();
@@ -44,7 +44,6 @@ async fn http_refresh_publishes_only_direct_chat_models() {
         state.menu().latest().unwrap().selected_model.as_deref(),
         Some("openai/team/model")
     );
-    state.health().publish(false);
     state
         .menu()
         .set_selected("openai-responses/team/model")
@@ -67,7 +66,7 @@ async fn http_refresh_publishes_only_direct_chat_models() {
 
 #[tokio::test]
 async fn empty_fixture_handles_login_and_socket_retry_without_os_credentials() {
-    let (state, _dir) = state_for("http://127.0.0.1:1");
+    let (state, _dir) = state_for();
     let (status, body) = refresh(&state).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "models_unavailable");
@@ -75,8 +74,8 @@ async fn empty_fixture_handles_login_and_socket_retry_without_os_credentials() {
     assert!(message.contains("runvil login") && message.contains("Refresh models"));
     assert!(!state.menu().latest().unwrap().chat_ready);
 
-    // Keep the registration guards alive as the real serving loop does.
-    let (addr, _task) = workshop_support::fixtures::serve(router(state.clone())).await;
+    // The router owns the final state handle, including the registration guards.
+    let (addr, _task) = workshop_support::fixtures::serve(router(state)).await;
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
         .await
         .unwrap();

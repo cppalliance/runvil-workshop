@@ -21,7 +21,6 @@ type Tiered = (&'static str, &'static str);
 
 /// Tier 0: vocabulary crates. No internal `workshop-*` dependencies.
 const VOCABULARY: &[Tiered] = &[
-    ("workshop-gateway-discovery", "gateway-discovery"),
     ("workshop-protocol", "protocol"),
     ("workshop-registry", "registry"),
     ("workshop-support", "support"),
@@ -36,7 +35,6 @@ const PLUGINS: &[Tiered] = &[
 ];
 /// Tier 1: domain services. Depend on vocabulary crates only.
 const SERVICES: &[Tiered] = &[
-    ("workshop-gateway", "gateway"),
     ("workshop-menu", "menu"),
     ("workshop-status", "status"),
     ("workshop-tools", "tools"),

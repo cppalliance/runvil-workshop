@@ -243,7 +243,7 @@ export async function bootWorkbench(name, run, options = {}) {
   globalThis.AudioContext = FakeAudioContext;
   globalThis.AudioWorkletNode = FakeAudioWorkletNode;
 
-  // The workbench state (models, profiles, selection) arrives only over
+  // The workbench state (models, selection, readiness) arrives only over
   // the socket, so a booted workbench fetches nothing but the two UI-state
   // buckets the composition root preloads (scripted per `options.uiState`)
   // and the Workshop tree's roots listing (answered empty: no grants yet).
@@ -430,8 +430,7 @@ export async function bootWorkbench(name, run, options = {}) {
     });
   }
 
-  // Pushes a models frame, as the server does when the gateway returns
-  // after an outage.
+  // Pushes a complete catalog, as the server does after discovery.
   function emitModels(models) {
     wsSocket()?.onmessage?.({ data: JSON.stringify({ type: "models", models }) });
   }
@@ -443,10 +442,6 @@ export async function bootWorkbench(name, run, options = {}) {
     wsSocket()?.onmessage?.({
       data: JSON.stringify({
         type: "workbench",
-        profiles: [],
-        active: null,
-        switching: null,
-        switch_in_flight: false,
         selected: "test-model",
         chat_ready: true,
         ...overrides,

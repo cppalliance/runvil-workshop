@@ -13,7 +13,7 @@ use crate::common::{spawn_router, test_config};
 #[tokio::test]
 async fn a_stalled_save_answers_the_json_408_through_the_full_router() {
     let state_dir = tempfile::TempDir::new().expect("tempdir");
-    let (state, base) = spawn_router(&test_config("http://127.0.0.1:1", state_dir.path())).await;
+    let (state, base) = spawn_router(&test_config(state_dir.path())).await;
     let workspace = state
         .registry()
         .require::<Workspace>()
