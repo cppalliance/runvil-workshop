@@ -492,7 +492,7 @@ async fn health() -> impl IntoResponse {
 pub fn router(state: AppState) -> Router {
     let registrars = state.registry().routes();
     let mut api = Router::new()
-        .merge(routes::realtime::routes(state.clone()))
+        // .merge(routes::realtime::routes(state.clone()))
         .merge(routes::gateway_config::routes(state))
         .merge(with_deadline(routes::prompts::routes(), DEFAULT_DEADLINE));
     // The subsystems' routes merge in registration order; an empty

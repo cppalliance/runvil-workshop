@@ -2,7 +2,7 @@
 // error frames set the bar text and description tooltip, error frames style
 // the text and the styling clears on the next info frame, and debug frames
 // are internal instrumentation that must not touch either. Busy: a busy
-// frame shows the barberpole beside the recording+activity LED indicators
+// frame shows the barberpole beside the activity LED's indicators
 // group, which stays visible; a non-busy frame hides the barberpole; debug
 // frames never disturb it. Local: a status-bar error raises an error toast
 // and leaves the bar's text alone.
@@ -55,7 +55,7 @@ await bootWorkbench("status frames render into the bar", async (ctx) => {
   });
   if (barberpoleEl.hidden) failures.push("a busy frame did not reveal the barberpole");
   if (indicatorsEl.hidden) {
-    failures.push("the recording and activity LED group hid while the barberpole is showing");
+    failures.push("the indicators group hid while the barberpole is showing");
   }
   emitStatus({
     label: "Downloading model",
@@ -70,7 +70,7 @@ await bootWorkbench("status frames render into the bar", async (ctx) => {
   emitStatus({ label: "Download complete", description: "ready" });
   if (!barberpoleEl.hidden) failures.push("a non-busy frame did not hide the barberpole");
   if (indicatorsEl.hidden) {
-    failures.push("the recording and activity LED group hid when busy cleared");
+    failures.push("the indicators group hid when busy cleared");
   }
 
   // A local error is a toast on the shared stack, not red bar text: the

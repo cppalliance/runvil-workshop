@@ -1,3 +1,8 @@
+import { test } from "node:test";
+
+test.skip("agent dictation integration awaits the speech port");
+
+/* Restore this suite when AgentSessionView mounts dictation again.
 // Dictation on the agent session's chat box (src/parts/agent/agent-session-view.ts
 // embedding src/parts/chatbox/chat-box.ts and mounting src/parts/stt/stt.ts),
 // driven through the real AgentSessionService over a scripted wire,
@@ -1857,3 +1862,4 @@ if (failures.length > 0) {
 }
 console.log("agent-stt: all assertions passed");
 process.exit(0);
+*/

@@ -5,9 +5,10 @@
 import { registerPanelFactory } from "@workshop/platform/panel-registry";
 import { MODEL_SERVICE } from "../../services/model-service";
 import { getServiceOrNull } from "@workshop/platform/service-registry";
-import { SPEECH_CAPTURE } from "../../services/speech-capture";
+import { STATUS_BAR } from "@workshop/platform/status-bar";
 import type { IDisposable } from "@workshop/platform/lifecycle";
-import { STT_STATUS } from "../../services/stt-status";
+// import { SPEECH_CAPTURE } from "../../services/speech-capture";
+// import { STT_STATUS } from "../../services/stt-status";
 import { closeDuplicateChatOf, openChats } from "./agent-commands";
 import { AgentPanel } from "./agent-panel";
 import { markdownReady } from "./markdown-render";
@@ -38,9 +39,10 @@ export async function register(): Promise<IDisposable> {
     "agent",
     () =>
       new AgentPanel(
-        getServiceOrNull(STT_STATUS) ?? undefined,
+        // getServiceOrNull(STT_STATUS) ?? undefined,
+        getServiceOrNull(STATUS_BAR) ?? undefined,
         getServiceOrNull(MODEL_SERVICE) ?? undefined,
-        getServiceOrNull(SPEECH_CAPTURE) ?? undefined,
+        // getServiceOrNull(SPEECH_CAPTURE) ?? undefined,
         closeDuplicateChatOf,
         openChats,
       ),

@@ -1,13 +1,9 @@
-// The mic meter, recording LED, and activity LED stand in one indicators
-// group beside the barberpole, never behind it: the bar reads barberpole,
-// meter, recording LED, activity LED; a busy frame shows the barberpole
-// and leaves the group and both LEDs visible, the barberpole precedes the
-// group in DOM order, and a non-busy frame hides the barberpole alone.
+// The activity LED stays visible beside the barberpole, even on busy frames.
 // Run: node test/barberpole-beside-indicators.mjs (after `npm run build`).
 import { bootWorkbench } from "./helpers/boot.mjs";
 
-await bootWorkbench("the barberpole shows beside the recording and activity LEDs", async (ctx) => {
-  const { emitStatus, barberpoleEl, indicatorsEl, recEl, ledEl, failures } = ctx;
+await bootWorkbench("the barberpole shows beside the activity LED", async (ctx) => {
+  const { emitStatus, barberpoleEl, indicatorsEl, ledEl, failures } = ctx;
   if (!indicatorsEl) {
     failures.push("status bar indicators group missing");
     return;
@@ -30,8 +26,9 @@ await bootWorkbench("the barberpole shows beside the recording and activity LEDs
     failures.push("something sits between the barberpole and the indicators group");
   }
   const reading = [...indicatorsEl.children].map((el) => el.dataset.indicator).join(",");
-  if (reading !== "mic-meter,recording,activity") {
-    failures.push(`the indicators group reads ${reading}, not mic-meter,recording,activity`);
+  // Dictation port: the original order was "mic-meter,recording,activity".
+  if (reading !== "activity") {
+    failures.push(`expected only the activity indicator, got ${reading}`);
   }
 
   emitStatus({
@@ -44,10 +41,10 @@ await bootWorkbench("the barberpole shows beside the recording and activity LEDs
     failures.push("a busy frame did not reveal the barberpole");
   }
   if (indicatorsEl.hidden) {
-    failures.push("a busy frame hid the recording and activity LED group");
+    failures.push("a busy frame hid the indicators group");
   }
-  if (recEl.hidden || ledEl.hidden) {
-    failures.push("a busy frame hid an LED individually");
+  if (ledEl.hidden) {
+    failures.push("a busy frame hid the activity LED");
   }
 
   emitStatus({ label: "Download complete", description: "ready" });
@@ -55,6 +52,6 @@ await bootWorkbench("the barberpole shows beside the recording and activity LEDs
     failures.push("a non-busy frame did not hide the barberpole");
   }
   if (indicatorsEl.hidden) {
-    failures.push("a non-busy frame hid the recording and activity LED group");
+    failures.push("a non-busy frame hid the indicators group");
   }
 });

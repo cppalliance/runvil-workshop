@@ -1,3 +1,52 @@
+// Exercise the bundled composer with the browser audio APIs available.
+import assert from "node:assert/strict";
+import { bootWorkbench } from "./helpers/boot.mjs";
+
+await bootWorkbench("typed chat sends and stops without activating speech", async (ctx) => {
+  const { agentPanel, agentsSocket, emitAgent, registeredServiceIds, sttSockets, mediaRequests, window } = ctx;
+  const socket = agentsSocket();
+  if (socket.readyState !== ctx.FakeWebSocket.OPEN) {
+    await new Promise((resolve) => socket.addEventListener("open", resolve));
+  }
+  emitAgent({ type: "agent_session", session: "s1", agent: "chat" });
+  emitAgent({
+    type: "agent_event",
+    index: 0,
+    event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" },
+  });
+
+  assert.equal(registeredServiceIds().includes("workshop.speechCapture"), false);
+  assert.equal(registeredServiceIds().includes("workshop.sttStatus"), false);
+  assert.equal(agentPanel.querySelector(".ws-stt-live, [data-mic], [aria-label='Push to talk']"), null);
+  const input = agentPanel.querySelector(".ws-prompt-input__editor");
+  const action = agentPanel.querySelector(".ws-agent-session__action");
+  assert.equal(action.getAttribute("aria-label"), "Send");
+  assert.equal(action.disabled, true);
+  action.click();
+  const shortcut = () => input.dispatchEvent(new window.KeyboardEvent("keydown", {
+    key: " ", code: "Space", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+  }));
+  assert.equal(shortcut(), true, "the empty composer leaves Ctrl+Shift+Space unclaimed");
+  input.editor.commands.insertContent("typed message");
+  assert.equal(shortcut(), true, "a draft leaves Ctrl+Shift+Space unclaimed");
+  assert.equal(action.disabled, false);
+  const sentBefore = socket.sent.length;
+  action.click();
+  assert.equal(input.textContent, "");
+  assert.equal(action.getAttribute("aria-label"), "Stop");
+  action.click();
+  assert.deepEqual(socket.sent.slice(sentBefore).map((data) => JSON.parse(data)), [
+    { type: "input_response", text: "typed message" },
+    { type: "cancel" },
+  ]);
+  assert.equal(action.getAttribute("aria-label"), "Send");
+  assert.equal(action.disabled, true);
+  await ctx.sleep(0);
+  assert.equal(sttSockets().length, 0, "chat opened a Realtime socket");
+  assert.equal(mediaRequests.length, 0, "chat requested microphone access");
+});
+
+/* Restore these integration scenarios with the dictation port.
 // Dictation on the booted workbench: the mic mounts on the agent session's
 // input, negotiates the Realtime hypothesis extension, names a missing
 // wait on the real status bar, lights the real recording LED for a live
@@ -386,3 +435,4 @@ if (scenarioFlag) {
   }
   process.exit(failed === 0 ? 0 : 1);
 }
+*/

@@ -43,18 +43,19 @@ try {
 
   // One marker class per lazy feature directory: a class that only that
   // directory's colocated stylesheet defines. The chat box is reached
-  // through the agent directory's lazy import; its mic rules (the former
-  // stt marker) live in chatbox/chat-box.css, and stt/stt.css defines no
-  // class of its own today.
+  // through the agent directory's lazy import.
   const markers = {
     agent: "ws-agent-session",
-    chatbox: "ws-stt-mic--recording",
+    chatbox: "ws-prompt-input__editor",
     editor: "ws-editor-panel",
     gateway: "ws-gateway-config-panel",
     run: "ws-run-panel",
   };
 
   const failures = [];
+  if (css.includes(".ws-stt-mic") || css.includes('[data-state="mic"]')) {
+    failures.push("the entry stylesheet still includes microphone controls");
+  }
   for (const [directory, marker] of Object.entries(markers)) {
     if (!css.includes(`.${marker}`)) {
       failures.push(`the entry stylesheet is missing .${marker} (the ${directory} directory's CSS)`);

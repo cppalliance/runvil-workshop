@@ -6,4 +6,4 @@
 
 pub(crate) mod gateway_config;
 pub(crate) mod prompts;
-pub(crate) mod realtime;
+// pub(crate) mod realtime;

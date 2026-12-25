@@ -98,15 +98,15 @@ export interface ChatBoxProps {
    * blocker. `idle`: disabled. `stop`: the agent is generating - over an
    * empty box the button becomes Stop and emits `stop`, once the box holds
    * text it is the send arrow and emits `send`, as Enter does, and the
-   * placeholder reads "Add a follow-up". With an empty box and no `stop`,
-   * the same button is the mic.
+   * placeholder reads "Add a follow-up". Otherwise an empty box shows
+   * a disabled Send button.
    */
   readonly action?: "send" | "send-blocked" | "stop" | "idle";
-  /**
+  /*
    * The mic's state, shown on the action button while the box is empty (or
    * recording); default "idle".
-   */
   readonly mic?: "idle" | "recording" | "blocked";
+  */
   /** The agent mode that picks the action button's fill; default "agent". */
   readonly mode?: ChatBoxMode;
   // construction-only
@@ -172,9 +172,9 @@ export type ChatBoxEvent =
   | { readonly type: "command"; readonly command: ChipRef; readonly args: string }
   | { readonly type: "stop" }
   | { readonly type: "retry" }
-  | { readonly type: "cancel" }
-  | { readonly type: "mic-press" }
-  | { readonly type: "mic-release" };
+  | { readonly type: "cancel" };
+  // | { readonly type: "mic-press" }
+  // | { readonly type: "mic-release" };
 
 /** The owning part's event sink. */
 export type ChatBoxEventSink = (event: ChatBoxEvent) => void;
@@ -182,7 +182,7 @@ export type ChatBoxEventSink = (event: ChatBoxEvent) => void;
 /**
  * The imperative surface. A structural superset of dictation's
  * `SttInputTarget` (insertionContext, replaceRange, restoreRange,
- * setSelection, setTentativeRange, setReadOnly, focus), so
+ * setSelection, setReadOnly, focus), so
  * `setupStt({ input: handle })` type-checks with no import in either
  * direction.
  */
@@ -200,7 +200,7 @@ export interface ChatBoxHandle {
   ): void;
   restoreRange(from: number, to: number, content: unknown): void;
   setSelection(from: number, to: number): void;
-  setTentativeRange(takeId: number, range: { readonly from: number; readonly to: number } | null): void;
+  // setTentativeRange(takeId: number, range: { readonly from: number; readonly to: number } | null): void;
   insertionContext(): {
     readonly range: { readonly start: number; readonly end: number };
     readonly original: string;
@@ -214,4 +214,4 @@ export interface ChatBoxHandle {
 }
 
 /** The dynamic subset: the only props `update()` accepts. */
-export type ChatBoxDynamicProps = Pick<ChatBoxProps, "editable" | "action" | "mic" | "mode" | "error">;
+export type ChatBoxDynamicProps = Pick<ChatBoxProps, "editable" | "action" | /* "mic" | */ "mode" | "error">;

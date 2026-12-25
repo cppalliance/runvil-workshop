@@ -1,5 +1,4 @@
-//! The Windows WebView2 bridge: Explorer path drops and the microphone
-//! permission grant, over raw COM.
+//! The Windows WebView2 bridge: Explorer path drops over raw COM.
 //!
 //! The page cannot read real OS paths from an HTML5 drop (Chromium hides
 //! them), and the app must not touch the OLE drop target either: Tauri's
@@ -18,10 +17,6 @@
 //! subscribes to those messages and feeds the paths into the
 //! `runvil:file-drop` dispatch ([`crate::drops`]) the page already
 //! listens for.
-//!
-//! The same subscription pass installs the `PermissionRequested` handler
-//! that grants the microphone (and nothing else), replacing wry's
-//! `with_permission_handler` from the tao/wry runtime.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -29,11 +24,10 @@ use std::sync::mpsc;
 use anyhow::Context as _;
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-    COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2File, ICoreWebView2Settings3,
-    ICoreWebView2WebMessageReceivedEventArgs, ICoreWebView2WebMessageReceivedEventArgs2,
+    ICoreWebView2File, ICoreWebView2Settings3, ICoreWebView2WebMessageReceivedEventArgs,
+    ICoreWebView2WebMessageReceivedEventArgs2,
 };
-use webview2_com::{PermissionRequestedEventHandler, WebMessageReceivedEventHandler, take_pwstr};
+use webview2_com::{WebMessageReceivedEventHandler, take_pwstr};
 use windows_core::{Interface as _, PWSTR};
 
 use crate::drops::dispatch_file_drop;
@@ -42,16 +36,14 @@ use crate::drops::dispatch_file_drop;
 /// Every other message on the shared channel is ignored.
 const DROP_MESSAGE: &str = "workspace-drop";
 
-/// Subscribes the window's webview to drop messages and permission
-/// requests. The message handler reads the dropped paths off the event
+/// Subscribes the window's webview to drop messages. The message handler reads the dropped paths off the event
 /// and queues the `runvil:file-drop` dispatch ([`crate::drops`]) for
 /// the next event-loop turn - never inside the callback, where the OLE
-/// drop may still be on the stack; the permission handler grants the
-/// microphone and leaves every other kind to WebView2's default handling.
+/// drop may still be on the stack.
 ///
 /// # Errors
 /// Returns an error when the webview dispatch or a COM subscription fails;
-/// the caller logs it and Explorer drops plus the mic grant degrade,
+/// the caller logs it and Explorer drops degrade,
 /// nothing else.
 pub(crate) fn attach(window: &WebviewWindow) -> anyhow::Result<()> {
     let window_for_handler = window.clone();
@@ -103,6 +95,8 @@ pub(crate) fn attach(window: &WebviewWindow) -> anyhow::Result<()> {
                 // to a stack local.
                 unsafe { core.add_WebMessageReceived(&drop_handler, &raw mut token)? };
 
+                // Parked until the Core speech port.
+                /*
                 // Grant the microphone automatically. Every other permission kind returns
                 // without a `SetState` call, keeping WebView2's default handling.
                 let permission_handler =
@@ -122,6 +116,8 @@ pub(crate) fn attach(window: &WebviewWindow) -> anyhow::Result<()> {
                     }));
                 // SAFETY: same preconditions as the drop subscription above.
                 unsafe { core.add_PermissionRequested(&permission_handler, &raw mut token) }
+                */
+                Ok(())
             })();
             let _ = tx.send(result);
         })

@@ -5,24 +5,24 @@
 
 import type { GroupPanelPartInitParameters } from "dockview";
 import { getServiceOrNull } from "@workshop/platform/service-registry";
+import type { StatusBar } from "@workshop/platform/status-bar";
 import { WorkshopPart } from "@workshop/platform/workshop-part";
 import { AgentSessionService } from "../../services/agent-session";
 import { AgentSocket } from "../../services/agent-socket";
 import type { ModelService } from "../../services/model-service";
 import type { ResumableConversation } from "../../services/protocol";
-import type { SpeechCaptureService } from "../../services/speech-capture";
-import type { SttStatus } from "../../services/stt-status";
+// import type { SpeechCaptureService } from "../../services/speech-capture";
+// import type { SttStatus } from "../../services/stt-status";
 import { TOAST_STACK } from "../../services/toast-service";
 import type { AgentPanelHandle } from "./agent-handle";
 import { AgentMenu, type AgentMenuDelegate } from "./agent-menu";
 import { AgentSessionView } from "./agent-session-view";
 
-// Where the session view's dictation reports when the panel is built without
-// the composition root's status port (the registry tests): messages and
-// the recording LED have nowhere to land, so they land nowhere.
-const SILENT_STATUS: SttStatus = {
+// Standalone panels can run without the status bar.
+// const SILENT_STATUS: SttStatus = {
+const SILENT_STATUS: Pick<StatusBar, "showLocal"> = {
   showLocal: () => undefined,
-  setRecording: () => undefined,
+  // setRecording: () => undefined,
 };
 
 export type CloseDuplicateChat = (session: string, except: AgentPanelHandle) => boolean;
@@ -71,9 +71,10 @@ export class AgentPanel extends WorkshopPart implements AgentPanelHandle {
   private focusWhenBuilt = false;
 
   constructor(
-    private readonly status: SttStatus = SILENT_STATUS,
+    // private readonly status: SttStatus = SILENT_STATUS,
+    private readonly status: Pick<StatusBar, "showLocal"> = SILENT_STATUS,
     private readonly modelService?: ModelService,
-    private readonly speechCapture?: SpeechCaptureService,
+    // private readonly speechCapture?: SpeechCaptureService,
     private readonly closeDuplicateChat: CloseDuplicateChat = NO_OTHER_TAB,
     private readonly openChats: OpenChats = NO_OPEN_CHATS,
   ) {
@@ -98,10 +99,13 @@ export class AgentPanel extends WorkshopPart implements AgentPanelHandle {
     this._register(service);
     this.service = service;
     const view = this._register(
+      /* Dictation port: capture presence names and reveals this tab.
       new AgentSessionView(service, this.status, this.modelService, this.speechCapture, {
         instance: this.instance,
         title: () => this.panelApi?.title,
       }),
+      */
+      new AgentSessionView(service, this.status, this.modelService),
     );
     this.view = view;
     parent.appendChild(view.element);
@@ -266,11 +270,13 @@ export class AgentPanel extends WorkshopPart implements AgentPanelHandle {
     return this.view?.cancelTurn() ?? false;
   }
 
+  /* Dictation port.
   toggleVoiceInput(): void {
     if (this.menu === null) {
       this.view?.toggleVoiceInput();
     }
   }
+  */
 
   openModeMenu(): void {
     if (this.menu === null) {

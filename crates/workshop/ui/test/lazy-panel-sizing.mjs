@@ -147,9 +147,7 @@ globalThis.CustomEvent = window.CustomEvent;
 globalThis.window = window;
 globalThis.document = window.document;
 
-// The agent panel probes STT capability on mount and the tree lists its
-// roots; the probe may fail (the mic stays gated), the roots come back
-// empty, and anything else is a regression.
+// The tree lists its roots on mount. Any other request is a regression.
 globalThis.fetch = (url) => {
   if (url === "/workspace/tree") {
     return Promise.resolve(

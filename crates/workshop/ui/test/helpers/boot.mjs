@@ -117,7 +117,7 @@ export async function bootWorkbench(name, run, options = {}) {
   window.Element.prototype.scrollTo = () => {};
   window.HTMLElement.prototype.scrollIntoView = () => {};
   // jsdom's Range has no layout rects; ProseMirror's scroll-to-selection
-  // reads them when a landed dictation final focuses the prompt editor.
+  // reads them when the prompt editor gets focus.
   window.Range.prototype.getClientRects = () => [];
   window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
   if (options.dockSize !== undefined) {
@@ -200,12 +200,14 @@ export async function bootWorkbench(name, run, options = {}) {
   }
   globalThis.WebSocket = FakeWebSocket;
 
-  // Dictation stubs: jsdom has no audio stack, so the mic button's
-  // getUserMedia/AudioContext path is scripted to succeed. The bundle
-  // reads the globals.
+  // Count requests from the first line of boot, even before a panel mounts.
+  const mediaRequests = [];
   const fakeAudioStream = { getTracks: () => [{ stop() {} }] };
-  globalThis.navigator.mediaDevices = {
-    getUserMedia: () => Promise.resolve(fakeAudioStream),
+  window.navigator.mediaDevices = globalThis.navigator.mediaDevices = {
+    getUserMedia: async (constraints) => {
+      mediaRequests.push(constraints);
+      return fakeAudioStream;
+    },
   };
   class FakeAudioContext {
     constructor() {
@@ -394,8 +396,7 @@ export async function bootWorkbench(name, run, options = {}) {
   // agent panel's /agents/ws connection.
   const wsSocket = () =>
     sockets.filter((socket) => socket.url.endsWith("/ws") && !socket.url.endsWith("/agents/ws")).at(-1);
-  // The agent panel's session socket, and the per-take Realtime sockets
-  // the mic opens.
+  // Track Realtime attempts separately from the agent session socket.
   const agentsSocket = () => sockets.filter((socket) => socket.url.endsWith("/agents/ws")).at(-1);
   const sttSockets = () => sockets.filter((socket) => socket.url.endsWith("/v1/realtime"));
 
@@ -479,6 +480,7 @@ export async function bootWorkbench(name, run, options = {}) {
     wsSocket,
     agentsSocket,
     sttSockets,
+    mediaRequests,
     emitAgent,
     agentPanel,
     statusBar,
