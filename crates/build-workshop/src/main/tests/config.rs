@@ -16,7 +16,7 @@ fn tauri_config(name: &str) -> Value {
 }
 
 #[test]
-fn each_platform_config_builds_the_installer_bundle_and_only_windows_carries_the_gateway() {
+fn each_platform_selects_its_installer_format_without_external_binaries() {
     let base = tauri_config("tauri.conf.json");
     assert_eq!(base["bundle"].get("targets"), None);
     assert_eq!(base["bundle"].get("externalBin"), None);
@@ -32,16 +32,30 @@ fn each_platform_config_builds_the_installer_bundle_and_only_windows_carries_the
             serde_json::json!([platform.bundle()]),
             "{file}"
         );
-        let external = config["bundle"].get("externalBin");
-        if sidecar::bundles_sidecar(target) {
-            assert_eq!(
-                external,
-                Some(&serde_json::json!(["binaries/runvil-gateway"])),
-                "{file}"
-            );
-        } else {
-            assert_eq!(external, None, "{file}");
-        }
+        assert_eq!(config["bundle"].get("externalBin"), None, "{file}");
+    }
+}
+
+#[test]
+fn windows_installs_and_removes_exactly_the_shipped_libraries() {
+    let template = tauri_config("tauri.conf.json")["bundle"]["windows"]["nsis"]["template"]
+        .as_str()
+        .expect("NSIS template")
+        .to_owned();
+    let installer = std::fs::read_to_string(
+        repository_root()
+            .join("crates/workshop/desktop")
+            .join(template),
+    )
+    .expect("NSIS installer");
+    let libraries = plugin::library_names("x86_64-pc-windows-msvc");
+    for prefix in [r#"File "/oname=plugins\"#, r#"Delete "$INSTDIR\plugins\"#] {
+        let files: Vec<_> = installer
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix(prefix))
+            .map(|file| file.split_once('"').expect("quoted library path").0)
+            .collect();
+        assert_eq!(files, libraries, "{prefix}");
     }
 }
 

@@ -10,11 +10,6 @@ fn release(environment: &BuildEnvironment, target: &str) -> PathBuf {
     environment.target_root.join(target).join("release")
 }
 
-/// The staged Gateway, which the version check runs.
-fn gateway(environment: &BuildEnvironment, target: &str) -> PathBuf {
-    sidecar::sidecar_path(&environment.workspace_root, target)
-}
-
 /// Tauri's bundle directory named `directory` for `target`, which the
 /// bundle mode prints.
 fn bundle_directory(environment: &BuildEnvironment, target: &str, directory: &str) -> PathBuf {
@@ -33,23 +28,10 @@ pub(super) fn node_found() -> FakeResponse {
     success("v22.0.0\n")
 }
 
-pub(super) fn version_printed() -> FakeResponse {
-    success(&format!("runvil-gateway {GATEWAY_VERSION}\n"))
-}
-
-/// A Tauri build that writes `files`, with a Gateway in the slot: one the
-/// fetch script staged for any target, or a given one staged for Windows.
-pub(super) fn bundled(
-    sidecar: PathBuf,
-    files: Vec<PathBuf>,
-    response: FakeResponse,
-) -> FakeResponse {
+/// A Tauri build that writes `files` into the bundle directory.
+pub(super) fn bundled(files: Vec<PathBuf>, response: FakeResponse) -> FakeResponse {
     act(
         move || {
-            assert!(
-                sidecar.is_file(),
-                "no Gateway in the slot during the bundle"
-            );
             for file in files {
                 write_file(&file, b"bundle");
             }
@@ -73,7 +55,6 @@ pub(super) fn bundled_plugins(environment: &BuildEnvironment, target: &str) -> V
                 "libplugin_std.dylib",
                 "libplugin_bashkit.dylib",
                 "libplugin_web.dylib",
-                "libplugin_urls.dylib",
             ],
         )
     } else {
@@ -88,7 +69,6 @@ pub(super) fn bundled_plugins(environment: &BuildEnvironment, target: &str) -> V
                 "libplugin_std.so",
                 "libplugin_bashkit.so",
                 "libplugin_web.so",
-                "libplugin_urls.so",
             ],
         )
     };
@@ -106,7 +86,6 @@ fn plugin_config(environment: &BuildEnvironment, target: &str) -> Option<String>
                 "Resources/plugins/libplugin_bashkit.dylib":
                     deps.join("libplugin_bashkit.dylib"),
                 "Resources/plugins/libplugin_web.dylib": deps.join("libplugin_web.dylib"),
-                "Resources/plugins/libplugin_urls.dylib": deps.join("libplugin_urls.dylib"),
             } } }
         })
     } else if target.contains("linux") {
@@ -116,7 +95,6 @@ fn plugin_config(environment: &BuildEnvironment, target: &str) -> Option<String>
                 "/usr/lib/runvil/plugins/libplugin_bashkit.so":
                     deps.join("libplugin_bashkit.so"),
                 "/usr/lib/runvil/plugins/libplugin_web.so": deps.join("libplugin_web.so"),
-                "/usr/lib/runvil/plugins/libplugin_urls.so": deps.join("libplugin_urls.so"),
             } } } }
         })
     } else {
@@ -126,8 +104,7 @@ fn plugin_config(environment: &BuildEnvironment, target: &str) -> Option<String>
 }
 
 /// The commands a bundle build of `target` runs once the target is known:
-/// the `node` check, the Gateway version check, and the Tauri build of
-/// the bundle format `format`.
+/// the `node` check and the Tauri build of the bundle format `format`.
 fn expected_commands(
     environment: &BuildEnvironment,
     target: &str,
@@ -160,13 +137,6 @@ fn expected_commands(
             OutputMode::Capture,
         ),
         CommandSpec {
-            program: gateway(environment, target),
-            args: strings(&["--version"]),
-            current_dir: environment.workspace_root.clone(),
-            envs: Vec::new(),
-            output_mode: OutputMode::Capture,
-        },
-        CommandSpec {
             current_dir: environment
                 .workspace_root
                 .join("crates")
@@ -182,7 +152,6 @@ pub(super) fn request(target: &str, sign: bool) -> BundleRequest {
     BundleRequest {
         target: Some(target.to_owned()),
         sign,
-        gateway_binary: None,
     }
 }
 
@@ -221,7 +190,6 @@ fn windows_unsigned_builds_the_setup_on_the_unsigned_config() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-pc-windows-msvc";
-    let staged = test_environment.stage_gateway(target);
     let nsis = bundle_directory(environment, target, "nsis");
     let setup = nsis.join(format!("Runvil_{VERSION}_x64-setup.exe"));
     // A setup left by an earlier build at another version must not stay
@@ -230,8 +198,7 @@ fn windows_unsigned_builds_the_setup_on_the_unsigned_config() {
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        version_printed(),
-        bundled(staged.clone(), vec![setup.clone()], success("")),
+        bundled(vec![setup.clone()], success("")),
     ]);
 
     build_bundle(&request(target, false), environment, &mut runner).expect("bundle");
@@ -243,7 +210,6 @@ fn windows_unsigned_builds_the_setup_on_the_unsigned_config() {
     assert!(setup.is_file());
     assert!(!stale.exists(), "an earlier build's setup was left");
     assert_eq!(std::fs::read_dir(&nsis).expect("bundle").count(), 1);
-    assert!(staged.is_file(), "a staged Gateway must outlive the build");
 }
 
 #[test]
@@ -252,13 +218,11 @@ fn windows_signed_leaves_the_setup_and_its_signature_in_the_bundle_directory() {
     set_signing_key(&mut test_environment.environment);
     let environment = &test_environment.environment;
     let target = "x86_64-pc-windows-msvc";
-    let staged = test_environment.stage_gateway(target);
     let nsis = bundle_directory(environment, target, "nsis");
     let setup = nsis.join(format!("Runvil_{VERSION}_x64-setup.exe"));
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        version_printed(),
-        bundled(staged, vec![signature(&setup), setup.clone()], success("")),
+        bundled(vec![signature(&setup), setup.clone()], success("")),
     ]);
 
     build_bundle(&request(target, true), environment, &mut runner).expect("bundle");
@@ -277,7 +241,6 @@ fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configurati
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-unknown-linux-gnu";
-    let staged = test_environment.stage_gateway(target);
     let directory = bundle_directory(environment, target, "appimage");
     let appimage = directory.join(format!("Runvil_{VERSION}_amd64.AppImage"));
     let stale = directory.join("Runvil_0.0.1_amd64.AppImage");
@@ -285,9 +248,7 @@ fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configurati
     let mut runner = FakeRunner::with_responses(vec![
         success(&format!("cargo 1.89.0\nhost: {target}\n")),
         node_found(),
-        version_printed(),
         bundled(
-            staged.clone(),
             [
                 vec![
                     appimage.clone(),
@@ -304,7 +265,6 @@ fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configurati
         &BundleRequest {
             target: None,
             sign: false,
-            gateway_binary: None,
         },
         environment,
         &mut runner,
@@ -321,7 +281,6 @@ fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configurati
     assert_eq!(runner.commands, expected);
     assert!(appimage.is_file());
     assert!(!stale.exists(), "an earlier build's AppImage was left");
-    assert!(staged.is_file(), "a staged Gateway must outlive the build");
 }
 
 #[test]
@@ -330,14 +289,11 @@ fn linux_signed_leaves_the_appimage_and_its_signature_in_the_bundle_directory() 
     set_signing_key(&mut test_environment.environment);
     let environment = &test_environment.environment;
     let target = "aarch64-unknown-linux-gnu";
-    let staged = test_environment.stage_gateway(target);
     let appimage = bundle_directory(environment, target, "appimage")
         .join(format!("Runvil_{VERSION}_aarch64.AppImage"));
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        version_printed(),
         bundled(
-            staged,
             [
                 vec![signature(&appimage), appimage.clone()],
                 bundled_plugins(environment, target),
@@ -362,7 +318,6 @@ fn macos_unsigned_bundles_the_app_with_the_plugin_configuration() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-apple-darwin";
-    let staged = test_environment.stage_gateway(target);
     let directory = bundle_directory(environment, target, "macos");
     let workshop = directory
         .join("Runvil.app")
@@ -373,9 +328,7 @@ fn macos_unsigned_bundles_the_app_with_the_plugin_configuration() {
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        version_printed(),
         bundled(
-            staged.clone(),
             [vec![workshop.clone()], bundled_plugins(environment, target)].concat(),
             success(""),
         ),
@@ -389,7 +342,6 @@ fn macos_unsigned_bundles_the_app_with_the_plugin_configuration() {
     );
     assert!(workshop.is_file());
     assert!(!stale.exists(), "an earlier build's updater file was left");
-    assert!(staged.is_file(), "a staged Gateway must outlive the build");
 }
 
 #[test]
@@ -398,7 +350,6 @@ fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directo
     set_signing_key(&mut test_environment.environment);
     let environment = &test_environment.environment;
     let target = "aarch64-apple-darwin";
-    let staged = test_environment.stage_gateway(target);
     let directory = bundle_directory(environment, target, "macos");
     let workshop = directory
         .join("Runvil.app")
@@ -408,9 +359,7 @@ fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directo
     let updater = directory.join("Runvil.app.tar.gz");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        version_printed(),
         bundled(
-            staged,
             [
                 vec![workshop.clone(), signature(&updater), updater.clone()],
                 bundled_plugins(environment, target),
@@ -435,12 +384,9 @@ fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directo
 fn preflight_failures_run_no_command() {
     let mut test_environment = environment();
     let target = "x86_64-unknown-linux-gnu";
-    test_environment.stage_gateway(target);
     let mut runner = FakeRunner::default();
     let mut refusal = |environment: &BuildEnvironment, case: &str| {
-        build_bundle(&request(target, true), environment, &mut runner)
-            .expect_err(case)
-            .primary
+        build_bundle(&request(target, true), environment, &mut runner).expect_err(case)
     };
 
     let error = refusal(&test_environment.environment, "no signing key");

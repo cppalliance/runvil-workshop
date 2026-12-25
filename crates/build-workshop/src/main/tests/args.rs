@@ -13,7 +13,6 @@ fn parses_only_the_documented_profile_and_target_options() {
         Request::Build(BuildRequest {
             profile: Profile::Debug,
             target: None,
-            gateway_binary: None,
         })
     );
     assert_eq!(
@@ -21,33 +20,27 @@ fn parses_only_the_documented_profile_and_target_options() {
             "--target",
             "aarch64-apple-darwin",
             "--release",
-            "--gateway-binary",
-            "gateway/runvil-gateway",
         ]))
         .expect("release target request"),
         Request::Build(BuildRequest {
             profile: Profile::Release,
             target: Some("aarch64-apple-darwin".to_owned()),
-            gateway_binary: Some(PathBuf::from("gateway/runvil-gateway")),
         })
     );
 }
 
 #[test]
-fn parses_the_bundle_mode_with_its_gateway_binary() {
+fn parses_the_bundle_mode_with_a_target_and_signature() {
     assert_eq!(
         parse_arguments(&arguments(&["bundle"])).expect("bundle"),
         Request::Bundle(BundleRequest {
             target: None,
             sign: false,
-            gateway_binary: None,
         })
     );
     assert_eq!(
         parse_arguments(&arguments(&[
             "bundle",
-            "--gateway-binary",
-            "gateway/runvil-gateway.exe",
             "--sign",
             "--target",
             "x86_64-pc-windows-msvc",
@@ -56,7 +49,6 @@ fn parses_the_bundle_mode_with_its_gateway_binary() {
         Request::Bundle(BundleRequest {
             target: Some("x86_64-pc-windows-msvc".to_owned()),
             sign: true,
-            gateway_binary: Some(PathBuf::from("gateway/runvil-gateway.exe")),
         })
     );
 }
@@ -66,13 +58,10 @@ fn rejects_product_features_and_other_unsupported_arguments() {
     for args in [
         arguments(&["--features", "local"]),
         arguments(&["--profile", "dist"]),
-        arguments(&["gateway"]),
         arguments(&["installer"]),
         arguments(&["manifest"]),
         arguments(&["--sign"]),
-        arguments(&["bundle", "--source", "gateway"]),
-        // The sidecar mode is gone; the slot is the fetch script's.
-        arguments(&["sidecar", "stage", "--target", "x86_64-pc-windows-msvc"]),
+        arguments(&["bundle", "--source", "custom"]),
     ] {
         let error = parse_arguments(&args)
             .expect_err("unsupported argument")
@@ -94,11 +83,8 @@ fn rejects_duplicate_incomplete_or_malformed_options() {
             "x86_64-unknown-linux-gnu",
         ]),
         arguments(&["--target", "../outside"]),
-        arguments(&["--gateway-binary"]),
-        arguments(&["--gateway-binary", "a", "--gateway-binary", "b"]),
         arguments(&["bundle", "--sign", "--sign"]),
         arguments(&["bundle", "--target", "--sign"]),
-        arguments(&["bundle", "--gateway-binary", "--sign"]),
     ] {
         assert!(parse_arguments(&args).is_err(), "{args:?}");
     }

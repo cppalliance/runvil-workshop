@@ -20,19 +20,17 @@ on:
       - crates/build-workshop/**
       - crates/workshop/desktop/installer.nsi
       - crates/workshop/desktop/build.rs
-      - crates/workshop/desktop/src/gateway/**
+      - crates/workshop/desktop/Cargo.toml
+      - crates/workshop/desktop/src/**
       - crates/workshop/desktop/*.plist
       - crates/workshop/desktop/tauri*.conf.json
       - crates/workshop/desktop/icons/**
       - crates/workshop/plugin-std/**
       - crates/workshop/plugin-bashkit/**
       - crates/workshop/plugin-web/**
-      - crates/workshop/plugin-urls/**
+      - crates/workshop/server/Cargo.toml
       - crates/workshop/package.json
       - crates/workshop/package-lock.json
-      - crates/workshop/gateway-discovery/src/**
-      - gateway-pin/**
-      - tools/**
 
 permissions:
   contents: read
@@ -169,15 +167,6 @@ jobs:
         shell: bash
         run: npm ci --prefix crates/workshop
 
-      # The Gateway is its own product: every bundle is built with the
-      # release gateway-pin/pin.json names, which the fetch verifies against
-      # the pin's sha256 and stages where cargo workshop bundle reads it.
-      - name: Stage the pinned Gateway
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/fetch-gateway-sidecar.mjs --target ${{ matrix.triple }}
-
       # A mirror that does not answer makes apt-get wait for a long time, so
       # the step fails after 20 minutes. It normally takes under one.
       - name: Install the Linux build packages
@@ -203,16 +192,6 @@ jobs:
           # https://github.com/AppImage/AppImageKit/wiki/FUSE
           echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
 
-      # The Gateway version check inside cargo workshop bundle runs the
-      # x86_64 Gateway.
-      - name: Install Rosetta
-        if: matrix.platform == 'macos-intel'
-        run: |
-          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-            sudo softwareupdate --install-rosetta --agree-to-license
-          fi
-          arch -x86_64 /usr/bin/true || { echo "Rosetta is required to run the x86_64 Gateway, and it does not run"; exit 1; }
-
       - name: Download the run key
         uses: actions/download-artifact@v4
         with:
@@ -228,15 +207,17 @@ jobs:
           export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           cargo workshop bundle --target ${{ matrix.triple }} --sign
 
-      # The Gateway reaches the setup only through tauri.windows.conf.json's
-      # externalBin; 7-Zip lists an NSIS setup's files.
-      - name: The setup holds the Gateway
+      # macOS and Linux expose their bundle trees to build-workshop.
+      # On Windows the Plugin libraries are inside the NSIS setup.
+      - name: Verify the Windows setup includes Workshop and its Plugins
         if: matrix.platform == 'windows'
         shell: bash
         run: |
-          setup=$(ls target/x86_64-pc-windows-msvc/release/bundle/nsis/Runvil_*_x64-setup.exe)
-          listing=$(7z l "$setup")
-          grep -F runvil-gateway.exe <<< "$listing" || { echo "$listing"; echo "runvil-gateway.exe is not in $setup"; exit 1; }
+          set -euo pipefail
+          listing=$(7z l target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe)
+          for file in runvil-workshop.exe plugin_std.dll plugin_bashkit.dll plugin_web.dll; do
+            grep -F "$file" <<< "$listing" || { echo "$listing"; echo "Missing $file in setup"; exit 1; }
+          done
 
       - name: Clean tree
         shell: bash

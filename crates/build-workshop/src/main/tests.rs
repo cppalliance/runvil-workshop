@@ -2,6 +2,7 @@
 //! test workspace every mode's tests share.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::path::Path;
 
 use tempfile::TempDir;
@@ -17,12 +18,8 @@ mod bundle_tests;
 mod config_tests;
 #[path = "tests/failures.rs"]
 mod failures;
-#[path = "tests/gateway.rs"]
-mod gateway_tests;
 #[path = "tests/plugin.rs"]
 mod plugin_tests;
-#[path = "tests/sidecar.rs"]
-mod sidecar_tests;
 
 enum FakeResponse {
     Completed(CommandResult),
@@ -128,31 +125,6 @@ fn act(effect: impl FnOnce() + 'static, response: FakeResponse) -> FakeResponse 
     FakeResponse::Act(Box::new(effect), Box::new(response))
 }
 
-/// A Workshop build that asserts the sidecar is staged while it runs.
-fn workshop_built_with_sidecar(sidecar: PathBuf, response: FakeResponse) -> FakeResponse {
-    act(
-        move || assert!(sidecar.is_file(), "sidecar not staged during the build"),
-        response,
-    )
-}
-
-/// A Workshop build that asserts no sidecar is staged while it runs.
-fn workshop_built_without_sidecar(sidecar: PathBuf, response: FakeResponse) -> FakeResponse {
-    act(
-        move || assert!(!sidecar.exists(), "sidecar staged for a target without one"),
-        response,
-    )
-}
-
-/// A Workshop build that creates its profile directory, as Cargo does, so
-/// a macOS or Linux build can copy the Gateway beside Workshop.
-fn workshop_built_into(profile: PathBuf, response: FakeResponse) -> FakeResponse {
-    act(
-        move || write_file(&profile.join("runvil-workshop"), b"workshop"),
-        response,
-    )
-}
-
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -179,32 +151,15 @@ fn write_file(path: &Path, contents: &[u8]) {
 }
 
 struct TestEnvironment {
-    temp: TempDir,
+    _temp: TempDir,
     environment: BuildEnvironment,
 }
 
 impl TestEnvironment {
-    fn sidecar(&self, target: &str) -> PathBuf {
-        sidecar::sidecar_path(&self.environment.workspace_root, target)
-    }
-
-    /// Stages a release Gateway in `target`'s slot with the fetch script's
-    /// marker, as `tools/fetch-gateway-sidecar.mjs` leaves it.
-    fn stage_gateway(&self, target: &str) -> PathBuf {
-        self.stage_gateway_kind(target, "release")
-    }
-
-    /// Stages `tools/fetch-gateway-sidecar.mjs --stub`'s compile-only file.
-    fn stage_stub(&self, target: &str) -> PathBuf {
-        self.stage_gateway_kind(target, "stub")
-    }
-
     /// Writes each shipped Plugin's library where Cargo leaves it
     /// whenever it builds Workshop for `target`, in either profile, with
     /// the target named or left to the host. Each of the four builds'
-    /// libraries holds its own [`plugin_bytes`]. No fake build writes a
-    /// file of its own, and every test that builds Workshop names its
-    /// Gateway first, so the Gateway helpers call this.
+    /// libraries holds its own [`plugin_bytes`].
     fn leave_plugins(&self, target: &str) {
         let root = &self.environment.target_root;
         for (base, named) in [(root.clone(), None), (root.join(target), Some(target))] {
@@ -233,52 +188,7 @@ impl TestEnvironment {
             }
         }
     }
-
-    fn stage_gateway_kind(&self, target: &str, kind: &str) -> PathBuf {
-        self.leave_plugins(target);
-        let slot = self.sidecar(target);
-        write_file(&slot, b"gateway");
-        let mut marker = slot.clone().into_os_string();
-        marker.push(".pinned");
-        write_file(
-            Path::new(&marker),
-            format!("{{\n  \"kind\": \"{kind}\"\n}}\n").as_bytes(),
-        );
-        slot
-    }
-
-    /// A Gateway binary outside the slot, as `--gateway-binary` or
-    /// `RUNVIL_GATEWAY_SIDECAR` names one.
-    fn given_gateway(&self, target: &str) -> PathBuf {
-        self.leave_plugins(target);
-        let path = self
-            .temp
-            .path()
-            .join("given")
-            .join(sidecar::gateway_binary_name(target));
-        write_file(&path, b"given gateway");
-        path
-    }
-
-    /// Writes `gateway-pin/pin.json` naming `version`.
-    fn pin(&self, version: &str) {
-        let pin = self
-            .environment
-            .workspace_root
-            .join("gateway-pin")
-            .join("pin.json");
-        write_file(
-            &pin,
-            serde_json::json!({ "version": version })
-                .to_string()
-                .as_bytes(),
-        );
-    }
 }
-
-/// The Gateway version the test workspace's pin names, apart from
-/// Workshop's own so a test can tell the two apart.
-const GATEWAY_VERSION: &str = "0.9.3";
 
 fn environment() -> TestEnvironment {
     let temp = tempfile::tempdir().expect("temporary workspace");
@@ -287,8 +197,8 @@ fn environment() -> TestEnvironment {
     let tauri_cli = temp.path().join("tauri-cli").join("tauri.js");
     std::fs::create_dir_all(&workspace_root).expect("workspace root");
     write_file(&tauri_cli, b"");
-    let test_environment = TestEnvironment {
-        temp,
+    TestEnvironment {
+        _temp: temp,
         environment: BuildEnvironment {
             workspace_root,
             target_root,
@@ -297,11 +207,8 @@ fn environment() -> TestEnvironment {
             node: PathBuf::from("selected-node"),
             tauri_cli,
             signing_key: None,
-            gateway_sidecar: None,
         },
-    };
-    test_environment.pin(GATEWAY_VERSION);
-    test_environment
+    }
 }
 
 fn strings(values: &[&str]) -> Vec<OsString> {
@@ -346,21 +253,20 @@ fn set_signing_key(environment: &mut BuildEnvironment) {
 }
 
 #[test]
-fn default_build_derives_host_and_uses_the_staged_gateway_in_place() {
+fn default_build_derives_the_target_from_cargo() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let triple = "x86_64-pc-windows-msvc";
-    let staged = test_environment.stage_gateway(triple);
+    test_environment.leave_plugins(triple);
     let mut runner = FakeRunner::with_responses(vec![
         success("cargo 1.89.0\nhost: x86_64-pc-windows-msvc\n"),
-        workshop_built_with_sidecar(staged.clone(), success("")),
+        success(""),
     ]);
 
     build_workshop(
         &BuildRequest {
             profile: Profile::Debug,
             target: None,
-            gateway_binary: None,
         },
         environment,
         &mut runner,
@@ -374,32 +280,20 @@ fn default_build_derives_host_and_uses_the_staged_gateway_in_place() {
             cargo_build(environment, &["build", "-p", "workshop"]),
         ]
     );
-    assert!(staged.is_file(), "a staged Gateway must outlive the build");
-    // Windows carries the Gateway inside Workshop, never beside it.
-    assert!(
-        !environment
-            .target_root
-            .join("debug")
-            .join("runvil-gateway.exe")
-            .exists()
-    );
 }
 
 #[test]
-fn explicit_linux_release_target_copies_the_gateway_beside_workshop() {
+fn explicit_linux_release_target_builds_the_selected_profile() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let triple = "aarch64-unknown-linux-gnu";
-    let staged = test_environment.stage_gateway(triple);
-    let profile = environment.target_root.join(triple).join("release");
-    let mut runner =
-        FakeRunner::with_responses(vec![workshop_built_into(profile.clone(), success(""))]);
+    test_environment.leave_plugins(triple);
+    let mut runner = FakeRunner::with_responses(vec![success("")]);
 
     build_workshop(
         &BuildRequest {
             profile: Profile::Release,
             target: Some(triple.to_owned()),
-            gateway_binary: None,
         },
         environment,
         &mut runner,
@@ -413,11 +307,6 @@ fn explicit_linux_release_target_copies_the_gateway_beside_workshop() {
             &["build", "-p", "workshop", "--release", "--target", triple]
         )]
     );
-    assert_eq!(
-        std::fs::read(profile.join("runvil-gateway")).expect("Gateway beside Workshop"),
-        b"gateway"
-    );
-    assert!(staged.is_file(), "a staged Gateway must outlive the build");
 }
 
 #[test]
@@ -426,15 +315,13 @@ fn a_target_root_from_cargo_configuration_is_left_to_cargo() {
     test_environment.environment.target_root_from_env = false;
     let environment = &test_environment.environment;
     let triple = "aarch64-unknown-linux-gnu";
-    test_environment.stage_gateway(triple);
-    let profile = environment.target_root.join(triple).join("release");
-    let mut runner = FakeRunner::with_responses(vec![workshop_built_into(profile, success(""))]);
+    test_environment.leave_plugins(triple);
+    let mut runner = FakeRunner::with_responses(vec![success("")]);
 
     build_workshop(
         &BuildRequest {
             profile: Profile::Release,
             target: Some(triple.to_owned()),
-            gateway_binary: None,
         },
         environment,
         &mut runner,

@@ -13,8 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 ctrlc.workspace = true
-# `serde_json` reads the Gateway pin and writes the Plugin bundle
-# configuration.
+# Serializes the Plugin bundle configuration for the Tauri CLI.
 serde_json.workspace = true
 
 [dev-dependencies]

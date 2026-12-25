@@ -1,14 +1,14 @@
 # Runvil Workshop
 
-Multi-crate Rust workspace for Workshop, a Host, and the tooling that builds it and its bundle. The installers are built from that bundle in `cppalliance/runvil`. The Engine and the Harness are in their own repository, `cppalliance/runvil-core`, which the root `Cargo.toml` pins by commit. The Gateway is a separate product in its own repository, `cppalliance/runvil-gateway`.
+Multi-crate Rust workspace for Workshop and the tooling that builds it and its bundle. The installers are built from that bundle in `cppalliance/runvil`. The root `Cargo.toml` pins `cppalliance/runvil-core` for direct inference, credentials, virtual files, prompt inspection and the Plugin loader. Workshop runs native Rust chat. Runvil Agent runs prompts and manages credentials through `runvil login`.
 
 ## Definitions
 
 Seven terms have exactly one meaning each, everywhere in this repository: code comments, docs, rulebooks, and plans. Write them capitalized.
 
 - **Engine**: the `runvil-*` crates. The Engine parses a prompt and steps a run. Whenever a run needs a model reply, a Pack's render of the tools a section offers it, a Pack tool's result, a timer, or a file operation, the Engine emits an effect and waits for its caller to answer it. In production the caller is the Harness.
-- **Harness**: the `runvil` crate, which is the one crate a Host depends on, and the `harness-*` crates. The Harness steps the Engine, performs every effect, returns each answer, and records every run through the recorder the Host supplies. Production code runs prompts only through the Harness.
-- **Host**: an application that runs prompts through the Harness, such as Workshop or Papergate. The Host makes every policy decision. It may also use the Engine's parser and types to read prompts and show events.
+- **Harness**: the prompt runner in `runvil-core`. The Harness steps the Engine, performs every effect, returns each answer, and records every run through the recorder the Host supplies. Production code runs prompts only through the Harness.
+- **Host**: an application that runs prompts through the Harness, such as Runvil Agent or Papergate. The Host makes every policy decision. It may also use the Engine's parser and types to read prompts and show events.
 - **Pack**: code which installs an optional native prelude, an optional Lua prelude, and zero or more tools.
 - **Plugin**: an entry point which installs zero or more Packs.
 - **Static Set**: the tools a section entry renders into the model's tool list at its first loop round, the first round a `models.loop` call sends. It is frozen after that.
@@ -17,7 +17,7 @@ Seven terms have exactly one meaning each, everywhere in this repository: code c
 ### Using the terms
 
 - "Host", in any capitalization, means only the Host. Other senses use another word: "machine", "real files", "Engine globals", "Engine call", the part's own name ("the desktop app"), or a verb such as run, serve, embed, or hold.
-- "Engine", "Harness", and "Plugin" mean only the defined terms. Anything else gets a qualified lowercase name, such as the Gateway's speech engine or a Tauri plugin. This repository's own checks are "structural checks", "test support", or "fixtures".
+- "Engine", "Harness", and "Plugin" mean only the defined terms. Anything else gets a qualified lowercase name, such as a Tauri plugin. This repository's own checks are "structural checks", "test support", or "fixtures".
 - Names defined elsewhere keep their own meaning (the HTTP `Host` header, Cargo's `harness = false`), crate names are written as they are, and quotations of people stay verbatim.
 - `crates/workshop/ui/test/docs-claims.mjs` enforces these rules in every `AGENTS.md`, every `## Invariants` crate doc, and every `.cursor/rules` file.
 
@@ -33,6 +33,7 @@ Seven terms have exactly one meaning each, everywhere in this repository: code c
 - Prefer types and compiler checks, then behavior tests and deterministic fault injection. Gate on yes/no properties, never on a score threshold that ordinary work edits.
 - Behavior changes ship with tests in the same change. Preserve product and behavior tests during refactors.
 - A Cargo feature gates a real constraint such as a toolchain requirement or heavy native build, not product shape. Feature-disabled builds must not leak optional types into core paths.
+- Chat history lives in memory for the process lifetime. Each round uses the current direct model selection. Use only model-facing tools from Packs; skip both native and Lua preludes. Keep provider credentials out of transcripts, diagnostics and UI state.
 - Runtime and serve paths never compile native dependencies or invoke build tools.
 - Unsafe code stays in its explicitly owned boundary.
 - Comments explain a non-obvious constraint, ordering requirement, or workaround. A platform or external-bug workaround cites its upstream issue URL.

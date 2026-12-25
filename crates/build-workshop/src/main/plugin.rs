@@ -1,10 +1,7 @@
-//! The libraries of the Plugins Workshop ships, the std Plugin's, the
-//! bashkit Plugin's, the web Plugin's, and the urls Plugin's, which
-//! Workshop loads from the Plugin directory of its installation.
-//!
-//! Nothing here builds a library. The Workshop server depends on
-//! `workshop-plugin-std`, `workshop-plugin-bashkit`,
-//! `workshop-plugin-web`, and `workshop-plugin-urls`, so Cargo writes
+//! Workshop loads the std, bashkit, and web Plugins from the Plugin
+//! directory of its installation. The Workshop server depends on
+//! `workshop-plugin-std`, `workshop-plugin-bashkit`, and
+//! `workshop-plugin-web`, so Cargo writes
 //! each library to `deps` in the profile's directory whenever it builds
 //! Workshop, and each mode takes them from there. A build copies them
 //! into `plugins` beside Workshop in the target directory. A macOS or
@@ -18,9 +15,6 @@ use std::path::{Path, PathBuf};
 
 use crate::bundle::System;
 
-// The names Workshop's Plugin directory lookup searches
-// (`crates/workshop/gateway-discovery/src/peer.rs`); a test reads that file
-// and requires the same three.
 /// The Plugin directory's name.
 pub(crate) const PLUGIN_DIR_NAME: &str = "plugins";
 /// The directory that holds the Plugin directory inside the macOS
@@ -30,14 +24,9 @@ pub(crate) const MACOS_PLUGIN_PARENT: &str = "Resources";
 /// AppImage, from the root of the AppDir.
 pub(crate) const APPIMAGE_PLUGIN_PARENT: &str = "usr/lib/runvil";
 
-/// The library of each Plugin Workshop ships, as its `workshop-plugin-*`
-/// crate names it: the std Plugin's, which holds the file tools, the
-/// bashkit Plugin's, which holds the shell, the web Plugin's, which holds
-/// the web tools, and the urls Plugin's, which holds the `urls` native
-/// prelude. `installer.nsi` and the install tests in `cppalliance/runvil`
-/// name the same four.
-pub(crate) const LIBRARIES: [&str; 4] =
-    ["plugin_std", "plugin_bashkit", "plugin_web", "plugin_urls"];
+/// Cargo's library names for the file tools, shell, and web tools.
+/// The Windows installer takes these three libraries from `deps`.
+pub(crate) const LIBRARIES: [&str; 3] = ["plugin_std", "plugin_bashkit", "plugin_web"];
 
 /// The file name Cargo gives each shipped library for `target`, in the
 /// order of [`LIBRARIES`].
@@ -127,7 +116,7 @@ pub(crate) fn bundle_config(
 /// # Errors
 /// Returns the first path that is missing. A Tauri CLI that ignored the
 /// configuration of [`bundle_config`] would otherwise ship a Workshop
-/// lacking file tools, the shell, web tools, or the `urls` prelude.
+/// lacking file tools, the shell, or web tools.
 pub(crate) fn check_bundled(system: System, bundle: &Path, names: &[String]) -> Result<(), String> {
     for name in names {
         let Some((tree, inside)) = bundled(system, name) else {

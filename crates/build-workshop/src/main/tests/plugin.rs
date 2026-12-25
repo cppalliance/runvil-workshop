@@ -1,9 +1,9 @@
 //! Unit tests for the libraries of the Plugins Workshop ships: the name
 //! Cargo gives each for each target, where a build places them, what a
 //! build that left one out says, how a bundle build gets them into
-//! Workshop's bundle, and the names Workshop's lookup shares.
+//! Workshop's bundle, and how it checks the result.
 
-use super::bundle_tests::{bundled, bundled_plugins, node_found, request, version_printed};
+use super::bundle_tests::{bundled, bundled_plugins, node_found, request};
 use super::*;
 use crate::bundle::System;
 
@@ -12,21 +12,11 @@ fn each_library_is_named_as_cargo_names_it_for_each_target() {
     for (target, names) in [
         (
             "x86_64-pc-windows-msvc",
-            [
-                "plugin_std.dll",
-                "plugin_bashkit.dll",
-                "plugin_web.dll",
-                "plugin_urls.dll",
-            ],
+            ["plugin_std.dll", "plugin_bashkit.dll", "plugin_web.dll"],
         ),
         (
             "aarch64-pc-windows-msvc",
-            [
-                "plugin_std.dll",
-                "plugin_bashkit.dll",
-                "plugin_web.dll",
-                "plugin_urls.dll",
-            ],
+            ["plugin_std.dll", "plugin_bashkit.dll", "plugin_web.dll"],
         ),
         (
             "x86_64-apple-darwin",
@@ -34,7 +24,6 @@ fn each_library_is_named_as_cargo_names_it_for_each_target() {
                 "libplugin_std.dylib",
                 "libplugin_bashkit.dylib",
                 "libplugin_web.dylib",
-                "libplugin_urls.dylib",
             ],
         ),
         (
@@ -43,7 +32,6 @@ fn each_library_is_named_as_cargo_names_it_for_each_target() {
                 "libplugin_std.dylib",
                 "libplugin_bashkit.dylib",
                 "libplugin_web.dylib",
-                "libplugin_urls.dylib",
             ],
         ),
         (
@@ -52,7 +40,6 @@ fn each_library_is_named_as_cargo_names_it_for_each_target() {
                 "libplugin_std.so",
                 "libplugin_bashkit.so",
                 "libplugin_web.so",
-                "libplugin_urls.so",
             ],
         ),
         (
@@ -61,7 +48,6 @@ fn each_library_is_named_as_cargo_names_it_for_each_target() {
                 "libplugin_std.so",
                 "libplugin_bashkit.so",
                 "libplugin_web.so",
-                "libplugin_urls.so",
             ],
         ),
     ] {
@@ -79,17 +65,16 @@ fn a_host_build_places_each_library_in_the_plugin_directory_beside_workshop() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let triple = "x86_64-pc-windows-msvc";
-    let staged = test_environment.stage_gateway(triple);
+    test_environment.leave_plugins(triple);
     let mut runner = FakeRunner::with_responses(vec![
         success("cargo 1.89.0\nhost: x86_64-pc-windows-msvc\n"),
-        workshop_built_with_sidecar(staged, success("")),
+        success(""),
     ]);
 
     build_workshop(
         &BuildRequest {
             profile: Profile::Debug,
             target: None,
-            gateway_binary: None,
         },
         environment,
         &mut runner,
@@ -97,7 +82,7 @@ fn a_host_build_places_each_library_in_the_plugin_directory_beside_workshop() {
     .expect("Workshop build");
 
     let plugins = environment.target_root.join("debug").join("plugins");
-    for library in ["plugin_std", "plugin_bashkit", "plugin_web", "plugin_urls"] {
+    for library in ["plugin_std", "plugin_bashkit", "plugin_web"] {
         assert_eq!(
             std::fs::read(plugins.join(format!("{library}.dll"))).expect("the placed library"),
             plugin_bytes(library, None, "debug"),
@@ -106,7 +91,7 @@ fn a_host_build_places_each_library_in_the_plugin_directory_beside_workshop() {
     }
     assert_eq!(
         std::fs::read_dir(&plugins).expect("plugins").count(),
-        4,
+        3,
         "the copies leave no other file behind"
     );
 }
@@ -116,28 +101,26 @@ fn a_build_for_a_named_target_places_each_library_under_that_target_and_replaces
     let test_environment = environment();
     let environment = &test_environment.environment;
     let triple = "aarch64-unknown-linux-gnu";
-    test_environment.stage_gateway(triple);
+    test_environment.leave_plugins(triple);
     let profile = environment.target_root.join(triple).join("release");
     let plugins = profile.join("plugins");
     write_file(
         &plugins.join("libplugin_std.so"),
         b"a library from an earlier build",
     );
-    let mut runner =
-        FakeRunner::with_responses(vec![workshop_built_into(profile.clone(), success(""))]);
+    let mut runner = FakeRunner::with_responses(vec![success("")]);
 
     build_workshop(
         &BuildRequest {
             profile: Profile::Release,
             target: Some(triple.to_owned()),
-            gateway_binary: None,
         },
         environment,
         &mut runner,
     )
     .expect("Workshop build");
 
-    for library in ["plugin_std", "plugin_bashkit", "plugin_web", "plugin_urls"] {
+    for library in ["plugin_std", "plugin_bashkit", "plugin_web"] {
         assert_eq!(
             std::fs::read(plugins.join(format!("lib{library}.so"))).expect("the placed library"),
             plugin_bytes(library, Some(triple), "release"),
@@ -160,22 +143,19 @@ fn a_build_that_left_a_library_out_fails_naming_the_file_and_places_nothing() {
         ("plugin_std", "libplugin_std.so"),
         ("plugin_bashkit", "libplugin_bashkit.so"),
         ("plugin_web", "libplugin_web.so"),
-        ("plugin_urls", "libplugin_urls.so"),
     ] {
         let test_environment = environment();
         let environment = &test_environment.environment;
         let triple = "x86_64-unknown-linux-gnu";
-        test_environment.stage_gateway(triple);
+        test_environment.leave_plugins(triple);
         test_environment.lose_plugin(triple, lost);
         let profile = environment.target_root.join(triple).join("debug");
-        let mut runner =
-            FakeRunner::with_responses(vec![workshop_built_into(profile.clone(), success(""))]);
+        let mut runner = FakeRunner::with_responses(vec![success("")]);
 
         let error = build_workshop(
             &BuildRequest {
                 profile: Profile::Debug,
                 target: Some(triple.to_owned()),
-                gateway_binary: None,
             },
             environment,
             &mut runner,
@@ -183,7 +163,7 @@ fn a_build_that_left_a_library_out_fails_naming_the_file_and_places_nothing() {
         .expect_err("a library is missing");
 
         assert_eq!(
-            error.to_string(),
+            error,
             format!(
                 "cannot place Workshop's Plugins beside it: {} is missing; a Workshop build \
                  writes it, because the server depends on the `workshop-plugin-*` crate that \
@@ -196,10 +176,6 @@ fn a_build_that_left_a_library_out_fails_naming_the_file_and_places_nothing() {
             !profile.join("plugins").exists(),
             "{lost}: the library that was built is not placed alone"
         );
-        assert!(
-            !profile.join("runvil-gateway").exists(),
-            "{lost}: the Gateway is placed only after the Plugins"
-        );
     }
 }
 
@@ -210,7 +186,6 @@ fn the_bundle_configuration_copies_each_library_into_each_platform_s_bundle() {
         deps.join("libplugin_std.dylib"),
         deps.join("libplugin_bashkit.dylib"),
         deps.join("libplugin_web.dylib"),
-        deps.join("libplugin_urls.dylib"),
     ];
     assert_eq!(
         plugin::bundle_config(System::MacOs, &dylibs),
@@ -220,7 +195,6 @@ fn the_bundle_configuration_copies_each_library_into_each_platform_s_bundle() {
                     "Resources/plugins/libplugin_std.dylib": dylibs[0],
                     "Resources/plugins/libplugin_bashkit.dylib": dylibs[1],
                     "Resources/plugins/libplugin_web.dylib": dylibs[2],
-                    "Resources/plugins/libplugin_urls.dylib": dylibs[3],
                 } } }
             })
             .to_string()
@@ -231,7 +205,6 @@ fn the_bundle_configuration_copies_each_library_into_each_platform_s_bundle() {
         deps.join("libplugin_std.so"),
         deps.join("libplugin_bashkit.so"),
         deps.join("libplugin_web.so"),
-        deps.join("libplugin_urls.so"),
     ];
     assert_eq!(
         plugin::bundle_config(System::Linux, &sos),
@@ -241,7 +214,6 @@ fn the_bundle_configuration_copies_each_library_into_each_platform_s_bundle() {
                     "/usr/lib/runvil/plugins/libplugin_std.so": sos[0],
                     "/usr/lib/runvil/plugins/libplugin_bashkit.so": sos[1],
                     "/usr/lib/runvil/plugins/libplugin_web.so": sos[2],
-                    "/usr/lib/runvil/plugins/libplugin_urls.so": sos[3],
                 } } } }
             })
             .to_string()
@@ -252,7 +224,6 @@ fn the_bundle_configuration_copies_each_library_into_each_platform_s_bundle() {
         deps.join("plugin_std.dll"),
         deps.join("plugin_bashkit.dll"),
         deps.join("plugin_web.dll"),
-        deps.join("plugin_urls.dll"),
     ];
     assert_eq!(
         plugin::bundle_config(System::Windows, &dlls),
@@ -274,11 +245,9 @@ fn a_bundle_tauri_left_without_a_library_fails_the_bundle_build() {
             (0, "libplugin_std."),
             (1, "libplugin_bashkit."),
             (2, "libplugin_web."),
-            (3, "libplugin_urls."),
         ] {
             let test_environment = environment();
             let environment = &test_environment.environment;
-            let staged = test_environment.stage_gateway(target);
             let bundle = environment
                 .target_root
                 .join(target)
@@ -296,23 +265,18 @@ fn a_bundle_tauri_left_without_a_library_fails_the_bundle_build() {
             };
             let mut files = vec![built];
             files.extend(bundled_plugins(environment, target).into_iter().take(kept));
-            let mut runner = FakeRunner::with_responses(vec![
-                node_found(),
-                version_printed(),
-                bundled(staged, files, success("")),
-            ]);
+            let mut runner =
+                FakeRunner::with_responses(vec![node_found(), bundled(files, success(""))]);
 
             let error = build_bundle(&request(target, false), environment, &mut runner)
                 .expect_err("the bundle lacks a library");
 
             assert!(
-                error
-                    .primary
-                    .starts_with("the Workshop bundle lacks a Plugin's library: "),
+                error.starts_with("the Workshop bundle lacks a Plugin's library: "),
                 "{target}: {error}"
             );
             assert!(
-                error.primary.contains(tree) && error.primary.contains(lacks),
+                error.contains(tree) && error.contains(lacks),
                 "{target}: the error names the missing file: {error}"
             );
         }
@@ -330,45 +294,4 @@ fn a_windows_bundle_is_not_checked_for_a_library_inside_it() {
         ),
         Ok(())
     );
-}
-
-/// The string constant `name` declares in Rust source `text`.
-fn declared(text: &str, name: &str) -> String {
-    let start = text
-        .find(&format!("pub const {name}: &str = \""))
-        .unwrap_or_else(|| panic!("no `{name}` constant"));
-    let value = &text[start..];
-    let value = &value[value.find('"').expect("open quote") + 1..];
-    value[..value.find('"').expect("close quote")].to_owned()
-}
-
-#[test]
-fn the_plugin_directory_names_match_workshop_s_plugin_directory_lookup() {
-    let peer = repository_root()
-        .join("crates")
-        .join("workshop")
-        .join("gateway-discovery")
-        .join("src")
-        .join("peer.rs");
-    let text = std::fs::read_to_string(&peer).expect("peer.rs");
-    for (name, ours) in [
-        ("PLUGIN_DIR_NAME", plugin::PLUGIN_DIR_NAME),
-        ("MACOS_PLUGIN_PARENT", plugin::MACOS_PLUGIN_PARENT),
-        ("APPIMAGE_PLUGIN_PARENT", plugin::APPIMAGE_PLUGIN_PARENT),
-    ] {
-        assert_eq!(declared(&text, name), ours, "{name} in {}", peer.display());
-    }
-    // The same file names the macOS Workshop bundle, and the bundle check
-    // must look for the libraries inside a bundle of that name.
-    let bundle = Path::new("bundle");
-    let library = "libplugin_std.dylib";
-    let error =
-        plugin::check_bundled(System::MacOs, bundle, &[library.to_owned()]).expect_err("no bundle");
-    let inside = bundle
-        .join(declared(&text, "WORKSHOP_BUNDLE_NAME"))
-        .join("Contents")
-        .join(plugin::MACOS_PLUGIN_PARENT)
-        .join(plugin::PLUGIN_DIR_NAME)
-        .join(library);
-    assert!(error.contains(&inside.display().to_string()), "{error}");
 }

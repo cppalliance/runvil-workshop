@@ -1,16 +1,8 @@
-//! Builds Workshop, or its Tauri bundle for one platform, with the pinned
-//! Gateway release. For Windows targets the Gateway is Tauri's sidecar
-//! inside Workshop's bundle; macOS and Linux install it beside Workshop,
-//! so their bundles do not hold it. The Gateway is its own product in
-//! `cppalliance/runvil-gateway`, so nothing here compiles it. Every build
-//! and every bundle holds the libraries of the std Plugin, the bashkit
-//! Plugin, and the web Plugin in Workshop's Plugin directory: `plugins`
-//! beside Workshop in a build and on Windows, and inside Workshop's
-//! bundle on macOS and Linux (`plugin`). The installers are built from
-//! the bundle in `cppalliance/runvil`.
+//! Builds Workshop or its Tauri bundle for one platform. Workshop loads
+//! the std, bashkit, and web Plugins from `plugins` beside the executable
+//! in development and on Windows, and inside the macOS or Linux bundle.
 
 use std::ffi::OsString;
-use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Child, ExitCode};
@@ -27,8 +19,6 @@ mod pipeline;
 mod plugin;
 #[path = "main/runner.rs"]
 mod runner;
-#[path = "main/sidecar.rs"]
-mod sidecar;
 
 use args::{Request, parse_arguments};
 use bundle::build_bundle;
@@ -54,7 +44,6 @@ impl Profile {
 struct BuildRequest {
     profile: Profile,
     target: Option<String>,
-    gateway_binary: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,15 +103,9 @@ struct BuildEnvironment {
     node: PathBuf,
     tauri_cli: PathBuf,
     signing_key: Option<OsString>,
-    /// The Gateway binary `RUNVIL_GATEWAY_SIDECAR` names, when set.
-    gateway_sidecar: Option<PathBuf>,
 }
 
-/// The environment variable naming the workspace root in place of the
-/// checkout this crate was compiled in. `tests/cancellation.rs` sets it so
-/// the subprocess stages its Gateway in a temporary tree: a test that
-/// staged in the checkout's sidecar slot and was killed left its fake
-/// Gateway there, and every later build shipped it.
+/// `tests/cancellation.rs` runs the build in a temporary workspace.
 const WORKSPACE_ROOT_VARIABLE: &str = "BUILD_WORKSHOP_ROOT";
 
 impl BuildEnvironment {
@@ -183,16 +166,6 @@ impl BuildEnvironment {
             .join("tauri.js");
         let signing_key =
             std::env::var_os("TAURI_SIGNING_PRIVATE_KEY").filter(|key| !key.is_empty());
-        let gateway_sidecar = match std::env::var_os(sidecar::GATEWAY_SIDECAR_VARIABLE) {
-            Some(value) if value.is_empty() => {
-                return Err(anyhow::anyhow!(
-                    "{} must not be empty",
-                    sidecar::GATEWAY_SIDECAR_VARIABLE
-                ));
-            }
-            Some(value) => Some(PathBuf::from(value)),
-            None => None,
-        };
         Ok(Self {
             workspace_root,
             target_root,
@@ -201,7 +174,6 @@ impl BuildEnvironment {
             node: PathBuf::from("node"),
             tauri_cli,
             signing_key,
-            gateway_sidecar,
         })
     }
 
@@ -217,46 +189,6 @@ impl BuildEnvironment {
             OsString::from("CARGO_TARGET_DIR"),
             self.target_root.clone().into_os_string(),
         )]
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct BuildError {
-    primary: String,
-    cleanup: Option<String>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct StepError {
-    message: String,
-    canceled: bool,
-}
-
-impl StepError {
-    fn failed(message: String) -> Self {
-        Self {
-            message,
-            canceled: false,
-        }
-    }
-}
-
-impl From<StepError> for BuildError {
-    fn from(error: StepError) -> Self {
-        Self {
-            primary: error.message,
-            cleanup: None,
-        }
-    }
-}
-
-impl fmt::Display for BuildError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.primary)?;
-        if let Some(cleanup) = &self.cleanup {
-            write!(formatter, "\ncleanup also failed: {cleanup}")?;
-        }
-        Ok(())
     }
 }
 
@@ -301,10 +233,10 @@ fn main() -> ExitCode {
 }
 
 fn with_process_runner(
-    build: impl FnOnce(&mut ProcessRunner) -> Result<(), BuildError>,
+    build: impl FnOnce(&mut ProcessRunner) -> Result<(), String>,
 ) -> Result<(), String> {
     let cancel = install_cancel_handler().map_err(|error| error.to_string())?;
-    build(&mut ProcessRunner::new(cancel)).map_err(|error| error.to_string())
+    build(&mut ProcessRunner::new(cancel))
 }
 
 #[cfg(test)]

@@ -28,7 +28,6 @@ ManifestDPIAwareness PerMonitorV2
 !include FileFunc.nsh
 !include x64.nsh
 !include WordFunc.nsh
-!include Sections.nsh
 !include "utils.nsh"
 !include "FileAssociation.nsh"
 !include "Win\COM.nsh"
@@ -58,15 +57,13 @@ ${StrLoc}
 !define UNINSTALLERHEADERIMAGE "{{uninstaller_header_image}}"
 !define MAINBINARYNAME "{{main_binary_name}}"
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
-; The libraries of the std Plugin, the bashkit Plugin, the web Plugin, and
-; the urls Plugin.
+; The libraries of the std, bashkit, and web Plugins.
 ; Cargo writes each to `deps` beside the main executable whenever it
 ; builds Workshop, so its path is the main executable's with the file
 ; name replaced.
 !searchreplace STDPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_std.dll"
 !searchreplace BASHKITPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_bashkit.dll"
 !searchreplace WEBPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_web.dll"
-!searchreplace URLSPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_urls.dll"
 ; A main executable under another name would leave the path unchanged, and
 ; the setup would install the executable as each Plugin.
 !if "${STDPLUGINSRCPATH}" == "${MAINBINARYSRCPATH}"
@@ -96,35 +93,6 @@ Var UpdateMode
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
-; Set when a running runvil-gateway.exe was stopped in the Gateway
-; section, so the -Relaunch section can relaunch it after the update.
-Var GatewayWasRunning
-
-; Persists one component's checkbox state as a DWORD (1 = installed,
-; 0 = declined) under the product key, so every later install starts from
-; it (see RestoreComponentSelections).
-!macro PersistComponent SECTION_ID VALUE_NAME
- SectionGetFlags ${SECTION_ID} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 = ${SF_SELECTED}
- WriteRegDWORD HKCU "${MANUPRODUCTKEY}\Components" "${VALUE_NAME}" 1
- ${Else}
- WriteRegDWORD HKCU "${MANUPRODUCTKEY}\Components" "${VALUE_NAME}" 0
- ${EndIf}
-!macroend
-
-; Update mode installs over the top without uninstalling, so a component
-; declined at the original install would linger on disk; delete its
-; payload explicitly.
-!macro DeleteComponentPayloadIfDeclined SECTION_ID FILE_PATH
- ${If} $UpdateMode = 1
- SectionGetFlags ${SECTION_ID} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 <> ${SF_SELECTED}
- Delete "${FILE_PATH}"
- ${EndIf}
- ${EndIf}
-!macroend
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -434,14 +402,6 @@ Function PageLeaveReinstall
  reinst_done:
 FunctionEnd
 
-; 4b. Components page: Gateway, Workshop, and STT are checkable, checked
-; as the previous install left them, or all checked on a first install;
-; STT requires Gateway (.onSelChange). Skipped in passive and update
-; modes, which install the selection .onInit applied.
-!define MUI_COMPONENTSPAGE_NODESC
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
-!insertmacro MUI_PAGE_COMPONENTS
-
 ; 5. Choose install directory page
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_DIRECTORY
@@ -475,8 +435,6 @@ Var AppStartMenuFolder
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishPageShow
 !insertmacro MUI_PAGE_FINISH
 
-!define /ifndef WM_SETTEXT 0x000C
-
 Function FinishPageShow
  ; Windows visual styles override SetCtlColors for checkbox text. Disable
  ; the theme on these controls before restoring the dark palette.
@@ -485,28 +443,10 @@ Function FinishPageShow
  SetCtlColors $mui.FinishPage.Run "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
  System::Call 'UXTHEME::SetWindowTheme(p$mui.FinishPage.ShowReadme,w" ",w" ")'
  SetCtlColors $mui.FinishPage.ShowReadme "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
- ; The Run checkbox follows the components: the Workshop desktop app when
- ; installed; on a Gateway-only install it becomes the first-run browser
- ; handoff to the gateway's Settings page; hidden when neither landed.
- ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
- ; Default label and target: run the desktop app.
- ${ElseIf} ${FileExists} "$INSTDIR\runvil-gateway.exe"
- SendMessage $mui.FinishPage.Run ${WM_SETTEXT} 0 "STR:Open Runvil Gateway settings in your browser"
- ${Else}
- ShowWindow $mui.FinishPage.Run ${SW_HIDE}
- ${EndIf}
 FunctionEnd
 
 Function RunMainBinary
- ; The finish-page Run checkbox follows the components: the Workshop desktop app
- ; when installed; on a Gateway-only install it launches the gateway with
- ; --browser, so the first boot opens the Settings page in the
- ; default browser.
- ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
  nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
- ${ElseIf} ${FileExists} "$INSTDIR\runvil-gateway.exe"
- nsis_tauri_utils::RunAsUser "$INSTDIR\runvil-gateway.exe" "--browser"
- ${EndIf}
 FunctionEnd
 
 ; Uninstaller Pages
@@ -539,7 +479,7 @@ Function un.ConfirmShow ; Add add a `Delete app data` check box
  IntOp $5 $5 / 96
  IntOp $6 $6 / 96
  IntOp $7 $7 / 96
- System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(deleteAppDataAndState)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+ System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(deleteAppData)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
  Pop $DeleteAppDataCheckbox
  SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
  SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $1 1
@@ -562,10 +502,6 @@ FunctionEnd
 {{#each language_files}}
  !include "{{this}}"
 {{/each}}
-; The "Delete app data" check box also removes the state directory, so its
-; text names what that wipes. It has its own string because redefining the
-; Tauri CLI's deleteAppData makes makensis warn that it is set twice.
-LangString deleteAppDataAndState ${LANG_ENGLISH} "Delete app data, including models, API keys, and settings"
 
 Function .onInit
  ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -582,14 +518,6 @@ Function .onInit
  ${IfNot} ${Errors}
  StrCpy $UpdateMode 1
  ${EndIf}
-
- ; Start from the persisted component selection, so no install resurrects
- ; a component the user declined before: passive and update installs skip
- ; the components page and install it as is, and the page starts from it.
- ; A /COMPONENTS= list then replaces it.
- Call RestoreComponentSelections
- Call SelectComponentsFromCommandLine
- Call EnforceSttNeedsGateway
 
  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
  !insertmacro MUI_LANGDLL_DISPLAY
@@ -740,7 +668,7 @@ Section "-Prepare"
  !endif
 SectionEnd
 
-Section "Runvil Workshop" SecWorkshop
+Section "Runvil Workshop"
  SetOutPath $INSTDIR
 
  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
@@ -748,14 +676,11 @@ Section "Runvil Workshop" SecWorkshop
  ; Copy main executable
  File "${MAINBINARYSRCPATH}"
 
- ; Copy the libraries of the std Plugin, the bashkit Plugin, the web
- ; Plugin, and the urls Plugin into the Plugin directory, `plugins` beside
- ; the main executable, where Workshop loads library Plugins from
+ ; Workshop loads the three library Plugins beside its executable.
  CreateDirectory "$INSTDIR\plugins"
  File "/oname=plugins\plugin_std.dll" "${STDPLUGINSRCPATH}"
  File "/oname=plugins\plugin_bashkit.dll" "${BASHKITPLUGINSRCPATH}"
  File "/oname=plugins\plugin_web.dll" "${WEBPLUGINSRCPATH}"
- File "/oname=plugins\plugin_urls.dll" "${URLSPLUGINSRCPATH}"
 
  ; Copy resources
  {{#each resources_dirs}}
@@ -803,43 +728,6 @@ Section "Runvil Workshop" SecWorkshop
  ${EndIf}
 SectionEnd
 
-Section "Runvil Gateway" SecGateway
- SetOutPath $INSTDIR
-
- ; The updater's passive install only auto-kills the main binary (the
- ; CheckIfAppIsRunning in the Workshop section), so a running gateway
- ; would file-lock its own overwrite and fail the update. Detect it by
- ; process name through nsis_tauri_utils - parsing
- ; %USERPROFILE%\.runvil\run\gateway.json for the pid in NSIS buys
- ; nothing when the image name is unique - stop it through the same
- ; CheckIfAppIsRunning, and relaunch it in the -Relaunch section. Living
- ; inside the Gateway section, the stop runs only when the component is
- ; selected: a declined section leaves the payload untouched, and a
- ; daemon the install does not overwrite is not the installer's to kill.
- !if "${INSTALLMODE}" == "currentUser"
- nsis_tauri_utils::FindProcessCurrentUser "runvil-gateway.exe"
- !else
- nsis_tauri_utils::FindProcess "runvil-gateway.exe"
- !endif
- Pop $R0
- ${If} $R0 = 0
- StrCpy $GatewayWasRunning 1
- !insertmacro CheckIfAppIsRunning "$INSTDIR\runvil-gateway.exe" "${PRODUCTNAME}"
- ${EndIf}
-
- ; Copy external binaries (runvil-gateway.exe via bundle.externalBin,
- ; the only entry today - split per-component if that changes)
- {{#each binaries}}
- File /a "/oname={{this}}" "{{no-escape @key}}"
- {{/each}}
-SectionEnd
-
-Section "Speech to Text (downloads about 0.6 GB, 1.1 GB with an NVIDIA GPU)" SecSTT
- ; No files: STT is a config gate. The Finalize section records the
- ; selection, and the Gateway downloads the speech runtime and models the
- ; first time it starts with them in its config.
-SectionEnd
-
 Section "-Finalize"
  ; Create uninstaller
  WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -855,15 +743,7 @@ Section "-Finalize"
 
  ; Registry information for add/remove programs
  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${PRODUCTNAME}"
- ; The display icon follows the Workshop exe when it is installed, the
- ; gateway exe on a Gateway-only install.
- SectionGetFlags ${SecWorkshop} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 = ${SF_SELECTED}
  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
- ${Else}
- WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\runvil-gateway.exe$\""
- ${EndIf}
  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
  WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
  WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
@@ -881,54 +761,6 @@ Section "-Finalize"
  WriteRegStr SHCTX "${UNINSTKEY}" "URLUpdateInfo" "${HOMEPAGE}"
  WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
  !endif
-
- ; Persist the component selection so every later install starts from it
- ; (see RestoreComponentSelections).
- !insertmacro PersistComponent ${SecGateway} Gateway
- !insertmacro PersistComponent ${SecWorkshop} Workshop
- !insertmacro PersistComponent ${SecSTT} STT
-
- ; The STT checkbox writes the Gateway's first-run config gate, which the
- ; pinned Gateway release reads when it writes its default config:
- ; checked deletes the value (absent = STT on), unchecked writes 0. Update
- ; mode never touches it, since the first run already consumed the
- ; original choice.
- ${If} $UpdateMode <> 1
- SectionGetFlags ${SecSTT} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 = ${SF_SELECTED}
- DeleteRegValue HKCU "${MANUPRODUCTKEY}" "InstallSTT"
- ${Else}
- WriteRegDWORD HKCU "${MANUPRODUCTKEY}" "InstallSTT" 0
- ${EndIf}
- ${EndIf}
-
- ; Update mode installs over the top without uninstalling; delete the
- ; payloads of declined components or they would linger.
- !insertmacro DeleteComponentPayloadIfDeclined ${SecGateway} $INSTDIR\runvil-gateway.exe
- !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\${MAINBINARYNAME}.exe
- !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_std.dll
- !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_bashkit.dll
- !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_web.dll
- !insertmacro DeleteComponentPayloadIfDeclined ${SecWorkshop} $INSTDIR\plugins\plugin_urls.dll
- ; Without /r, RMDir removes the Plugin directory only when it is empty,
- ; which it is only after the lines above deleted the four libraries in it.
- RMDir "$INSTDIR\plugins"
- ClearErrors
-
-SectionEnd
-
-Section "-Relaunch"
- ; Relaunch the gateway when the install stopped one and the component
- ; stays installed. `--login` keeps the relaunch headless: no browser, no
- ; window.
- ${If} $GatewayWasRunning = 1
- SectionGetFlags ${SecGateway} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 = ${SF_SELECTED}
- nsis_tauri_utils::RunAsUser "$INSTDIR\runvil-gateway.exe" "--login"
- ${EndIf}
- ${EndIf}
 
  !ifmacrodef NSIS_HOOK_POSTINSTALL
  !insertmacro NSIS_HOOK_POSTINSTALL
@@ -973,20 +805,11 @@ Function un.onInit
  ${EndIf}
 FunctionEnd
 
-Section "un.Gateway"
+Section Uninstall
  !ifmacrodef NSIS_HOOK_PREUNINSTALL
  !insertmacro NSIS_HOOK_PREUNINSTALL
  !endif
 
- !insertmacro CheckIfAppIsRunning "$INSTDIR\runvil-gateway.exe" "${PRODUCTNAME}"
-
- ; Delete external binaries (runvil-gateway.exe)
- {{#each binaries}}
- Delete "$INSTDIR\\{{this}}"
- {{/each}}
-SectionEnd
-
-Section "un.Workshop"
  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
  ; Delete the main executable
@@ -997,7 +820,6 @@ Section "un.Workshop"
  Delete "$INSTDIR\plugins\plugin_std.dll"
  Delete "$INSTDIR\plugins\plugin_bashkit.dll"
  Delete "$INSTDIR\plugins\plugin_web.dll"
- Delete "$INSTDIR\plugins\plugin_urls.dll"
  RMDir "$INSTDIR\plugins"
 
  ; Delete resources
@@ -1019,9 +841,7 @@ Section "un.Workshop"
  DeleteRegKey SHCTX "Software\Classes\\{{protocol}}"
  ${EndIf}
  {{/each}}
-SectionEnd
 
-Section Uninstall
  ; Delete uninstaller
  Delete "$INSTDIR\uninstall.exe"
 
@@ -1074,14 +894,6 @@ Section Uninstall
  ; We do this when not updating (to preserve the registry value on updates)
  ${If} $UpdateMode <> 1
  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
- ; The gateway's Launch at Login entry (the tray writes this value name).
- DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "RunvilGateway"
- ${EndIf}
-
- ; Remove the STT first-run gate when not updating (updates preserve
- ; it).
- ${If} $UpdateMode <> 1
- DeleteRegValue HKCU "${MANUPRODUCTKEY}" "InstallSTT"
  ${EndIf}
 
  ; Delete app data if the checkbox is selected
@@ -1094,21 +906,13 @@ Section Uninstall
 
  ; Clear the install language from registry
  DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
- ; The persisted component selection lives as long as the config it
- ; shaped: a reinstall over a kept speechless config would otherwise offer
- ; Speech to Text checked, which that config ignores. SHCTX above already removed it on a
- ; currentUser install; this covers a perMachine one, which keeps it in
- ; HKCU.
- DeleteRegKey HKCU "${MANUPRODUCTKEY}\Components"
  DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
  DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
  SetShellVarContext current
  RmDir /r "$APPDATA\${BUNDLEID}"
  RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
- ; The gateway and the Workshop keep their configuration, logs, sessions,
- ; and downloaded models in the state directory, %USERPROFILE%\.runvil.
- RmDir /r "$PROFILE\.runvil"
+ ; The shared Runvil state directory also belongs to the CLI.
  ${EndIf}
 
  !ifmacrodef NSIS_HOOK_POSTUNINSTALL
@@ -1134,119 +938,6 @@ FunctionEnd
 
 Function SkipIfPassive
  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
-FunctionEnd
-
-Function SkipIfPassiveOrUpdate
- ${If} $PassiveMode = 1
- ${OrIf} $UpdateMode = 1
- Abort
- ${EndIf}
-FunctionEnd
-
-; Forces the persisted component selection onto the sections, the
-; selection passive and update installs install and the components page
-; starts from. Values absent from the registry (a first install, one
-; after an uninstall that deleted app data or ran an earlier release's
-; uninstaller, or one predating persistence) keep the default:
-; everything selected.
-Function RestoreComponentSelections
- ClearErrors
- ReadRegDWORD $0 HKCU "${MANUPRODUCTKEY}\Components" "Gateway"
- ${IfNot} ${Errors}
- ${If} $0 = 1
- SectionSetFlags ${SecGateway} ${SF_SELECTED}
- ${Else}
- SectionSetFlags ${SecGateway} 0
- ${EndIf}
- ${EndIf}
-
- ClearErrors
- ReadRegDWORD $0 HKCU "${MANUPRODUCTKEY}\Components" "Workshop"
- ${IfNot} ${Errors}
- ${If} $0 = 1
- SectionSetFlags ${SecWorkshop} ${SF_SELECTED}
- ${Else}
- SectionSetFlags ${SecWorkshop} 0
- ${EndIf}
- ${EndIf}
-
- ClearErrors
- ReadRegDWORD $0 HKCU "${MANUPRODUCTKEY}\Components" "STT"
- ${IfNot} ${Errors}
- ${If} $0 = 1
- SectionSetFlags ${SecSTT} ${SF_SELECTED}
- ${Else}
- SectionSetFlags ${SecSTT} 0
- ${EndIf}
- ${EndIf}
-FunctionEnd
-
-; STT is a setting of the Gateway's config, so it requires Gateway: with
-; Gateway unchecked, STT is cleared.
-Function EnforceSttNeedsGateway
- SectionGetFlags ${SecGateway} $0
- IntOp $0 $0 & ${SF_SELECTED}
- ${If} $0 <> ${SF_SELECTED}
- !insertmacro UnselectSection ${SecSTT}
- ${EndIf}
-FunctionEnd
-
-Function .onSelChange
- Call EnforceSttNeedsGateway
-FunctionEnd
-
-; Selects exactly the sections a /COMPONENTS= list names, for silent
-; installs in CI: /COMPONENTS=gateway,stt. Names are workshop, gateway,
-; and stt, comma separated, in any case. An empty list, any other name,
-; or stt without gateway quits with exit code 2 rather than install a
-; selection nobody asked for.
-!macro SelectComponentIfListed LIST NAME SECTION_ID
- ${StrLoc} $1 "${LIST}" ",${NAME}," ">"
- ${If} $1 == ""
- SectionSetFlags ${SECTION_ID} 0
- ${Else}
- SectionSetFlags ${SECTION_ID} ${SF_SELECTED}
- ${EndIf}
-!macroend
-
-; Passive mode never prompts, so it reports through the exit code alone.
-!macro RejectComponentsList MESSAGE
- ${If} $PassiveMode <> 1
- MessageBox MB_OK|MB_ICONSTOP "${MESSAGE}" /SD IDOK
- ${EndIf}
- SetErrorLevel 2
- Quit
-!macroend
-
-Function SelectComponentsFromCommandLine
- ClearErrors
- ${GetOptions} $CMDLINE "/COMPONENTS=" $0
- ${If} ${Errors}
- Return
- ${EndIf}
- ${StrCase} $0 ",$0," "L"
- ; Strip every known name from a copy until nothing changes; a valid
- ; list leaves only its outer comma. Repeating covers a repeated name,
- ; whose adjacent matches share a comma.
- StrCpy $1 $0
- ${Do}
- StrCpy $2 $1
- ${WordReplace} $1 ",workshop," "," "+" $1
- ${WordReplace} $1 ",gateway," "," "+" $1
- ${WordReplace} $1 ",stt," "," "+" $1
- ${LoopUntil} $1 == $2
- ${If} $1 != ","
- !insertmacro RejectComponentsList "/COMPONENTS= lists unknown or empty names (left after removing the known ones: $1); the names are workshop, gateway, and stt, comma separated, without spaces."
- ${EndIf}
- ${StrLoc} $1 $0 ",stt," ">"
- ${StrLoc} $2 $0 ",gateway," ">"
- ${If} $1 != ""
- ${AndIf} $2 == ""
- !insertmacro RejectComponentsList "/COMPONENTS= lists stt without gateway; speech to text is a Gateway setting, so list gateway too."
- ${EndIf}
- !insertmacro SelectComponentIfListed $0 workshop ${SecWorkshop}
- !insertmacro SelectComponentIfListed $0 gateway ${SecGateway}
- !insertmacro SelectComponentIfListed $0 stt ${SecSTT}
 FunctionEnd
 
 Function un.SkipIfPassive

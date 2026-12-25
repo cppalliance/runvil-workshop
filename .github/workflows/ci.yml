@@ -117,9 +117,6 @@ jobs:
       - name: Install UI dependencies
         run: npm ci --prefix crates/workshop
 
-      - name: Stage a stub Gateway sidecar
-        run: node tools/fetch-gateway-sidecar.mjs --stub --target x86_64-pc-windows-msvc
-
       # workshop-server-api is the desktop app's re-export view of workshop-server,
       # so it runs in this partition with the crates it fronts and stays
       # out of the workspace-wide jobs like them.
@@ -142,10 +139,6 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --no-deps -p workshop-server --document-private-items
-
-      - name: Remove Gateway sidecar
-        if: always()
-        run: node tools/stage-gateway-sidecar.mjs remove --target x86_64-pc-windows-msvc
 
       - name: Clean tree
         shell: bash
@@ -188,9 +181,6 @@ jobs:
       - name: Install UI dependencies
         run: npm ci --prefix crates/workshop
 
-      - name: Stage a stub Gateway sidecar
-        run: node tools/fetch-gateway-sidecar.mjs --stub --target x86_64-unknown-linux-gnu
-
       - name: Clippy (workshop, Linux)
         env:
           CARGO_BUILD_WARNINGS: deny
@@ -203,10 +193,6 @@ jobs:
           -p workshop -p workshop-server -p workshop-server-api -p workshop-workspace
           -E 'package(workshop) | package(workshop-server) | package(workshop-server-api)
           | package(workshop-workspace)'
-
-      - name: Remove Gateway sidecar
-        if: always()
-        run: node tools/stage-gateway-sidecar.mjs remove --target x86_64-unknown-linux-gnu
 
       - name: Clean tree
         shell: bash
@@ -266,7 +252,7 @@ jobs:
       # aws-lc-rs. This fails when `ring` re-enters its normal-edge closure
       # (through a reqwest bump or a Tauri plugin default) and when
       # `cargo tree` itself cannot run; only a successful, ring-free result
-      # passes. The Gateway has its own repository and its own checks.
+      # passes.
       - name: One rustls crypto backend in the Workshop
         shell: bash
         run: |
@@ -488,15 +474,8 @@ jobs:
       - name: Install UI dependencies
         run: npm ci --prefix crates/workshop
 
-      - name: Stage a stub Gateway sidecar
-        run: node tools/fetch-gateway-sidecar.mjs --stub --target x86_64-unknown-linux-gnu
-
       - name: Dylint
         run: cargo dylint --all -- --locked --workspace --all-targets --all-features
-
-      - name: Remove Gateway sidecar
-        if: always()
-        run: node tools/stage-gateway-sidecar.mjs remove --target x86_64-unknown-linux-gnu
 
       - name: Clean tree
         shell: bash
@@ -507,14 +486,8 @@ jobs:
             exit 1
           fi
 
-  # The twelve live tests of workshop-server, which a normal test run skips:
-  # they run Workshop's server, the Workshop program, and its window against
-  # a real Gateway. tools/live-tests.mjs gives each group of tests the
-  # Gateway state it needs, and names what it runs. The chat model is
-  # CheapSeek, a test server that speaks the OpenAI chat API and computes
-  # each reply from fixed rules, so the job runs without a model file or a
-  # provider's key. The Gateway is the release gateway-pin/pin.json names,
-  # which `cargo workshop` places beside the Workshop program it builds.
+  # Exercise the packaged development layout and the Rust chat agent.
+  # The server's chat_gate fixture serves a local provider on loopback.
   live:
     runs-on: ubuntu-22.04
     steps:
@@ -526,15 +499,15 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
 
-      # The window tests drive Workshop through tauri-driver and WebKit's
-      # own driver, on a display that xvfb-run makes and a message bus that
-      # dbus-run-session makes.
       - name: Install Tauri and window-test packages
         timeout-minutes: 20
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev librsvg2-dev \
             webkit2gtk-driver xvfb xauth dbus lsof
+
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --locked --version 2.1.0
 
       - uses: actions/setup-node@v4
         with:
@@ -545,25 +518,22 @@ jobs:
       - name: Install UI dependencies
         run: npm ci --prefix crates/workshop
 
-      - name: Stage the pinned Gateway
-        run: node tools/fetch-gateway-sidecar.mjs --target x86_64-unknown-linux-gnu
-
-      - name: Build Workshop beside the Gateway
+      - name: Build Workshop and its Plugins
         run: cargo workshop
 
-      - name: Install tauri-driver
-        run: cargo install tauri-driver --locked --version 2.1.0
+      - name: Verify Workshop loads all three library Plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/debug/runvil-workshop --plugins | tee "$RUNNER_TEMP/plugins.txt"
+          awk '{print $1}' "$RUNNER_TEMP/plugins.txt" | LC_ALL=C sort | diff -u <(printf '%s\n' bashkit std web) -
 
-      # The action sets CHEAPSEEK_BASE_URL for the step after it.
-      - name: Start CheapSeek
-        uses: cppalliance/cheapseek@54d18ebefc024fb2bfe86a3556792303829bcd56 # v1.1.0
-
-      - name: Live tests
-        run: node tools/live-tests.mjs
-
-      - name: Remove Gateway sidecar
-        if: always()
-        run: node tools/stage-gateway-sidecar.mjs remove --target x86_64-unknown-linux-gnu
+      - name: Exercise direct inference in the desktop program and window
+        env:
+          RUNVIL_E2E_WORKSHOP_BIN: ${{ github.workspace }}/target/debug/runvil-workshop
+        run: >-
+          cargo nextest run --locked -p workshop-server --test it
+          --run-ignored ignored-only --no-tests fail -E 'test(live_program::) | test(live_window::)'
 
       - name: Clean tree
         shell: bash

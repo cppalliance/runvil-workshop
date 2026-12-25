@@ -3,38 +3,23 @@
 //! directory for the platform, `<triple>/release/bundle/<nsis|macos|appimage>`
 //! in the target directory: the NSIS setup on Windows, `Runvil.app` on
 //! macOS, and the AppImage on Linux, each with Workshop's updater file and
-//! its signature under `--sign`. The Gateway is the release
-//! `gateway-pin/pin.json` names, staged by `tools/fetch-gateway-sidecar.mjs`
-//! or named by `--gateway-binary`. Only the Windows setup holds the
-//! Gateway, as Workshop's sidecar. The installers are built from this
-//! bundle in `cppalliance/runvil`.
+//! its signature under `--sign`. The installers are built from this bundle
+//! in `cppalliance/runvil`.
 
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::args::BundleRequest;
-use super::pipeline::{resolve_target, run_checked, with_staged_sidecar};
-use super::sidecar::{self, GatewaySource};
-use super::{
-    BuildEnvironment, BuildError, CommandRunner, CommandSpec, OutputMode, StepError, plugin,
-};
+use super::pipeline::{resolve_target, run_checked};
+use super::{BuildEnvironment, CommandRunner, CommandSpec, OutputMode, plugin};
 
 /// Applied to unsigned builds: it turns off `createUpdaterArtifacts`, which
 /// would otherwise demand the release key.
 const UNSIGNED_CONFIG: &str = "tauri.unsigned.conf.json";
-/// The Tauri CLI first runs after the Gateway version check, so a missing
-/// `node` is found up front instead.
+/// Check Node before clearing any previous bundle.
 const NODE_CHECK: &str = "`node --version` (the Tauri CLI runs on `node` from PATH)";
-
-/// The Gateway release a bundle is built with: its executable and the
-/// version `gateway-pin/pin.json` names.
-#[derive(Debug, Eq, PartialEq)]
-struct Gateway {
-    binary: PathBuf,
-    version: String,
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum System {
@@ -89,114 +74,53 @@ pub(super) fn build_bundle(
     request: &BundleRequest,
     environment: &BuildEnvironment,
     runner: &mut impl CommandRunner,
-) -> Result<(), BuildError> {
+) -> Result<(), String> {
     preflight(request, environment)?;
     let target = resolve_target(request.target.as_deref(), environment, runner)?;
-    let platform = Platform::from_triple(&target).map_err(failure)?;
-    let given = request
-        .gateway_binary
-        .as_deref()
-        .or(environment.gateway_sidecar.as_deref());
-    let source =
-        sidecar::gateway_source(given, &environment.workspace_root, &target).map_err(failure)?;
-    if source == (GatewaySource::Staged { stub: true }) {
-        return Err(failure(format!(
-            "the Gateway staged for {target} at {} is a compile-only stub, which a bundle \
-             cannot ship; run `node tools/fetch-gateway-sidecar.mjs --target {target}` to stage \
-             the release gateway-pin/pin.json names, or pass --gateway-binary",
-            sidecar::sidecar_path(&environment.workspace_root, &target).display()
-        )));
-    }
-    let gateway = Gateway {
-        binary: source.binary(&environment.workspace_root, &target),
-        version: sidecar::pinned_version(&environment.workspace_root).map_err(failure)?,
-    };
+    let platform = Platform::from_triple(&target)?;
     run_checked(runner, &node_check_command(environment), NODE_CHECK)?;
     let release = environment.target_root.join(&target).join("release");
     let bundle_directory = release.join("bundle").join(platform.bundle_directory());
     // A bundle left by an earlier build, possibly at another version, must
     // not sit beside this build's in the directory this mode prints.
     remove_directory(&bundle_directory)?;
-    check_gateway_version(runner, environment, &gateway)?;
     // The Windows setup takes the Plugins' libraries from the build
     // itself. On macOS and Linux Tauri copies them into Workshop's bundle,
     // so the updater replaces them with Workshop.
     let libraries = plugin::built_libraries(&release, &target);
-    let plugin_config = plugin::bundle_config(platform.system, &libraries).map_err(failure)?;
-    with_staged_sidecar(
+    let plugin_config = plugin::bundle_config(platform.system, &libraries)?;
+    let bundle = tauri_build_command(
         environment,
         &target,
-        runner,
-        "Workshop bundle",
-        &source,
-        |runner| {
-            let mut bundle = tauri_build_command(
-                environment,
-                &target,
-                platform,
-                request.sign,
-                plugin_config.as_deref(),
-            );
-            bundle.envs.extend(source.child_envs());
-            run_checked(runner, &bundle, "Workshop bundle").map(|_| ())
-        },
-    )?;
+        platform,
+        request.sign,
+        plugin_config.as_deref(),
+    );
+    run_checked(runner, &bundle, "Workshop bundle")?;
     plugin::check_bundled(
         platform.system,
         &bundle_directory,
         &plugin::library_names(&target),
-    )
-    .map_err(failure)?;
+    )?;
     println!("bundle: {}", bundle_directory.display());
     Ok(())
 }
 
-fn preflight(request: &BundleRequest, environment: &BuildEnvironment) -> Result<(), BuildError> {
+fn preflight(request: &BundleRequest, environment: &BuildEnvironment) -> Result<(), String> {
     if !environment.tauri_cli.is_file() {
-        return Err(failure(format!(
+        return Err(format!(
             "the Tauri CLI is missing at {}; run `npm ci --prefix crates/workshop` first",
             environment.tauri_cli.display()
-        )));
+        ));
     }
     if request.sign && environment.signing_key.is_none() {
-        return Err(failure(
+        return Err(
             "`--sign` needs TAURI_SIGNING_PRIVATE_KEY set to the release minisign key; it is \
              unset or empty"
                 .to_owned(),
-        ));
+        );
     }
     Ok(())
-}
-
-/// Runs the Gateway's `--version` and requires the version the pin names,
-/// so no bundle is built with a Gateway other than the pinned release.
-fn check_gateway_version(
-    runner: &mut impl CommandRunner,
-    environment: &BuildEnvironment,
-    gateway: &Gateway,
-) -> Result<(), StepError> {
-    let printed = run_checked(
-        runner,
-        &CommandSpec {
-            program: gateway.binary.clone(),
-            args: vec![OsString::from("--version")],
-            current_dir: environment.workspace_root.clone(),
-            envs: Vec::new(),
-            output_mode: OutputMode::Capture,
-        },
-        "Gateway version check",
-    )?;
-    let expected = format!("runvil-gateway {}", gateway.version);
-    if printed.trim() == expected {
-        Ok(())
-    } else {
-        Err(StepError::failed(format!(
-            "Gateway version check failed: {} printed `{}`, expected `{expected}`, the \
-             version gateway-pin/pin.json names",
-            gateway.binary.display(),
-            printed.trim()
-        )))
-    }
 }
 
 /// The Tauri build of Workshop's bundle for `target`. `plugin_config` is
@@ -250,17 +174,10 @@ fn node_check_command(environment: &BuildEnvironment) -> CommandSpec {
     }
 }
 
-fn remove_directory(path: &Path) -> Result<(), BuildError> {
+fn remove_directory(path: &Path) -> Result<(), String> {
     match fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(failure(format!("cannot clear {}: {error}", path.display()))),
-    }
-}
-
-fn failure(message: String) -> BuildError {
-    BuildError {
-        primary: message,
-        cleanup: None,
+        Err(error) => Err(format!("cannot clear {}: {error}", path.display())),
     }
 }

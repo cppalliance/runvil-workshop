@@ -1,4 +1,4 @@
-//! Subprocess coverage for Workshop build cancellation and staging cleanup.
+//! Subprocess coverage for Workshop build cancellation.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -10,29 +10,15 @@ use tempfile::TempDir;
 
 const WAIT_BOUND: Duration = Duration::from_secs(15);
 
-// Only Windows targets stage a given Gateway as the sidecar. The fake Cargo
-// builds nothing, so the Windows target serves on every host.
+// The fake Cargo accepts this target on every platform.
 const TARGET: &str = "x86_64-pc-windows-msvc";
-const GATEWAY_NAME: &str = "runvil-gateway.exe";
-const SIDECAR_NAME: &str = "runvil-gateway-x86_64-pc-windows-msvc.exe";
 
 #[test]
-fn cancel_signal_after_staging_kills_child_cleans_and_fails() {
+fn cancel_signal_while_building_kills_child_and_fails() {
     let temp = tempfile::tempdir().expect("temporary test root");
-    // The orchestrator stages in the workspace root it is given, never in
-    // the checkout: a killed run of this test must not leave its fake
-    // Gateway in the slot every real build ships from.
     let workspace_root = temp.path().join("workspace");
     fs::create_dir(&workspace_root).expect("temporary workspace root");
-    let staged = workspace_root
-        .join("crates")
-        .join("workshop")
-        .join("desktop")
-        .join("binaries")
-        .join(SIDECAR_NAME);
     let fake_cargo = write_fake_cargo(&temp);
-    let gateway = temp.path().join(GATEWAY_NAME);
-    fs::write(&gateway, "gateway").expect("given Gateway");
     let blocked_marker = temp.path().join("workshop-blocked");
     let stdout_path = temp.path().join("orchestrator.stdout");
     let stderr_path = temp.path().join("orchestrator.stderr");
@@ -43,28 +29,23 @@ fn cancel_signal_after_staging_kills_child_cleans_and_fails() {
     command
         .arg("--target")
         .arg(TARGET)
-        .arg("--gateway-binary")
-        .arg(&gateway)
         .env("CARGO", fake_cargo)
         .env("BUILD_WORKSHOP_ROOT", &workspace_root)
         .current_dir(temp.path())
         .env("BUILD_WORKSHOP_BLOCKED_MARKER", &blocked_marker)
+        // Keep the write end open so the fake Cargo blocks in a shell
+        // builtin. A timer subprocess would outlive the canceled shell.
+        .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
     configure_signal_process_group(&mut command);
     let mut orchestrator = command.spawn().expect("start build orchestrator");
 
     wait_for_path(&blocked_marker, &mut orchestrator, &stderr_path);
-    assert!(staged.exists(), "Gateway sidecar was not staged");
     send_cancel_signal(orchestrator.id(), &temp);
 
     let status = wait_for_exit(&mut orchestrator, &stderr_path);
     assert!(!status.success(), "canceled orchestrator succeeded");
-    assert!(
-        !staged.exists(),
-        "canceled orchestrator left staging at {}",
-        staged.display()
-    );
     let stderr = fs::read_to_string(stderr_path).expect("orchestrator stderr");
     assert!(
         stderr.contains("Workshop build canceled"),
@@ -125,7 +106,7 @@ fn write_fake_cargo(temp: &TempDir) -> PathBuf {
         r#"#!/bin/sh
 if [ "$1" = "build" ] && [ "$3" = "workshop" ]; then
   printf blocked > "$BUILD_WORKSHOP_BLOCKED_MARKER"
-  while :; do sleep 1; done
+  read -r unused
 fi
 exit 91
 "#,
@@ -148,9 +129,8 @@ if "%1"=="build" if "%3"=="workshop" goto workshop
 exit /b 91
 :workshop
 > "%BUILD_WORKSHOP_BLOCKED_MARKER%" echo blocked
-:blocked
-ping -n 2 127.0.0.1 >nul
-goto blocked
+set /p unused=
+exit /b 91
 "#,
     ) {
         panic!("could not write fake Cargo: {error}");
