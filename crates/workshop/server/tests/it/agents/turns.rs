@@ -11,35 +11,12 @@ use crate::common::{sse_chunk, sse_line};
 
 use super::*;
 
-/// The steered agent: it offers the web tools, and loops reading the
-/// operator's next message and running the model loop over it.
-const STEER_MD: &str = r"---
-name: steer
-description: The steered test agent on the unified runtime.
-runvil: 0
-uses:
-  - user
-  - web
----
-
-## Conversation
-
-```lua
-tools.offer('web')
-while true do
-    messages:user(tasks.receive())
-    models.loop()
-end
-```
-";
-
-/// What the agent's first `awaiting_input` frames as: the log's first
-/// entry, in the agent's `Conversation` section.
+/// The chat opens with a wait before the first input.
 fn first_wait() -> serde_json::Value {
     json!({
         "type": "agent_event",
         "index": 0,
-        "event": { "kind": "awaiting_input", "section": "Conversation", "turn": 0, "content": "" },
+        "event": { "kind": "awaiting_input", "section": "", "turn": 0, "content": "" },
     })
 }
 
@@ -47,7 +24,7 @@ fn first_wait() -> serde_json::Value {
 async fn a_full_turn_streams_deltas_and_indexed_events_sharing_the_reply_id() {
     let (base, _dir, _state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
-    let _session = launch_echo(&mut socket).await;
+    let _session = launch(&mut socket).await;
 
     // Turn one, after the agent's first wait on its inbox.
     assert_eq!(
@@ -223,12 +200,9 @@ async fn a_message_sent_while_a_tool_call_runs_is_a_user_message_the_next_reques
     let requests = Arc::new(Mutex::new(Vec::new()));
     let (searching, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let gateway = steer_gateway(&requests, &searching, &release).await;
-    let (base, dir, _state) = spawn_agent_server_for_gateway(gateway).await;
-    std::fs::write(dir.path().join("agents").join("steer.md"), STEER_MD)
-        .expect("the steer agent writes");
-    let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
-    assert_eq!(socket.recv_json().await["type"], "agents");
-    let _session = launch(&mut socket, "steer").await;
+    let (base, _dir, _state) = spawn_agent_server_for_gateway(gateway).await;
+    let mut socket = connect(&base).await;
+    launch(&mut socket).await;
 
     next_wait(&mut socket).await;
     answer(&mut socket, "find the docs").await;
@@ -305,7 +279,7 @@ async fn a_message_sent_while_a_tool_call_runs_is_a_user_message_the_next_reques
 async fn reconnect_reads_the_log_and_ends_on_the_agents_wait() {
     let (base, _dir, _state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
+    let session = launch(&mut socket).await;
     let opening = next_wait(&mut socket).await;
     answer(&mut socket, "ping").await;
     let live = collect_turn(&mut socket).await;
@@ -349,11 +323,11 @@ async fn reconnect_reads_the_log_and_ends_on_the_agents_wait() {
 async fn a_cancel_while_the_agent_waits_leaves_the_wait_and_the_next_message_answers_it() {
     let (base, _dir, state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
+    let session = launch(&mut socket).await;
     next_wait(&mut socket).await;
     let run = state
         .agents()
-        .run_id(&session)
+        .active(&session)
         .expect("the conversation's run has begun");
 
     socket.send_json(&json!({ "type": "cancel" })).await;
@@ -370,7 +344,7 @@ async fn a_cancel_while_the_agent_waits_leaves_the_wait_and_the_next_message_ans
         turn.waits
     );
     assert_eq!(
-        state.agents().run_id(&session),
+        state.agents().active(&session),
         Some(run),
         "the stop keeps the conversation's one run"
     );
@@ -381,13 +355,13 @@ async fn a_cancel_while_the_agent_waits_leaves_the_wait_and_the_next_message_ans
 async fn a_stop_keeps_the_conversations_one_run_while_transcript_indices_continue() {
     let (base, _dir, state) = spawn_agent_server().await;
     let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
+    let session = launch(&mut socket).await;
     next_wait(&mut socket).await;
     answer(&mut socket, "ping").await;
     let first = collect_turn(&mut socket).await;
     let run = state
         .agents()
-        .run_id(&session)
+        .active(&session)
         .expect("the conversation's run has begun");
 
     assert_eq!(next_wait(&mut socket).await["index"], 4);
@@ -408,7 +382,7 @@ async fn a_stop_keeps_the_conversations_one_run_while_transcript_indices_continu
         "the transcript keeps numbering across the stop, around the agent's waits"
     );
     assert_eq!(
-        state.agents().run_id(&session),
+        state.agents().active(&session),
         Some(run),
         "the stop keeps the conversation's one run"
     );

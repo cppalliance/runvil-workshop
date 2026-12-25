@@ -44,24 +44,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::live::{STEP, gateway, launched, live_server};
-
-/// Has CheapSeek stream a reply long enough to be cut off part way: a
-/// `say` directive of 100,000 dots, each of which CheapSeek counts as one
-/// token and sends as one piece. The Engine counts four characters to a
-/// token, so the request fits a context of 32768 tokens.
-const LONG_MD: &str = "---\nname: long\ndescription: Streams a long reply\nrunvil: 0\n---\n\n\
-    ## Stream\n\n\
-    ```lua\n\
-    messages:user('[[say ' .. string.rep('.', 100000) .. ']]')\n\
-    models.loop()\n\
-    return messages[#messages].content\n\
-    ```\n";
-
-/// Returns at once and asks no model.
-const QUIET_MD: &str = "---\nname: quiet\ndescription: Returns at once\nrunvil: 0\n---\n\n\
-    ## Only\n\n\
-    ```lua\nreturn 'still here'\n```\n";
+use crate::live::{STEP, event_of, gateway, launched, live_server, say};
 
 /// A Gateway this test started, in a process group of its own: the
 /// program that supervises, the process that serves, and the model's
@@ -180,11 +163,13 @@ async fn own_gateway(base_url: &str, key: &str) -> OwnGateway {
 
 #[tokio::test]
 #[ignore = "starts and kills its own Gateway; set RUNVIL_E2E_GATEWAY, RUNVIL_E2E_KEY, RUNVIL_E2E_GATEWAY_BIN and RUNVIL_E2E_GATEWAY_HOME"]
-async fn a_gateway_killed_mid_run_ends_the_run_with_one_error_and_workshop_keeps_running() {
+async fn a_gateway_killed_mid_turn_reports_failure_and_chat_waits_again() {
     let (base_url, key) = gateway();
     let mut own = own_gateway(&base_url, &key).await;
-    let (base, _dir, _state) = live_server(&[("long", LONG_MD), ("quiet", QUIET_MD)]).await;
-    let mut socket = launched(&base, "long").await;
+    let (base, _dir, _state) = live_server().await;
+    let mut socket = launched(&base).await;
+    event_of(&mut socket, "awaiting_input").await;
+    say(&mut socket, &format!("[[say {}]]", ".".repeat(100_000))).await;
     socket
         .recv_until(STEP, |frame| {
             assert_ne!(
@@ -201,23 +186,17 @@ async fn a_gateway_killed_mid_run_ends_the_run_with_one_error_and_workshop_keeps
         .recv_until(STEP, |frame| frame["type"] == "error")
         .await;
     assert_eq!(
-        failed["message"], "Model turn failed in agent `Stream`",
+        failed["message"], "Model turn failed",
         "the client learns the round failed: {failed}"
     );
 
-    socket
-        .recv_until(STEP, |frame| {
-            frame["type"] == "agent_event" && frame["event"]["kind"] == "run_ended"
-        })
-        .await;
+    event_of(&mut socket, "awaiting_input").await;
     socket.close().await;
-
-    // Workshop still serves: it lists its agents, accepts a launch, and
-    // says why that run cannot start. With no Gateway to list a model, no
-    // run starts, even of a prompt that asks no model.
-    let mut second = launched(&base, "quiet").await;
+    let mut second = launched(&base).await;
     let refused = second
-        .recv_until(STEP, |frame| frame["type"] == "error")
+        .recv_until(STEP, |frame| {
+            frame["type"] == "error" || frame["type"] == "session_ended"
+        })
         .await;
     assert!(
         refused["message"]

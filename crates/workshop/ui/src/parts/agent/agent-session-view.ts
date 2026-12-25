@@ -10,9 +10,8 @@
 // arguments, and tool output land through textContent.
 //
 // Errors don't take rows. An error opens the composer's error popup
-// (title, message, and Try again), which re-sends the last user message
-// through the service; Try again is enabled only while the run takes
-// messages.
+// (title, message, and Try again). A failed open retries the session;
+// a turn error retries the last message while the chat accepts input.
 //
 // The composer stays editable. Send answers a waiting agent or steers a
 // running turn. Stop cancels that turn. The status bar explains a blocked
@@ -43,7 +42,7 @@ import { TranscriptView } from "./transcript/transcript-view";
 import { ChatBox } from "../chatbox/chat-box";
 import type { ChatBoxError, ChatBoxEvent, ChatBoxProps } from "../chatbox/types";
 
-const SESSION_LABEL = "Agent session";
+const SESSION_LABEL = "Chat session";
 
 /** The toast a turn's Copy raises. */
 const COPIED_TOAST = "Message copied to clipboard";
@@ -86,6 +85,7 @@ export class AgentSessionView extends Disposable {
   // private readonly stt: SttHandle;
   private readonly toolbar: AgentToolbar | null = null;
   private popup: PopupError | null = null;
+  private sessionRetry: (() => void) | null = null;
   private sessionRun = 0;
 
   constructor(
@@ -356,6 +356,13 @@ export class AgentSessionView extends Disposable {
 
   private clearError(): void {
     this.popup = null;
+    this.sessionRetry = null;
+    this.renderError();
+  }
+
+  /** Retrying a failed connection must not reissue the user's last turn. */
+  setSessionRetry(retry: (() => void) | null): void {
+    this.sessionRetry = retry;
     this.renderError();
   }
 
@@ -371,11 +378,6 @@ export class AgentSessionView extends Disposable {
     return null;
   }
 
-  /**
-   * Pushes the popup to the box: Try again is offered once the operator has
-   * sent a message, and enabled only while the run takes messages
-   * (`started`), so the run's end disables it.
-   */
   private renderError(): void {
     if (this.popup === null) {
       this.chatBox.update({ error: null });
@@ -387,21 +389,22 @@ export class AgentSessionView extends Disposable {
     if (this.popup.title !== null) {
       error.title = this.popup.title;
     }
-    if (this.lastUserText() !== null) {
+    if (this.sessionRetry !== null) {
+      error.tryAgain = "enabled";
+    } else if (this.lastUserText() !== null) {
       error.tryAgain = this.service.started ? "enabled" : "disabled";
     }
     this.chatBox.update({ error });
   }
 
-  /**
-   * Try again: re-sends the last user message through the service. The
-   * resend adds a second user message to the agent's history; the chat
-   * agent returns to its inbox after a failed round, so the resend answers
-   * it there, or steers the turn it already went on with.
-   */
   private retry(): void {
+    if (this.sessionRetry !== null) {
+      this.focusInput();
+      this.sessionRetry();
+      return;
+    }
     const text = this.lastUserText();
-    if (text === null) {
+    if (text === null || !this.service.started) {
       return;
     }
     // this.stt.discardIfRecording();

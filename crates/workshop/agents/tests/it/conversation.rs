@@ -1,179 +1,115 @@
-//! A conversation over its one run: failures, parse errors, completion,
-//! early messages, stop, close, and end-of-run cleanup.
+//! Chat driver tests independent of the current inference backend.
 
-use runvil::harness::RunId;
-use tokio::sync::broadcast;
-use workshop_agents::{FailureKind, SessionFailure, SessionState};
-
-use crate::support::{AGENT, ConversationFixture, RECEIVES, prompt};
+use tokio::sync::broadcast::error::TryRecvError;
+use workshop_agents::{
+    ChatCommand, ChatEvent, Conversations, DeltaKind, FailureKind, SessionState,
+};
 
 #[tokio::test]
-async fn a_failed_report_becomes_a_run_failed_report_and_ends_the_conversation() {
-    let mut fx = ConversationFixture::open("boom");
-    fx.run_to_end(prompt("error('kaboom')")).await;
-
-    let reports = fx.reports();
-    assert_eq!(reports.len(), 1, "one report: {reports:?}");
-    assert_eq!(reports[0].kind, FailureKind::RunFailed);
-    assert!(
-        reports[0].message.contains("kaboom"),
-        "failure message: {reports:?}"
-    );
-    assert_eq!(fx.conversation.state(), SessionState::Closed);
-    let Some(Err(error)) = fx.result() else {
-        panic!("the run is recorded as failed");
-    };
-    assert!(!error.is_canceled(), "a failure is not a cancel: {error:?}");
-    assert_eq!(reports[0].message, error.located_message());
-    assert!(
-        fx.table.get(fx.conversation.id()).is_none(),
-        "ended conversation leaves table"
-    );
-    while fx.events.try_recv().is_ok() {}
-    assert!(matches!(
-        fx.events.try_recv(),
-        Err(broadcast::error::TryRecvError::Closed)
-    ));
-}
-
-#[tokio::test]
-async fn an_agent_that_fails_to_parse_reports_an_unrecorded_run_and_records_no_run() {
-    let mut fx = ConversationFixture::open("unclosed");
-    let unclosed = "---\nname: unclosed\ndescription: d\nrunvil: 0\n\n## Only\n".to_owned();
-    let (host, _setup) = fx.run_for(unclosed.clone());
-    let parse_failure = host
-        .parse(AGENT)
-        .expect_err("unclosed frontmatter does not parse");
-
-    fx.run_to_end(unclosed).await;
-
-    assert_eq!(
-        fx.reports(),
-        [SessionFailure {
-            kind: FailureKind::Unrecorded,
-            message: parse_failure.located_message(),
-        }],
-        "the parse failure's located message is the one report, of a run with no recorded end"
-    );
-    assert_eq!(fx.conversation.run_id(), None, "no run began");
-    assert_eq!(
-        fx.recorder.meta(RunId::from_raw(1)),
-        None,
-        "recorder holds no run"
-    );
-    assert_eq!(fx.conversation.state(), SessionState::Closed);
-    assert!(fx.table.get(fx.conversation.id()).is_none());
-}
-
-#[tokio::test]
-async fn a_completed_report_reports_nothing_and_ends_the_conversation() {
-    let mut fx = ConversationFixture::open("done");
-    fx.run_to_end(prompt("return 'finished'")).await;
-
-    assert!(fx.reports().is_empty(), "a completed run reports nothing");
-    assert_eq!(fx.conversation.state(), SessionState::Closed);
-    assert_eq!(fx.result(), Some(Ok("finished".to_owned())));
-    assert!(fx.table.get(fx.conversation.id()).is_none());
-}
-
-#[tokio::test]
-async fn a_close_while_the_agent_waits_on_its_inbox_drops_the_run_and_records_no_end() {
-    let mut fx = ConversationFixture::open("receive");
-    let run = fx.start_until_waiting(prompt(RECEIVES)).await;
-
-    assert!(
-        fx.table.close(fx.conversation.id()),
-        "open conversation closes"
-    );
-    assert_eq!(fx.conversation.state(), SessionState::Closing);
-    ConversationFixture::finish(run).await;
-
-    assert!(fx.reports().is_empty(), "a close is never an error");
-    assert_eq!(fx.conversation.state(), SessionState::Closed);
-    assert!(!fx.conversation.send_input("after the close".to_owned()));
-    assert_eq!(fx.result(), None, "the run stays open");
-    assert!(
-        !fx.table.close(fx.conversation.id()),
-        "second close is a no-op"
-    );
-}
-
-#[tokio::test]
-async fn a_close_before_the_run_starts_begins_no_run() {
-    let mut fx = ConversationFixture::open("early");
-    fx.conversation.close();
-    fx.run_to_end(prompt("return 'never'")).await;
-
-    assert_eq!(fx.conversation.run_id(), None, "no run began");
-    assert_eq!(fx.recorder.meta(RunId::from_raw(1)), None);
-    assert!(fx.reports().is_empty(), "a close is never an error");
-    assert_eq!(fx.conversation.state(), SessionState::Closed);
-}
-
-#[tokio::test]
-async fn a_stop_while_the_agent_waits_on_its_inbox_leaves_the_wait_and_a_message_answers_it() {
-    let mut fx = ConversationFixture::open("receive");
-    let run = fx.start_until_waiting(prompt(RECEIVES)).await;
-
-    fx.conversation.stop_round();
-    tokio::task::yield_now().await;
-    assert!(
-        fx.conversation.send_input("still here".to_owned()),
-        "live run accepts input"
-    );
-    ConversationFixture::finish(run).await;
-
-    assert!(fx.reports().is_empty(), "a stop is never an error");
-    assert_eq!(fx.result(), Some(Ok("still here".to_owned())));
-}
-
-#[tokio::test]
-async fn a_message_sent_before_the_run_is_handed_its_harness_returns_false_and_reaches_no_run() {
-    let mut fx = ConversationFixture::open("early");
-    assert!(!fx.conversation.send_input("too early".to_owned()));
-    let run = fx.start_until_waiting(prompt(RECEIVES)).await;
-    assert!(fx.conversation.send_input("in time".to_owned()));
-    ConversationFixture::finish(run).await;
-
-    assert_eq!(fx.result(), Some(Ok("in time".to_owned())));
-    assert!(
-        !fx.recorder
-            .records(fx.run_id())
-            .iter()
-            .any(|record| record.payload.to_string().contains("too early")),
-        "refused message reached no record"
-    );
-}
-
-#[tokio::test]
-async fn input_stays_ordered_and_a_reconnecting_reader_sees_the_same_messages() {
-    let mut fx = ConversationFixture::open("ordered");
-    let run = fx
-        .start_until_waiting(prompt("return (tasks.receive() .. ' ' .. tasks.receive())"))
+async fn commands_are_ordered_across_stop_and_reconnecting_readers_get_the_live_events() {
+    let table = Conversations::new();
+    let chat = table.open();
+    let mut live = chat.subscribe_events();
+    let mut previews = chat.subscribe_deltas();
+    assert!(!chat.send_input("too early".into()));
+    let driver = chat.clone();
+    let table = &table;
+    driver
+        .run(|mut input| async move {
+            assert!(!chat.send_input("still starting".into()));
+            chat.publish(ChatEvent::AwaitingInput);
+            assert!(chat.send_input("first".into()));
+            chat.stop_round();
+            assert!(chat.send_input("second".into()));
+            assert_eq!(input.recv().await, Some(ChatCommand::Input("first".into())));
+            chat.publish(ChatEvent::UserMessage("first".into()));
+            chat.publish_delta(1, DeltaKind::Text, "preview".into());
+            assert_eq!(input.recv().await, Some(ChatCommand::Stop));
+            assert_eq!(
+                input.recv().await,
+                Some(ChatCommand::Input("second".into()))
+            );
+            chat.publish(ChatEvent::UserMessage("second".into()));
+            let rejoined = table.get(chat.id()).expect("active conversation");
+            assert_eq!(table.list(), [(chat.clone(), "first".to_owned())]);
+            assert_eq!(rejoined.transcript(1).len(), 2);
+            chat.publish(ChatEvent::Ended { failed: false });
+            Ok(())
+        })
         .await;
-    let cursor = fx.conversation.transcript(0).len() as u64;
-    assert!(fx.conversation.send_input("first".to_owned()));
-    assert!(fx.conversation.send_input("second".to_owned()));
-    ConversationFixture::finish(run).await;
-    assert_eq!(fx.result(), Some(Ok("first second".to_owned())));
-    let history = fx.conversation.transcript(cursor);
-    let messages = history
-        .iter()
-        .filter(|entry| entry.event["kind"] == "inbox_message")
-        .map(|entry| entry.event["text"].as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(messages, [Some("first"), Some("second")]);
-    for entry in history {
-        assert_eq!(fx.events.try_recv().expect("broadcast entry"), entry);
+    let chat = driver;
+    assert_eq!(previews.try_recv().expect("delta").reply, 1);
+    let history = chat.transcript(0);
+    assert_eq!(history.len(), 4);
+    for event in history {
+        assert_eq!(live.try_recv().expect("event"), event);
     }
+    assert_eq!(live.try_recv(), Err(TryRecvError::Closed));
+    assert_eq!(chat.state(), SessionState::Closed);
+    assert!(!chat.send_input("too late".into()));
+    assert!(table.list().is_empty());
+    assert!(table.get(chat.id()).is_none());
 }
 
 #[tokio::test]
-async fn a_closing_conversation_refuses_input_and_leaves_its_table() {
-    let mut fx = ConversationFixture::open("receive");
-    let run = fx.start_until_waiting(prompt(RECEIVES)).await;
-    assert!(fx.table.close(fx.conversation.id()));
-    assert!(!fx.conversation.send_input("late".to_owned()));
-    ConversationFixture::finish(run).await;
-    assert_eq!(fx.table.get(fx.conversation.id()), None);
+async fn turn_failures_leave_the_queue_open_but_terminal_errors_close_it() {
+    let chat = Conversations::new().open();
+    let mut failures = chat.subscribe_errors();
+    let driver = chat.clone();
+    driver
+        .run(|mut input| async move {
+            chat.publish(ChatEvent::AwaitingInput);
+            chat.report(FailureKind::ModelTurnFailed, "try again".into());
+            chat.report(FailureKind::ToolCallFailed, "tool failed".into());
+            assert!(chat.send_input("retry".into()));
+            assert_eq!(input.recv().await, Some(ChatCommand::Input("retry".into())));
+            Err("driver failed".into())
+        })
+        .await;
+    let chat = driver;
+    for kind in [
+        FailureKind::ModelTurnFailed,
+        FailureKind::ToolCallFailed,
+        FailureKind::Terminal,
+    ] {
+        assert_eq!(failures.try_recv().expect("failure").kind, kind);
+    }
+    assert_eq!(failures.try_recv(), Err(TryRecvError::Closed));
+    assert_eq!(chat.terminal_failure().as_deref(), Some("driver failed"));
+    assert!(!chat.send_input("late".into()));
+}
+
+#[tokio::test]
+async fn closing_before_start_skips_setup_and_reports_no_failure() {
+    let table = Conversations::new();
+    let chat = table.open();
+    let mut failures = chat.subscribe_errors();
+    assert!(table.close(chat.id()));
+    assert_eq!(chat.state(), SessionState::Closing);
+    chat.run(|_| async { panic!("setup must not run") }).await;
+    assert_eq!(failures.try_recv(), Err(TryRecvError::Closed));
+    assert_eq!(chat.state(), SessionState::Closed);
+    assert!(!table.close(chat.id()));
+}
+
+#[tokio::test]
+async fn close_interrupts_the_driver_and_releases_its_queue() {
+    let table = Conversations::new();
+    let chat = table.open();
+    let mut events = chat.subscribe_events();
+    let driver = chat.clone();
+    let drive = chat.run(|mut commands| async move {
+        driver.publish(ChatEvent::AwaitingInput);
+        commands.recv().await;
+        panic!("close drops the driver without submitting a command")
+    });
+    let stop = async {
+        events.recv().await.expect("ready");
+        chat.close();
+        assert!(!chat.send_input("after close".into()));
+        chat.ended().await;
+    };
+    tokio::join!(drive, stop);
+    assert_eq!(chat.state(), SessionState::Closed);
+    assert!(table.get(chat.id()).is_none());
 }

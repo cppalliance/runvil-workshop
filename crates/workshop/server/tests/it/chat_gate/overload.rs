@@ -16,7 +16,7 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
     let run = server
         .state
         .agents()
-        .run_id(&session)
+        .active(&session)
         .expect("the chat's run has begun");
     answer(&mut socket, "hang").await;
     // Generation is provably live: a text chunk of the never-finishing
@@ -39,7 +39,7 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
     // frames on the way - which asserts exactly the no-error contract.
     next_wait(&mut socket).await;
     assert_eq!(
-        server.state.agents().run_id(&session),
+        server.state.agents().active(&session),
         Some(run),
         "the chat waits again in the same run: the stop dropped only its round"
     );

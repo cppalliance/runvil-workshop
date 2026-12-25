@@ -41,7 +41,7 @@ async fn a_launch_with_no_usable_gateway_is_refused_with_the_refusal_text() {
     let mut socket = connect(&base).await;
 
     socket
-        .send_json(&json!({ "type": "launch", "agent": "echo" }))
+        .send_json(&json!({ "type": "launch", "agent": "chat" }))
         .await;
     let frame = socket
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "error")
@@ -61,12 +61,12 @@ async fn a_launch_with_no_usable_gateway_is_refused_with_the_refusal_text() {
 async fn a_message_before_the_run_starts_is_refused_with_an_error_frame() {
     let (base, _dir, state) = spawn_agent_server().await;
     // With no chat-capable model in the catalog, the launched run waits in
-    // the server's broker, so it has no Harness to take a message yet.
+    // the server broker before announcing readiness.
     state.catalog().publish(vec![]);
     let mut socket = connect(&base).await;
-    let session = launch_echo(&mut socket).await;
+    let session = launch(&mut socket).await;
     assert_eq!(
-        state.agents().run_id(&session),
+        state.agents().active(&session),
         None,
         "the run waits for a chat-capable model"
     );
@@ -146,9 +146,9 @@ async fn refusals_are_error_frames_and_the_socket_survives() {
     // The socket survives its refusals: a real launch still works, and a
     // second launch on the same socket is refused - agent windows are
     // modal, one session per socket.
-    let _session = launch_echo(&mut socket).await;
+    let _session = launch(&mut socket).await;
     socket
-        .send_json(&json!({ "type": "launch", "agent": "echo" }))
+        .send_json(&json!({ "type": "launch", "agent": "chat" }))
         .await;
     let frame = socket
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "error")

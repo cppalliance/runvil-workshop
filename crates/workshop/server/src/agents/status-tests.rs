@@ -3,10 +3,8 @@
 use std::fmt;
 use std::time::Duration;
 
-use runvil::event::Event;
-use runvil::ids::{ChainId, Provenance, RoundId, TaskId};
 use tokio::sync::broadcast;
-use workshop_agents::{Conversations, Delta, FailureKind, SessionEvent, SessionFailure};
+use workshop_agents::{ChatEvent, Conversations, Delta, FailureKind, SessionEvent, SessionFailure};
 use workshop_protocol::{Activity, Severity};
 use workshop_registry::{Push, Registry};
 use workshop_status::StatusBus;
@@ -28,47 +26,22 @@ fn wired_push() -> (
     (registry.push(), status_rx, guards)
 }
 
-/// A session event holding one Engine event under the fixed test
-/// coordinates, in the persisted shape the reporter reads.
-fn session_event(event: &Event) -> SessionEvent {
-    SessionEvent {
-        index: 0,
-        reply: None,
-        event: serde_json::to_value(event).expect("an engine event serializes"),
-    }
+fn session_event(event: ChatEvent) -> SessionEvent {
+    SessionEvent { index: 0, event }
 }
 
-fn reply_event() -> Event {
-    Event::AssistantReply {
-        section: "chat".to_owned(),
-        provenance: Provenance::new(TaskId::from(ChainId::root()), 0),
+fn reply_event() -> ChatEvent {
+    ChatEvent::Answer {
         turn: 1,
-        round: RoundId::new(0),
+        reply: 0,
         text: "hello".to_owned(),
         finish_reason: None,
         model: "m".to_owned(),
         metrics: None,
-        origin: runvil::event::ReplyOrigin::Chat,
     }
 }
 
-/// `task` parked on its empty inbox.
-fn waiting_event(task: TaskId) -> Event {
-    Event::InboxWaiting {
-        section: "chat".to_owned(),
-        provenance: Provenance::new(task, 0),
-    }
-}
-
-/// The main chain's program returning, which ends the run.
-fn run_succeeded() -> Event {
-    Event::RunSucceeded {
-        section: "chat".to_owned(),
-        provenance: Provenance::new(TaskId::from(ChainId::root()), 0),
-    }
-}
-
-/// The four failure kinds the session reports on its error channel: a
+/// The failure kinds the session reports on its error channel: a
 /// failed model turn and a failed tool call the program survived, a run
 /// that ended in error, and the synthetic terminal of a cancel. Each
 /// must release the turn-dispatch Thinking push with a terminal,
@@ -97,7 +70,7 @@ fn every_error_report_pushes_a_terminal_failure_status() {
             "Agent failed",
         ),
         (FailureKind::Canceled, "run canceled", "Agent failed"),
-        (FailureKind::Unrecorded, "setup failed", "Agent failed"),
+        (FailureKind::Terminal, "setup failed", "Agent failed"),
     ];
 
     for (kind, message, label) in reports {
@@ -140,7 +113,7 @@ fn the_status_stays_busy_across_a_reply_and_goes_idle_at_the_main_chains_wait() 
         "a handed-out delay escalates the schedule"
     );
 
-    on_event(&session_event(&reply_event()), &push, &backoff, None);
+    on_event(&session_event(reply_event()), &push, &backoff, None);
     assert!(
         status_rx.try_recv().is_err(),
         "a reply does not end the turn: a message that lands as it does makes the loop go on"
@@ -150,15 +123,12 @@ fn the_status_stays_busy_across_a_reply_and_goes_idle_at_the_main_chains_wait() 
         "an agent reply is useful gateway work and resets the backoff"
     );
 
-    let task = TaskId::from(ChainId::root().child(0));
-    on_event(&session_event(&waiting_event(task)), &push, &backoff, None);
-    assert!(
-        status_rx.try_recv().is_err(),
-        "a task waiting on its inbox ends no turn of the operator's"
+    on_event(
+        &session_event(ChatEvent::AwaitingInput),
+        &push,
+        &backoff,
+        None,
     );
-
-    let main = TaskId::from(ChainId::root());
-    on_event(&session_event(&waiting_event(main)), &push, &backoff, None);
     let update = status_rx
         .try_recv()
         .expect("the main chain's wait on its inbox pushes the idle status");
@@ -171,18 +141,23 @@ fn the_status_stays_busy_across_a_reply_and_goes_idle_at_the_main_chains_wait() 
 fn the_main_chains_run_success_pushes_the_idle_status() {
     let (push, mut status_rx, _guards) = wired_push();
     let backoff = ReconnectBackoff::new();
-    let failed = Event::RunFailed {
-        section: "chat".to_owned(),
-        provenance: Provenance::new(TaskId::from(ChainId::root()), 0),
-    };
-
-    on_event(&session_event(&failed), &push, &backoff, None);
+    on_event(
+        &session_event(ChatEvent::Ended { failed: true }),
+        &push,
+        &backoff,
+        None,
+    );
     assert!(
         status_rx.try_recv().is_err(),
         "a failed run's failure report sets its status, so its end pushes nothing"
     );
 
-    on_event(&session_event(&run_succeeded()), &push, &backoff, None);
+    on_event(
+        &session_event(ChatEvent::Ended { failed: false }),
+        &push,
+        &backoff,
+        None,
+    );
     let update = status_rx
         .try_recv()
         .expect("a run that returned waits on no inbox, so its success pushes the idle status");
@@ -208,12 +183,12 @@ async fn the_reporter_drains_every_channel_after_they_close() {
         .send(delta)
         .expect("the reporter's receiver is subscribed");
     events_tx
-        .send(session_event(&run_succeeded()))
+        .send(session_event(ChatEvent::Ended { failed: false }))
         .expect("the reporter's receiver is subscribed");
     errors_tx
         .send(SessionFailure {
             kind: FailureKind::RunFailed,
-            message: "the run could not be recorded: disk full".to_owned(),
+            message: "chat setup failed".to_owned(),
         })
         .expect("the reporter's receiver is subscribed");
     drop((events_tx, deltas_tx, errors_tx));
@@ -266,28 +241,23 @@ fn each_delta_pulses_the_activity_of_its_channel() {
 }
 
 #[test]
-fn a_lifecycle_event_pushes_nothing() {
+fn a_tool_result_keeps_the_status_busy() {
     let (push, mut status_rx, _guards) = wired_push();
-    let backoff = ReconnectBackoff::new();
-    let started = Event::SectionStarted {
-        section: "chat".to_owned(),
-        provenance: Provenance::new(TaskId::from(ChainId::root()), 0),
-    };
-
-    on_event(&session_event(&started), &push, &backoff, None);
-
-    assert!(
-        status_rx.try_recv().is_err(),
-        "the status bar has nothing to say about a section starting"
-    );
+    let event = session_event(ChatEvent::ToolResult {
+        turn: 1,
+        tool_call_id: "lookup".into(),
+        content: "ok".into(),
+    });
+    on_event(&event, &push, &ReconnectBackoff::new(), None);
+    assert!(status_rx.try_recv().is_err());
 }
 
 #[tokio::test]
 async fn closing_mid_turn_pushes_idle_once_no_other_turn_is_active() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let first = conversations.open("chat");
-    let second = conversations.open("chat");
+    let first = conversations.open();
+    let second = conversations.open();
     let turns = Turns::default();
     turns.track(&first);
     turns.track(&second);
@@ -333,7 +303,7 @@ async fn closing_mid_turn_pushes_idle_once_no_other_turn_is_active() {
 async fn closing_after_a_failure_does_not_overwrite_with_idle() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let conversation = conversations.open("chat");
+    let conversation = conversations.open();
     let turns = Turns::default();
     turns.track(&conversation);
     assert!(turns.start(&conversation));
@@ -368,7 +338,7 @@ async fn closing_after_a_failure_does_not_overwrite_with_idle() {
 async fn starting_a_turn_after_the_reporter_exited_is_rejected() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let conversation = conversations.open("chat");
+    let conversation = conversations.open();
     let turns = Turns::default();
     turns.track(&conversation);
 
@@ -394,16 +364,15 @@ async fn starting_a_turn_after_the_reporter_exited_is_rejected() {
 async fn idle_event_from_another_conversation_does_not_clear_an_active_turn() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let busy = conversations.open("chat");
-    let idle = conversations.open("chat");
+    let busy = conversations.open();
+    let idle = conversations.open();
     let turns = Turns::default();
     turns.track(&busy);
     turns.track(&idle);
     assert!(turns.start(&busy));
 
-    let main = TaskId::from(ChainId::root());
     on_event(
-        &session_event(&waiting_event(main.clone())),
+        &session_event(ChatEvent::AwaitingInput),
         &push,
         &ReconnectBackoff::new(),
         Some(&(turns.clone(), idle)),
@@ -411,7 +380,7 @@ async fn idle_event_from_another_conversation_does_not_clear_an_active_turn() {
     assert!(status_rx.try_recv().is_err());
 
     on_event(
-        &session_event(&waiting_event(main)),
+        &session_event(ChatEvent::AwaitingInput),
         &push,
         &ReconnectBackoff::new(),
         Some(&(turns, busy)),
@@ -427,7 +396,7 @@ async fn idle_event_from_another_conversation_does_not_clear_an_active_turn() {
 async fn closing_after_live_delta_without_prior_start_pushes_idle() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let conversation = conversations.open("chat");
+    let conversation = conversations.open();
     let turns = Turns::default();
     turns.track(&conversation);
 
@@ -459,7 +428,7 @@ async fn closing_after_live_delta_without_prior_start_pushes_idle() {
 async fn live_delta_drained_after_close_does_not_push_streaming_without_idle() {
     let (push, mut status_rx, _guards) = wired_push();
     let conversations = Conversations::new();
-    let conversation = conversations.open("chat");
+    let conversation = conversations.open();
     let turns = Turns::default();
     turns.track(&conversation);
     conversation.close();

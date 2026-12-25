@@ -6,9 +6,9 @@
 //! settings are the desktop app's own: the bind is always `127.0.0.1:0` (an
 //! OS-assigned port - a fixed port is a conflict class the
 //! single-instance handoff cannot close). A discovered `workshop.toml` still
-//! owns the `[gateway]` connection settings and the state and
-//! agent prompt paths; the gateway endpoint itself resolves inside the
-//! server, gateway discovery file first, explicit config second. A config
+//! owns the `[gateway]` connection settings and state directory. The server
+//! resolves the endpoint, gateway discovery file first, explicit config
+//! second. A config
 //! that names no Plugin directory gets the installation's own, `plugins`
 //! where the installer lays it out: beside Workshop on Windows, and
 //! inside Workshop's bundle on macOS and Linux.
@@ -218,7 +218,6 @@ mod tests {
         );
         assert_eq!(config.server.bind, DESKTOP_BIND);
         assert_eq!(config.server.state_dir, profile_dir(&home));
-        assert_eq!(config.agents.path, profile_dir(&home).join("agents"));
     }
 
     #[test]

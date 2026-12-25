@@ -38,7 +38,7 @@ pub struct Config {
     /// HTTP server settings.
     #[serde(default)]
     pub server: ServerConfig,
-    /// Agent prompt discovery settings.
+    /// Chat Plugin and mount settings.
     #[serde(default)]
     pub agents: AgentsConfig,
 }
@@ -111,18 +111,11 @@ impl Config {
         Ok(config)
     }
 
-    /// Replaces the empty path defaults with paths anchored at
-    /// `anchor`: an empty `server.state_dir` becomes `anchor` itself, and
-    /// an empty `agents.path` becomes `agents/` under it. Explicit
-    /// (non-empty) values are kept verbatim. Parsing applies this with the
-    /// config file's directory; an embedding binary that builds a [`Config`]
-    /// in code applies it with its own anchor to get the same defaults.
+    /// Anchor the default state directory beside the config file or
+    /// at the embedding application's chosen location.
     pub fn anchor_path_defaults(&mut self, anchor: &Path) {
         if self.server.state_dir.as_os_str().is_empty() {
             self.server.state_dir = anchor.to_path_buf();
-        }
-        if self.agents.path.as_os_str().is_empty() {
-            self.agents.path = anchor.join("agents");
         }
     }
 }
@@ -170,19 +163,10 @@ impl Default for ServerConfig {
     }
 }
 
-/// Agent prompt discovery settings.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// Chat Plugin and mount settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentsConfig {
-    /// Directory whose `.md` files are the launchable agent prompts,
-    /// discovered by file stem. A `chat.md` in the directory shadows the
-    /// embedded built-in chat agent; an existing `chat.md` that cannot
-    /// be read surfaces an error rather than silently serving the
-    /// built-in. Defaults to `agents/` beside the config file
-    /// (`Config::parse` anchors the empty default there). A missing
-    /// directory still offers the embedded `chat` built-in - a state,
-    /// not an error.
-    pub path: PathBuf,
     /// An `mcp.json`-format file whose `mcpServers` object Workshop hands
     /// to its one mcp Pack, which reaches each server under its name as
     /// written. Leaving it out means no MCP servers, and Workshop then
@@ -203,17 +187,6 @@ pub struct AgentsConfig {
     /// provider, keeps it in chat history, and can pass it
     /// to any tool the run holds, web fetch included.
     pub mounts: Vec<MountConfig>,
-}
-
-impl Default for AgentsConfig {
-    fn default() -> Self {
-        Self {
-            path: PathBuf::new(),
-            mcp: None,
-            plugins: None,
-            mounts: Vec::new(),
-        }
-    }
 }
 
 /// A real directory an agent run sees, read-only, at a virtual path.

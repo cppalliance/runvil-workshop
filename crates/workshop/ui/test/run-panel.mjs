@@ -25,7 +25,7 @@
 // Prompt as inline links, the drag-over class a droppable drag sets, Choose
 // Prompt opening the form modal with Cancel first, and the
 // stylesheet's values (the 4% card, the 12px rows, the stacked layout under
-// 500px, the 35px toolbar, the 22px state lines, the footer), read from the
+// 500px, the 35px toolbar, the 22px state lines), read from the
 // source because jsdom applies no layout.
 // Run: node --test test/run-panel.mjs
 import { readFile, writeFile } from "node:fs/promises";
@@ -95,6 +95,11 @@ window.IntersectionObserver = class {
 };
 window.Element.prototype.scrollTo = () => {};
 window.HTMLElement.prototype.scrollIntoView = () => {};
+// The test bundle strips CSS. Read the tab's inline shimmer duration
+// directly so each load avoids a full dock style calculation in jsdom.
+const computedStyle = window.getComputedStyle.bind(window);
+window.getComputedStyle = (element, pseudo) =>
+  element.classList.contains("ws-shimmer-text") ? element.style : computedStyle(element, pseudo);
 
 // The agent panel composes an AgentSocket on init; a scripted stand-in
 // that never opens keeps the panel inert.
@@ -341,7 +346,9 @@ check(
     .map((child) => child.className.split(" ").find((name) => name.startsWith("ws-run-panel__")))
     .join(",") === "ws-run-panel__prompt-label,ws-run-panel__prompt-path,ws-run-panel__browse",
 );
-check("the Run button is disabled before ready", emptyEl?.querySelector(".ws-run-panel__run")?.disabled === true);
+const offersRun = (panel) =>
+  [...panel.querySelectorAll("button")].some((button) => button.textContent.trim() === "Run");
+check("the empty inspector offers only prompt selection", !offersRun(emptyEl));
 check("an empty open fetches nothing", calls.filter((c) => c.url.startsWith("/workspace/file")).length === 0);
 
 const blankRun = openInZone("run", { instance: "blank", path: "" });
@@ -436,9 +443,10 @@ check(
     deepRow.querySelector('input[type="checkbox"]') === null,
 );
 deepSwitch?.click();
-check("clicking a switch turns it on", deepSwitch?.getAttribute("aria-checked") === "true");
-deepSwitch?.click();
-check("clicking it again turns it off", deepSwitch?.getAttribute("aria-checked") === "false");
+check(
+  "the inspector keeps the declared boolean default",
+  deepSwitch?.disabled === true && deepSwitch.getAttribute("aria-checked") === "false",
+);
 const limitRow = rowText("limit");
 check(
   "an arg without a description has no second line",
@@ -496,12 +504,13 @@ check(
 const iterationsField = rowText("max_tool_iterations")?.querySelector('input[type="number"]');
 check("max_tool_iterations prefills from the contract", iterationsField?.value === "12");
 
-const fetchesBeforeRun = calls.length;
-const runButton = filledEl.querySelector(".ws-run-panel__run");
-check("the Run button is enabled in ready", runButton?.disabled === false);
-runButton.click();
-await flush();
-check("the Run button does nothing when clicked", calls.length === fetchesBeforeRun);
+check(
+  "contract values are read-only while the prompt path stays editable",
+  rows.every((row) =>
+    [...row.querySelectorAll("input, textarea")].every((field) => field.readOnly),
+  ) && filledEl.querySelector(".ws-run-panel__prompt-path")?.readOnly === false,
+);
+check("a loaded contract offers inspection without a Run action", !offersRun(filledEl));
 
 // --- A root with no properties draws no argument row ------------------------
 
@@ -557,17 +566,16 @@ await flush();
 check("a tree drop on the zone is accepted", treeDrop.defaultPrevented === true);
 check(
   "a tree drop loads the prompt to ready",
-  emptyEl.querySelector(".ws-run-panel__rows") !== null &&
-    emptyEl.querySelector(".ws-run-panel__run")?.disabled === false,
+  emptyEl.querySelector(".ws-run-panel__rows") !== null && !offersRun(emptyEl),
 );
 
-// The content column holds the toolbar, body, and footer, and the panel's
+// The content column holds the toolbar and body, and the panel's
 // dialogs mount beside it, so the column's width container never contains them.
 check(
-  "the content column holds the toolbar, the body, and the footer",
+  "the content column holds the toolbar and contract body",
   [...(emptyEl.querySelector(".ws-run-panel__content")?.children ?? [])]
     .map((child) => child.className)
-    .join(",") === "ws-run-panel__toolbar,ws-run-panel__body,ws-run-panel__footer",
+    .join(",") === "ws-run-panel__toolbar,ws-run-panel__body",
 );
 
 // --- Drag over: a droppable drag marks the panel with the overlay class -----
@@ -688,8 +696,7 @@ check(
   browseEl.querySelector(".ws-run-panel__rows") !== null &&
     [...browseEl.querySelectorAll(".ws-run-panel__row")].some((row) =>
       row.textContent.includes("browsed.md"),
-    ) &&
-    browseEl.querySelector(".ws-run-panel__run")?.disabled === false,
+    ) && !offersRun(browseEl),
 );
 
 // --- Parse failure: the line-numbered error row and Choose Prompt -----------
@@ -727,7 +734,7 @@ check(
     .querySelector(".dv-default-tab-content")
     ?.classList.contains("ws-shimmer-text") === false,
 );
-check("the Run button stays disabled in error", brokenEl?.querySelector(".ws-run-panel__run")?.disabled === true);
+check("parse failures offer prompt selection without a Run action", !offersRun(brokenEl));
 
 // --- Two opens yield two windows ---------------------------------------------
 
@@ -814,7 +821,7 @@ errorChoose.querySelector(".modal-actions button:first-child").click();
 await flush();
 check("Cancel dismisses Choose Prompt", brokenEl.querySelector(".ws-run-choose") === null);
 
-// --- The stylesheet: Cursor Settings rows, states, toolbar, and footer ------
+// The stylesheet: Cursor Settings rows, states and toolbar.
 
 const resolve = await resolver();
 const runCss = await readUi("src/parts/run/run-panel.css");
@@ -895,13 +902,6 @@ check(
   "the drag-over overlay is #F0F0F011 and lets the drop through",
   css(".ws-run-panel--drag-over::after", "background") === "#f0f0f011" &&
     css(".ws-run-panel--drag-over::after", "pointer-events") === "none",
-);
-check("the footer pads 10px", css(".ws-run-panel__footer", "padding") === "10px");
-check("the footer's gap is 8px", css(".ws-run-panel__footer", "gap") === "8px");
-check("the footer is right-aligned", css(".ws-run-panel__footer", "justify-content") === "flex-end");
-check(
-  "the footer's top border is 8%",
-  css(".ws-run-panel__footer", "border-top") === "1px solid color-mix(in srgb, #f0f0f0 8%, transparent)",
 );
 check(
   "the stylesheet declares no raw color or length",

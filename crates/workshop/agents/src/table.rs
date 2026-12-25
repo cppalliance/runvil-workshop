@@ -122,17 +122,10 @@ impl Conversations {
         Self::default()
     }
 
-    /// Opens a conversation running the agent `agent` under a fresh id,
-    /// and holds it until its run ends or [`close`](Self::close) ends it.
-    /// Its run has not started: hand [`Conversation::run_harness`] the
-    /// run's Harness.
+    /// Opens an empty chat. Start the driver with [`Conversation::run`].
     #[must_use]
-    pub fn open(&self, agent: impl Into<String>) -> Conversation {
-        let conversation = Conversation::new(
-            ConversationId::fresh(),
-            agent.into(),
-            Arc::downgrade(&self.table),
-        );
+    pub fn open(&self) -> Conversation {
+        let conversation = Conversation::new(ConversationId::fresh(), Arc::downgrade(&self.table));
         self.table.lock().entries.insert(
             conversation.id().clone(),
             Entry {
@@ -175,10 +168,7 @@ impl Conversations {
                 (
                     entry.last_message,
                     entry.conversation.clone(),
-                    entry
-                        .title
-                        .clone()
-                        .unwrap_or_else(|| entry.conversation.agent().to_owned()),
+                    entry.title.clone().unwrap_or_else(|| "chat".to_owned()),
                 )
             })
             .collect();
@@ -238,8 +228,8 @@ mod tests {
     #[test]
     fn the_list_follows_operator_input_and_keeps_the_first_nonblank_title() {
         let sessions = Conversations::new();
-        let first = sessions.open("chat");
-        let second = sessions.open("chat");
+        let first = sessions.open();
+        let second = sessions.open();
         assert!(sessions.list().is_empty());
         sessions.table.message(first.id(), "   ");
         assert_eq!(sessions.list()[0].1, "chat");

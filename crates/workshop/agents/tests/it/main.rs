@@ -1,5 +1,3 @@
-//! Integration tests for `workshop-agents`: a conversation driven through
-//! a real per-run Harness reports its failures, records its run, and ends.
+//! Workshop-owned chat driver and session lifecycle.
 
 mod conversation;
-mod support;

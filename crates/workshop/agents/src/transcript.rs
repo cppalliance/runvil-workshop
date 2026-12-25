@@ -10,9 +10,7 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use runvil::event::Event;
-
-use crate::protocol::SessionEvent;
+use crate::protocol::{ChatEvent, SessionEvent};
 
 /// The events a conversation has observed, stamped.
 pub(crate) struct Transcript {
@@ -27,27 +25,15 @@ impl Transcript {
         }
     }
 
-    /// Stamps `event` with the next index and its round, runs `on_push`
-    /// with the stamped entry under the lock, and appends it.
-    pub(crate) fn push<R>(&self, event: &Event, on_push: impl FnOnce(&SessionEvent) -> R) -> R {
-        // The run serialized this same event for its recorder a moment
-        // ago, so this cannot fail; `Null` keeps the index sequence whole
-        // if it ever did.
-        let payload = serde_json::to_value(event).unwrap_or(serde_json::Value::Null);
+    /// Assign the display index and wake live readers under the same lock.
+    pub(crate) fn push(&self, event: ChatEvent, on_push: impl FnOnce(&SessionEvent)) {
         let mut events = self.lock();
-        let stamped = SessionEvent {
+        let entry = SessionEvent {
             index: events.len() as u64,
-            reply: match event {
-                Event::Thinking { round, .. }
-                | Event::AssistantReply { round, .. }
-                | Event::AssistantToolCalls { round, .. } => Some(round.get()),
-                _ => None,
-            },
-            event: payload,
+            event,
         };
-        let result = on_push(&stamped);
-        events.push(stamped);
-        result
+        on_push(&entry);
+        events.push(entry);
     }
 
     /// The entries with an index of at least `from`, in order.

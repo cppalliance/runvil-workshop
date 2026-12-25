@@ -172,15 +172,14 @@ export interface CallMetrics {
 }
 
 /**
- * One durable record of something that happened during an agent run,
- * mirroring `AgentEvent` in workshop-server (src/agents/wire.rs): the
- * Engine's content event projected onto the wire. `content` and every other
+ * One Workshop chat event in the session's indexed history.
+ * `content` and every other
  * free-text field is untrusted model-, tool-, or user-authored data. Absent
  * optional fields are omitted keys on the wire, never `null`.
  */
 export interface AgentEvent {
   kind: AgentEventKind;
-  /** The reporting scope: for agent sessions, the agent's name. */
+  /** The reporting scope for chat events. */
   section: string;
   turn: number;
   /** The kind-specific untrusted payload. */
@@ -197,21 +196,17 @@ export interface AgentEvent {
 }
 
 /**
- * The agent list pushed when an /agents/ws socket connects, after each
- * delete, on a `list` request, when a chat takes its first message, and
- * when a run ends, beside the conversations a journal holds unfinished,
- * newest first. Ephemeral: every push is the complete list; there is no
- * incremental form to lose.
+ * Each `agents` push replaces the full list of conversations in the
+ * running Workshop process, newest first. The first push on a connection
+ * lets a tab decide whether its session is still available.
  */
 export interface AgentsFrame {
   type: "agents";
-  agents: string[];
   resumable: ResumableConversation[];
 }
 
 /**
- * One conversation a `resume` frame can reopen: its id, its agent, and
- * the first message the operator sent, cut to a bounded length.
+ * A live chat. Its title comes from the first user message.
  */
 export interface ResumableConversation {
   session: string;
@@ -220,7 +215,7 @@ export interface ResumableConversation {
 }
 
 /**
- * The direct reply to a `launch` or `attach` frame. Durable: a per-request
+ * The direct reply to a `launch`, `attach` or `resume` frame. Durable: a per-request
  * reply sent by the loop that owns the socket. The client keeps the session
  * id to reattach after a disconnect - sessions outlive sockets.
  */
@@ -264,10 +259,10 @@ export interface AgentDeltaFrame {
   reply: number;
 }
 
-/** The client frame opening a session running the named agent. */
+/** The only session Workshop launches is its built-in chat. */
 export interface LaunchFrame {
   type: "launch";
-  agent: string;
+  agent: "chat";
 }
 
 /**
@@ -279,10 +274,7 @@ export interface AttachFrame {
   session: string;
 }
 
-/**
- * The client frame reopening a listed conversation from its journal, or
- * attaching to it when it already runs.
- */
+/** Reattaches to a conversation held by the running Workshop process. */
 export interface ResumeFrame {
   type: "resume";
   session: string;
@@ -309,12 +301,8 @@ export interface AgentCancelFrame {
 }
 
 /**
- * The client frame releasing this socket's hold on the attached
- * conversation, as closing its tab does. The conversation ends in the
- * server's process once no socket holds it, so a tab closed in one client
- * never stops it for another. The server answers with nothing; the run
- * stays open in its journal, so the conversation is listed and resumes
- * later.
+ * Releases this socket's hold on the conversation. Other tabs can keep
+ * working, and the transcript stays in memory until discard or exit.
  */
 export interface AgentCloseFrame {
   type: "close";
@@ -479,7 +467,6 @@ const isResumableConversation = shape<ResumableConversation>({
 /** Guards for the frames /agents/ws delivers, keyed by `type`. */
 export const AGENT_FRAME_GUARDS = {
   agents: frame<AgentsFrame>("agents", {
-    agents: arrayOf(isString),
     resumable: arrayOf(isResumableConversation),
   }),
   agent_session: frame<AgentSessionFrame>("agent_session", { session: isString, agent: isString }),

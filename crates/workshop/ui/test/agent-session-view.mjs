@@ -142,7 +142,6 @@ registerService(TOAST_STACK, () => ({
 // frames the socket would deliver.
 function makeWire() {
   const emitters = {
-    agents: new Emitter(),
     resumable: new Emitter(),
     session: new Emitter(),
     event: new Emitter(),
@@ -154,7 +153,6 @@ function makeWire() {
     disconnect: new Emitter(),
   };
   return {
-    onAgents: emitters.agents.event,
     onResumable: emitters.resumable.event,
     onSession: emitters.session.event,
     onEvent: emitters.event.event,

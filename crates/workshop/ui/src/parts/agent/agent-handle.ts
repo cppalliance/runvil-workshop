@@ -37,7 +37,7 @@ export interface AgentPanelHandle {
   chats(): readonly ResumableConversation[];
   /** Asks for a fresh list and resolves with its chats, less those being deleted, or with the last list after 2 s. */
   listChats(): Promise<readonly ResumableConversation[]>;
-  /** Calls `listener` with the chats of each agent list the tab receives, until the returned handle is disposed. */
+  /** Calls `listener` with the live chats on each update until disposed. */
   watchChats(listener: (chats: readonly ResumableConversation[]) => void): { dispose(): void };
   /** Asks the server to delete this chat, left out of the chats meanwhile; false when the socket is down. */
   discardChat(session: string): boolean;

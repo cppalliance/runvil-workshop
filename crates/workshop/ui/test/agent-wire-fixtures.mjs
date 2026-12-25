@@ -128,7 +128,7 @@ console.warn = (...args) => warnings.push(args.join(" "));
 // Each inbound case and the fields it may omit; every other field except
 // `type` is required.
 const INBOUND = {
-  agents: [],
+  agents: ["agents"],
   agent_session: [],
   agent_event_minimal: [],
   agent_event_awaiting: [],
@@ -165,12 +165,10 @@ await assertNoLeaks(lifecycle, async () => {
   // --- Server-to-client: each fixture frame routes through unchanged ------
 
   const socket = new AgentSocket("ws://fake/agents/ws");
-  const agents = [];
   const resumable = [];
   const sessions = [];
   const events = [];
   const deltas = [];
-  socket.onAgents((list) => agents.push(list));
   socket.onResumable((list) => resumable.push(list));
   socket.onSession((frame) => sessions.push(frame));
   socket.onEvent((frame) => events.push(frame));
@@ -196,10 +194,6 @@ await assertNoLeaks(lifecycle, async () => {
   wire.message(fixture.agent_delta_text);
   wire.message(fixture.agent_delta_reasoning);
 
-  check(
-    "the agents fixture frame delivers its list verbatim",
-    isDeepStrictEqual(agents, [fixture.agents.agents]),
-  );
   check(
     "the agents fixture frame delivers its resumable conversations verbatim",
     isDeepStrictEqual(resumable, [fixture.agents.resumable]),
@@ -252,7 +246,6 @@ await assertNoLeaks(lifecycle, async () => {
   // fields of an event: a copy without it fails its guard and is dropped,
   // with one warning naming its type.
   const handled = [
-    agents,
     resumable,
     sessions,
     events,
@@ -300,7 +293,7 @@ await assertNoLeaks(lifecycle, async () => {
 
   // --- Client-to-server: each send matches its fixture entry --------------
 
-  socket.launch(fixture.launch.agent);
+  socket.launch();
   socket.respond(fixture.input_response.text);
   socket.cancelTurn();
   socket.closeSession();
@@ -355,7 +348,7 @@ await assertNoLeaks(lifecycle, async () => {
   fakeSockets[2].message({
     type: "agent_session",
     session: fixture.session_ended.session,
-    agent: "research",
+    agent: "chat",
   });
   fakeSockets[2].message(fixture.session_ended);
   check(

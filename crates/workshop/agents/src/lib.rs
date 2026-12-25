@@ -1,51 +1,25 @@
-//! workshop-agents - Workshop's agent conversations: the conversation
-//! table keyed by a Workshop-minted id, each conversation's transcript,
-//! state, and failure reports, the operator's messages to its run,
-//! discovery over the agents folder with the built-in `chat` agent, and
-//! the recorder tee every run of a conversation writes through.
-//!
-//! A conversation is one launched agent and its one run. The server
-//! builds that run's `RunSetup` around the recorder tee the
-//! [`Conversation`] hands it, streams the run's own rounds into it
-//! through [`Conversation::publish_delta`], and hands it to
-//! [`Conversation::run_harness`], which makes the run's Harness and
-//! drives the run. An agent that fails to parse records none and is
-//! reported as a run with no recorded end, which the agent socket sends
-//! as `session_ended`. [`Conversation::send_input`] sends the
-//! operator's message to the run's main chain. A stop drops the round in
-//! flight and keeps the run going; a close drops the run without ending
-//! it, and the conversation ends when the run is dropped.
+//! Workshop chat sessions. Each conversation owns its command queue,
+//! indexed transcript, and live delta and error streams. The server
+//! supplies the driver that consumes commands and publishes chat events.
 //!
 //! ## Invariants
 //!
-//! - Tier: feature; may depend on: the vocabulary crates
-//!   (`workshop-protocol`, `workshop-registry`, `workshop-support`), the
-//!   service crates (`workshop-gateway`, `workshop-menu`,
-//!   `workshop-status`), `runvil`, the one crate a Host depends on for
-//!   the Harness and the Engine, and third-party crates; today it names
-//!   none of the Workshop crates. Its tests also name
-//!   `harness-client`, the Harness's second public crate, for
-//!   the stock tokio timer. Never on `workshop-server`, another
-//!   feature crate, an Engine crate, or a private Harness or Gateway
-//!   crate.
-//!   `cargo test -p build-xtask` enforces the product and container
-//!   boundaries.
-//! - A conversation's transcript is held in memory. The recorder tee adds
-//!   each event to it only after the inner recorder accepts the event, so
-//!   the record, the live broadcast, and the transcript agree event for
-//!   event, and each event takes its `reply` from its own round.
-//! - A conversation's channels close when it ends, so whatever holds only
-//!   its receivers ends with it.
+//! - Tier: feature. Chat controls and events are Workshop types. The
+//!   session layer depends only on third-party crates.
+//! - The transcript contains exactly the display events in order.
+//!   Streaming previews and transient failures use separate broadcasts.
+//! - Disconnecting a socket leaves the conversation available. Ending
+//!   the driver removes it from the table and closes its broadcasts.
 
 mod conversation;
-mod discovery;
 mod protocol;
 mod state;
 mod table;
 mod transcript;
 
 pub use conversation::Conversation;
-pub use discovery::{BUILTIN_CHAT_SOURCE, LaunchError, discover_agents, load_agent};
-pub use protocol::{ConversationId, Delta, DeltaKind, SessionEvent};
+pub use protocol::{
+    ChatCommand, ChatEvent, ConversationId, Delta, DeltaKind, SessionEvent, ToolCall,
+};
 pub use state::{FailureKind, SessionFailure, SessionState};
 pub use table::Conversations;

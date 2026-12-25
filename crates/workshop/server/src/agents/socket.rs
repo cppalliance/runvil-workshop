@@ -1,34 +1,13 @@
-//! The `/agents/ws` WebSocket endpoint: one socket serving one agent
-//! conversation at a time.
+//! One `/agents/ws` connection serves one Workshop chat at a time.
+//! The initial `agents` frame lists conversations. `launch` starts chat;
+//! `attach` and `resume` both subscribe to an existing conversation.
+//! Each socket advances one cursor over the same indexed display events.
+//! A lagged receiver catches up from history. Deltas and errors are
+//! ephemeral; a terminal driver failure sends `session_ended` after
+//! draining the transcript and releases the socket.
 //!
-//! On connect the server pushes the discovered agent list and the
-//! conversations with input in this process. The client then sends
-//! `{"type":"launch","agent":"..."}` to start a conversation,
-//! `{"type":"attach","session":"..."}` to reattach to a running one, or
-//! `{"type":"resume","session":"..."}` to attach by a listed id.
-//! Both read the in-memory transcript from index zero, the agent's waits on its
-//! inbox (`awaiting_input`) included. While attached, the loop streams
-//! three families: durable `agent_event` frames drained from the
-//! conversation's transcript by a per-client cursor (the event broadcast
-//! is only the wakeup, so a lagged receiver loses nothing), ephemeral
-//! `agent_delta` frames from the conversation's delta channel (drops
-//! repair via the superseding event), and ephemeral `error` frames
-//! reporting a failed model round or tool dispatch the program survived
-//! or a run that ended in error with its end recorded; a run with no
-//! recorded end goes out as
-//! `{"type":"session_ended","session":"...","message":"..."}` after the
-//! transcript, and the socket lets the conversation go.
-//! `{"type":"input_response","text":"..."}` sends the
-//! operator's message to the run whenever the operator sends it: an
-//! accepted message dispatches the turn (the Thinking status push), and a
-//! refused one is answered with an error frame saying whether the run has
-//! ended or not started yet.
-//! `{"type":"cancel"}` stops the round in
-//! flight - a stop reason, never an error: a message already sent stays
-//! queued for the agent, and the frames that follow are the same run's
-//! own. `{"type":"close"}` releases this socket's hold on the attached
-//! conversation. The final tab stops the current round; the conversation
-//! stays available until discard, run completion or server shutdown.
+//! `input_response` and `cancel` enqueue input and stop commands.
+//! `close` releases the tab and stops the current round on the last tab.
 //! `{"type":"discard","session":"..."}` deletes a conversation that no
 //! other socket holds, and every agent socket then gets the list again;
 //! a refused one is answered with
@@ -45,8 +24,6 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use runvil::event::Event;
-use serde::Deserialize as _;
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
@@ -83,13 +60,8 @@ pub(super) async fn upgrade(
 struct Attached {
     /// The conversation this socket serves.
     conversation: Conversation,
-    /// The next transcript index to consider; everything below it has
-    /// been read (framed or skipped) for this client already.
+    /// The next transcript index to send.
     cursor: u64,
-    /// The wire index the next framed entry takes: the count of
-    /// transcript entries with a wire shape sent so far, so the durable
-    /// frames number the transcript the client renders, gap-free.
-    framed: u64,
     /// This socket's hold on the conversation, let go of when the socket
     /// goes away and released by a `close`.
     hold: Attachment,
@@ -126,11 +98,6 @@ type Subscriptions<'a> = (
 /// Runs one agent-session socket until it closes or fails.
 async fn run_socket(mut socket: WebSocket, state: SocketState) {
     let mut lists = state.agents().map(|agents| agents.subscribe_lists());
-    // The list is discovered per connect: the frame is a complete
-    // snapshot, so a directory edited between connects is picked up by
-    // the next window and each later list push through `subscribe_lists`.
-    // An unregistered sessions handle degrades the discovery to the empty
-    // list.
     if !send_agents(&state, &mut socket).await {
         return;
     }
@@ -156,14 +123,14 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
             // delivers everything past it whenever it runs.
             biased;
             received = recv_or_pending(&mut errors_rx) => match (received, attached.as_mut()) {
-                (Ok(failure), Some(held)) if failure.kind == FailureKind::Unrecorded => {
+                (Ok(failure), Some(held)) if failure.kind == FailureKind::Terminal => {
                     let open = end_session(held, failure.message, &mut socket).await;
                     let_go(&mut attached, (&mut events_rx, &mut deltas_rx, &mut errors_rx));
                     open
                 }
                 (Err(RecvError::Closed), Some(held)) => {
                     errors_rx = None;
-                    if let Some(message) = held.conversation.unrecorded_failure() {
+                    if let Some(message) = held.conversation.terminal_failure() {
                         let open = end_session(held, message, &mut socket).await;
                         let_go(&mut attached, (&mut events_rx, &mut deltas_rx, &mut errors_rx));
                         open
@@ -218,7 +185,7 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                             if started {
                                 state.push().push_status_update(
                                     "Running agent turn",
-                                    format!("agent `{}` is thinking", conversation.agent()),
+                                    "Chat is thinking",
                                     Activity::Thinking,
                                 );
                             }
@@ -327,12 +294,13 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                             break 'frame true;
                         }
                         Ok(
-                            SessionRequest::Launch { .. }
+                            SessionRequest::Launch
                             | SessionRequest::Attach { .. }
                             | SessionRequest::Resume { .. },
                         )
                         | Err(
                             RequestRefusal::LaunchWithoutAgent
+                            | RequestRefusal::NotChat
                             | RequestRefusal::AttachWithoutSession
                             | RequestRefusal::ResumeWithoutSession,
                         ) => {}
@@ -355,7 +323,7 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                         break 'frame true;
                     };
                     let (conversation, receivers, hold) = match request {
-                        Ok(SessionRequest::Launch { agent }) => match agents.launch(&agent).await {
+                        Ok(SessionRequest::Launch) => match agents.launch() {
                             Ok(launched) => launched,
                             Err(refusal) => {
                                 send_error(&mut socket, None, render_message(&refusal, true)).await;
@@ -397,14 +365,13 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                     deltas_rx = Some(deltas);
                     errors_rx = Some(errors);
                     let acknowledgment =
-                        AgentSessionFrame::new(conversation.id().as_str(), conversation.agent());
+                        AgentSessionFrame::new(conversation.id().as_str());
                     if !send_frame(&mut socket, &acknowledgment).await {
                         break 'frame false;
                     }
                     let mut next = Attached {
                         conversation,
                         cursor: 0,
-                        framed: 0,
                         hold,
                     };
                     if !drain_events(&mut next, &mut socket).await {
@@ -461,11 +428,11 @@ async fn changed_or_pending(lists: &mut Option<watch::Receiver<()>>) -> bool {
 }
 
 async fn send_agents(state: &SocketState, socket: &mut WebSocket) -> bool {
-    let (discovered, resumable) = match state.agents() {
-        Some(agents) => (agents.discover(), agents.resumable()),
-        None => (Vec::new(), Vec::new()),
-    };
-    send_frame(socket, &AgentsFrame::new(discovered, resumable)).await
+    let resumable = state
+        .agents()
+        .map(|agents| agents.resumable())
+        .unwrap_or_default();
+    send_frame(socket, &AgentsFrame::new(resumable)).await
 }
 
 async fn end_session(attached: &mut Attached, message: String, socket: &mut WebSocket) -> bool {
@@ -516,37 +483,26 @@ async fn drain_events(attached: &mut Attached, socket: &mut WebSocket) -> bool {
     true
 }
 
-/// Frames one transcript entry at or past the cursor and advances the
-/// cursor over it. An entry with no wire shape (every lifecycle event but
-/// the run's end, task and debug events, and a task's inbox events)
-/// advances the cursor without a frame or a wire index. A `false` return
-/// means the client is gone.
+/// History and the live broadcast can overlap after a reconnect.
 async fn frame_entry(
     attached: &mut Attached,
     entry: &SessionEvent,
     socket: &mut WebSocket,
 ) -> bool {
-    match advance(&mut attached.cursor, &mut attached.framed, entry) {
+    match advance(&mut attached.cursor, entry) {
         Some(text) => socket.send(Message::Text(text.into())).await.is_ok(),
         None => true,
     }
 }
 
-/// Moves the transcript `cursor` past `entry` and returns the entry's
-/// serialized JSON frame, stamped with the wire index `framed` and
-/// advancing it. An entry below the cursor was already read and moves
-/// neither; an entry with no wire shape moves only the cursor.
-fn advance(cursor: &mut u64, framed: &mut u64, entry: &SessionEvent) -> Option<String> {
-    if entry.index < *cursor {
+/// Only advance over the next entry. The caller repairs gaps by
+/// fetching history, and ignores duplicates already sent.
+fn advance(cursor: &mut u64, entry: &SessionEvent) -> Option<String> {
+    if entry.index != *cursor {
         return None;
     }
-    *cursor = entry.index + 1;
-    // A stored payload this build cannot read has no wire shape either;
-    // the transcript's index sequence stays whole.
-    let event = Event::deserialize(&entry.event).ok()?;
-    let frame = AgentEventFrame::new(*framed, entry.reply, &event)?;
-    *framed += 1;
-    serde_json::to_string(&frame).ok()
+    *cursor += 1;
+    serde_json::to_string(&AgentEventFrame::new(entry)).ok()
 }
 
 #[cfg(test)]

@@ -1,8 +1,7 @@
 {
   "agents": {
     "type": "agents",
-    "agents": ["chat", "research"],
-    "resumable": [{ "session": "c3d4", "agent": "research", "title": "What do the notes say?" }]
+    "resumable": [{ "session": "c3d4", "agent": "chat", "title": "What do the notes say?" }]
   },
   "agent_session": { "type": "agent_session", "session": "a1b2", "agent": "chat" },
   "agent_event_minimal": {
@@ -10,7 +9,7 @@
     "index": 3,
     "event": {
       "kind": "user_message",
-      "section": "chat",
+      "section": "",
       "turn": 0,
       "content": "hi"
     }
@@ -20,7 +19,7 @@
     "index": 2,
     "event": {
       "kind": "awaiting_input",
-      "section": "chat",
+      "section": "",
       "turn": 0,
       "content": ""
     }
@@ -30,7 +29,7 @@
     "index": 5,
     "event": {
       "kind": "run_ended",
-      "section": "chat",
+      "section": "",
       "turn": 0,
       "content": ""
     }
@@ -41,7 +40,7 @@
     "reply": 1,
     "event": {
       "kind": "agent_message",
-      "section": "chat",
+      "section": "",
       "turn": 2,
       "content": "hello",
       "model": "llama-3",
@@ -99,7 +98,7 @@
   "session_ended": {
     "type": "session_ended",
     "session": "c3d4",
-    "message": "the agent could not be parsed"
+    "message": "chat setup failed"
   },
   "list": { "type": "list" }
 }

@@ -1,8 +1,6 @@
-// The agent-session view model: DOM-free state over one /agents/ws
-// socket. The service subscribes to the socket's frame events and keeps
-// what the views render: the discovered agent list, the acknowledged
-// session, and the transcript. The transcript is
-// derived from the durable event stream plus the ephemeral deltas:
+// The chat view model: DOM-free state over one /agents/ws socket.
+// The service keeps the live conversations, acknowledged session and
+// transcript. The transcript combines indexed events with ephemeral deltas:
 // deltas coalesce into pending items keyed by the reply id stamped on
 // every chunk, and the durable event stamped with that id replaces them (the
 // ACP chunk-vs-upsert rule the wire layer documents). A round that never
@@ -43,7 +41,6 @@ import type {
  * to the caller that constructed the socket.
  */
 export interface AgentSessionWire {
-  readonly onAgents: Event<string[]>;
   readonly onResumable: Event<ResumableConversation[]>;
   readonly onSession: Event<AgentSessionFrame>;
   readonly onEvent: Event<AgentEventFrame>;
@@ -56,7 +53,7 @@ export interface AgentSessionWire {
   readonly onDisconnect: Event<void>;
   readonly connection: number;
   readonly reattaching: boolean;
-  launch(agent: string): boolean;
+  launch(): boolean;
   /** Sends a resume of the listed conversation; false when the socket is down. */
   resume(session: string): boolean;
   /** Sends the operator's message; false when the socket is down. */
@@ -223,11 +220,10 @@ function parseToolCalls(content: string): readonly ToolCallRow[] {
 /**
  * The state behind one agent session surface. Reads arrive as socket
  * events; the service folds them into snapshots and fires the matching
- * change event after every fold, so a view repaints from `agents`,
+ * change event after every fold, so a view repaints from `resumable`,
  * `session`, `items`, `started`, `generating`, and `reconnecting` alone.
  */
 export class AgentSessionService extends Disposable {
-  private agentList: readonly string[] = [];
   private resumableList: readonly ResumableConversation[] = [];
   private acknowledged: AgentSessionFrame | null = null;
   private transcript: TranscriptItem[] = [];
@@ -276,18 +272,10 @@ export class AgentSessionService extends Disposable {
   private runEnded = false;
   private sessionGeneration = 0;
 
-  private readonly _onDidChangeAgents = this._register(new Emitter<readonly string[]>());
-  /** Fires with every pushed agent list - a complete snapshot per push. */
-  readonly onDidChangeAgents: Event<readonly string[]> = this._onDidChangeAgents.event;
-
   private readonly _onDidChangeResumable = this._register(
     new Emitter<readonly ResumableConversation[]>(),
   );
-  /**
-   * Fires with every pushed list of resumable conversations, apart from
-   * the agent list; a panel that launches on the resumable push launches
-   * once per connection.
-   */
+  /** Fires for each full snapshot of the running server's conversations. */
   readonly onDidChangeResumable: Event<readonly ResumableConversation[]> =
     this._onDidChangeResumable.event;
 
@@ -327,17 +315,11 @@ export class AgentSessionService extends Disposable {
   ) {
     super();
     this._register(
-      wire.onAgents((agents) => {
-        this.agentList = agents;
+      wire.onResumable((resumable) => {
+        this.resumableList = resumable;
         if (!wire.reattaching) {
           this.setReconnecting(false);
         }
-        this._onDidChangeAgents.fire(this.agentList);
-      }),
-    );
-    this._register(
-      wire.onResumable((resumable) => {
-        this.resumableList = resumable;
         this._onDidChangeResumable.fire(this.resumableList);
       }),
     );
@@ -363,11 +345,6 @@ export class AgentSessionService extends Disposable {
       }),
     );
     this._register(wire.onDisconnect(() => this.setReconnecting(true)));
-  }
-
-  /** The discovered agent names, as last pushed by the server. */
-  get agents(): readonly string[] {
-    return this.agentList;
   }
 
   /** The resumable conversations, newest first, as last pushed by the server. */
@@ -422,13 +399,9 @@ export class AgentSessionService extends Disposable {
     return this.dropped;
   }
 
-  /**
-   * Asks the server to launch the named agent; the acknowledgment (or an
-   * error frame for a refused launch) arrives on the wire. False when
-   * the socket is down and nothing was sent.
-   */
-  launch(agent: string): boolean {
-    return this.wire.launch(agent);
+  /** Starts a new chat. The session acknowledgment arrives on the wire. */
+  launch(): boolean {
+    return this.wire.launch();
   }
 
   /**
@@ -449,10 +422,13 @@ export class AgentSessionService extends Disposable {
     return this.wire.list();
   }
 
-  /** Ends the session on the wire and settles the transcript as the run's end does. */
+  /** Discard also clears the tab, even if opening the next chat fails. */
   forget(): void {
     this.wire.forget();
+    this.acknowledged = null;
+    this.transcript = [];
     this.endRun();
+    this._onDidChangeTranscript.fire();
   }
 
   get onDiscarded(): Event<string> {
@@ -531,10 +507,8 @@ export class AgentSessionService extends Disposable {
   }
 
   /**
-   * Releases this tab's hold on the acknowledged conversation, as closing
-   * the tab does: the run stops in the server's process once no other tab
-   * or client holds it, and stays resumable from its journal. Sends
-   * nothing before a session is acknowledged.
+   * Releases this tab's hold on the acknowledged conversation. Its history
+   * stays in memory until discarded or the Workshop process exits.
    */
   closeSession(): void {
     if (this.acknowledged !== null) {

@@ -31,13 +31,7 @@ impl SessionState {
     }
 }
 
-/// What kind of failure a conversation is reporting: the machine-readable
-/// fact a client classifies on. The first two are turn failures the
-/// program survived (the built-in chat pcalls `models.loop` and returns
-/// to waiting); the last three end the run. Deliberately not
-/// `#[non_exhaustive]`: a client that labels each kind matches on it
-/// exhaustively, so a new kind fails that client's build until it is
-/// labelled instead of silently falling into a wildcard.
+/// How the socket and status bar present a chat failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FailureKind {
     /// A model round failed; the program survived and is waiting again.
@@ -49,8 +43,8 @@ pub enum FailureKind {
     /// The run ended canceled: a close, or a stop the program did not
     /// catch, cut it short before it finished on its own.
     Canceled,
-    /// Setup or recording failed before the run could report its end.
-    Unrecorded,
+    /// The driver could not start or continue. Release the socket.
+    Terminal,
 }
 
 /// One operator-facing failure report: the kind is the fact code acts

@@ -297,7 +297,7 @@ if (feed !== null) {
   check("the agent panel opened its session socket", agentsSocket !== undefined);
   await flush();
   const push = (frame) => agentsSocket?.onmessage?.({ data: JSON.stringify(frame) });
-  push({ type: "agents", agents: ["chat"] });
+  push({ type: "agents", resumable: [] });
   push({ type: "agent_session", session: "s1", agent: "chat" });
   push({
     type: "agent_event",

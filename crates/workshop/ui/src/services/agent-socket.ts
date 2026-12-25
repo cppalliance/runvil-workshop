@@ -1,13 +1,12 @@
-// The agent-session socket: one WebSocket to /agents/ws serving the agent
-// list and one agent session at a time: the last chat tab's own delete
-// starts the next session on the same socket, and a renewed resume starts
-// a new life of the session it held. The frame shapes live in
+// One WebSocket to /agents/ws serves the live chat list and one session
+// at a time. Deleting the last tab's chat starts a fresh session on
+// the same socket. The frame shapes live in
 // protocol.ts; the Rust half of the routing is
 // crates/workshop/server/src/agents/socket.rs.
 //
 // Routing follows the SPA's delivery discipline, one class per frame:
 //
-// - The `agents` list is an ephemeral complete snapshot, resent by the
+// - `agents.resumable` is an ephemeral complete snapshot, resent by the
 //   server on every connect, after each delete, on a `list` request, when
 //   a chat takes its first message, and when a run ends: the newest push
 //   supersedes every older one.
@@ -59,9 +58,8 @@ function defaultUrl(): string {
 /**
  * The client of one /agents/ws socket. Sessions outlive sockets: after a
  * dropout the socket reconnects with backoff and, when an acknowledged
- * session has not ended, reattaches to it with `resume`, which attaches
- * to the running conversation or reopens it from its journal - the server
- * replays the event log from index zero, deduplicated here by the event
+ * session has not ended, reattaches to it with `resume`. The server
+ * sends its in-memory history from index zero, deduplicated here by the event
  * cursor. A reattach the server refuses surfaces as `onReattachRefused`
  * with the server's message, and a send or a cancel made before the
  * reattach's `resume` is answered reports false.
@@ -74,15 +72,8 @@ export class AgentSocket extends Disposable {
   /** The next event-log index to deliver; everything below it already was. */
   private nextIndex = 0;
 
-  private readonly _onAgents = this._register(new Emitter<string[]>());
-  /** Fires for every pushed agent list - a complete snapshot per push. */
-  readonly onAgents: Event<string[]> = this._onAgents.event;
-
   private readonly _onResumable = this._register(new Emitter<ResumableConversation[]>());
-  /**
-   * Fires for every pushed list of resumable conversations, right after
-   * `onAgents` for the same push.
-   */
+  /** Fires for every snapshot of the server's live conversations. */
   readonly onResumable: Event<ResumableConversation[]> = this._onResumable.event;
 
   private readonly _onSession = this._register(new Emitter<AgentSessionFrame>());
@@ -187,13 +178,9 @@ export class AgentSocket extends Disposable {
     };
   }
 
-  /**
-   * Sends one `launch` frame starting a session of the named agent. False
-   * when the socket is down, nothing sent; the server answers with an
-   * `agent_session` acknowledgment, or an error frame for an unknown name.
-   */
-  launch(agent: string): boolean {
-    return this.sendFrame({ type: "launch", agent } satisfies LaunchFrame);
+  /** Starts a Workshop chat. Only the wire needs the fixed agent name. */
+  launch(): boolean {
+    return this.sendFrame({ type: "launch", agent: "chat" } satisfies LaunchFrame);
   }
 
   /**
@@ -247,11 +234,7 @@ export class AgentSocket extends Disposable {
     return !this.reattachPending && this.sendFrame({ type: "cancel" } satisfies AgentCancelFrame);
   }
 
-  /**
-   * Releases this socket's hold on the attached conversation, which ends
-   * in the server's process once no socket holds it; its run stays
-   * resumable from its journal. False when the socket is down.
-   */
+  /** Detaches this socket. The server keeps the conversation in memory. */
   closeSession(): boolean {
     return this.sendFrame({ type: "close" } satisfies AgentCloseFrame);
   }
@@ -313,7 +296,6 @@ export class AgentSocket extends Disposable {
     const frame = narrowFrame(AGENT_FRAME_GUARDS, parsed, "/agents/ws");
     switch (frame?.type) {
       case "agents":
-        this._onAgents.fire(frame.agents);
         this._onResumable.fire(frame.resumable);
         return;
       case "agent_session":
@@ -356,7 +338,7 @@ export class AgentSocket extends Disposable {
           }
           return;
         }
-        this._onError.fire(frame.message !== "" ? frame.message : "the agent session failed");
+        this._onError.fire(frame.message !== "" ? frame.message : "The chat session failed.");
         return;
       case "session_ended":
         if (frame.session === this.acknowledged?.session) {

@@ -283,3 +283,58 @@ async fn gate_the_models_file_tools_see_a_configured_mount() {
     );
     socket.close().await;
 }
+
+#[tokio::test]
+async fn chat_reads_a_mount_and_a_refused_write_leaves_the_file_unchanged() {
+    let mounted = tempfile::TempDir::new().expect("mount");
+    let file = mounted.path().join("note.txt");
+    std::fs::write(&file, "original note").expect("seed note");
+    let server = spawn_scripted_server(
+        vec![
+            ("Read", json!({"path": "/notes/note.txt"})),
+            (
+                "Write",
+                json!({"path": "/notes/note.txt", "contents": "changed"}),
+            ),
+        ],
+        vec![MountConfig {
+            source: mounted.path().to_path_buf(),
+            at: "/notes".into(),
+        }],
+    )
+    .await;
+    let mut socket = connect_chat(&server.ws_base).await;
+    launch_chat(&mut socket).await;
+    next_wait(&mut socket).await;
+    answer(&mut socket, "read then write the note").await;
+    let frames = socket
+        .recv_frames_until(Duration::from_secs(10), is_awaiting)
+        .await;
+    let results = frames
+        .iter()
+        .filter(|frame| frame["event"]["kind"] == "tool_call_update")
+        .map(|frame| &frame["event"])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        results.len(),
+        2,
+        "both calls return to the model: {frames:?}"
+    );
+    assert!(
+        results[0]["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("original note"))
+    );
+    assert_eq!(results[1]["tool_call_id"], "call_1");
+    assert!(
+        results[1]["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("read-only")),
+        "the model learns why Write failed: {results:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(file).expect("note reads"),
+        "original note"
+    );
+    socket.close().await;
+}

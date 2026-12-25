@@ -1,12 +1,8 @@
 //! THE CHAT GATE: in-process tests over the SSE mock gateway, each
 //! pinned to a behavior the built-in `chat` agent must keep.
 //!
-//! Every test launches the embedded `agents/chat.md`: the fixture's
-//! agents directory does not exist, so what runs is exactly what ships -
-//! a Markdown prompt on the unified runtime. A conversation's transcript
-//! sits in Workshop's memory, and the Harness records each run through
-//! the Host's recorder, so no gate here spans a server restart; reconnect
-//! within one process is the agents suite's.
+//! Every test uses the same fixed chat as the panel. The gateway
+//! captures requests so the tests can check the actual model history.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
 // the helpers they share; failing a test by panicking with the invariant
@@ -76,8 +72,7 @@ fn gate_completions(captured: &CapturedRequests, body: &str) -> Response {
     echo_stream(&model, &last)
 }
 
-/// One workshop server over the gate mock. The agents directory is
-/// missing on purpose: every `chat` launch runs the embedded built-in.
+/// One Workshop server over the gate mock.
 struct GateServer {
     /// The server's `ws://` base URL.
     ws_base: String,
@@ -141,7 +136,6 @@ async fn spawn_over_gateway(
     let dir = tempfile::TempDir::new().expect("tempdir");
     let config = Config {
         agents: AgentsConfig {
-            path: dir.path().join("missing-agents"),
             plugins: Some(plugin_dir()),
             mounts,
             ..AgentsConfig::default()
@@ -169,16 +163,12 @@ async fn spawn_over_gateway(
     }
 }
 
-/// Connects to `/agents/ws`, asserting the connect-time list is exactly
-/// the built-in: end-to-end proof that a missing agents directory still
-/// offers `chat`.
 async fn connect_chat(base: &str) -> JsonSocket {
-    connect_agents(base, &["chat"]).await
+    connect_agents(base).await
 }
 
-/// Launches the built-in chat and returns the session id.
 async fn launch_chat(socket: &mut JsonSocket) -> String {
-    launch(socket, "chat").await
+    launch(socket).await
 }
 
 /// Asserts that the chat in `session` is dormant: its run has not begun,
@@ -188,7 +178,7 @@ async fn launch_chat(socket: &mut JsonSocket) -> String {
 /// arrives ahead of the refusal.
 async fn assert_chat_quiet(server: &GateServer, session: &str, socket: &mut JsonSocket) {
     assert_eq!(
-        server.state.agents().run_id(session),
+        server.state.agents().active(session),
         None,
         "chat must stay dormant until a chat-capable catalog exists, yet its run has begun"
     );

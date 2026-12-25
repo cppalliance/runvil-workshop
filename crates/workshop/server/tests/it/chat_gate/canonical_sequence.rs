@@ -60,7 +60,7 @@ async fn gate_the_operators_message_frames_as_a_user_message_between_wait_frames
     let run = server
         .state
         .agents()
-        .run_id(&session)
+        .active(&session)
         .expect("the chat's run has begun");
     socket.send_json(&json!({ "type": "cancel" })).await;
     answer(&mut socket, "after stop").await;
@@ -71,7 +71,7 @@ async fn gate_the_operators_message_frames_as_a_user_message_between_wait_frames
     );
     assert!(turn.waits.is_empty(), "the stop never woke the wait");
     assert_eq!(
-        server.state.agents().run_id(&session),
+        server.state.agents().active(&session),
         Some(run),
         "the stop keeps the chat's one run"
     );

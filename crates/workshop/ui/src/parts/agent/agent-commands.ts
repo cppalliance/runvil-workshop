@@ -22,6 +22,7 @@ import { setTabName, tabNameOf } from "../layout/tab-names";
 import { groupOfZone, openInZone, setZoneVisibility, zoneOfPanel } from "../layout/zones";
 import { showPanelDialog } from "../shared/panel-dialog";
 import { agentHandleOf, type AgentPanelHandle } from "./agent-handle";
+import { chatHistoryItems } from "./agent-menu";
 import type { ResumableConversation } from "../../services/protocol";
 import type { OpenChats } from "./agent-panel";
 
@@ -232,11 +233,9 @@ let hideWatch: { dispose(): void } | null = null;
 
 const NO_CHAT = "No active composer found. Start a new chat to view history.";
 
-const NO_CHATS = "No chat history";
+const GONE = "That chat is no longer available.";
 
-const GONE = "That chat was deleted.";
-
-export const SOCKET_DOWN = "The agent socket is down; it reconnects by itself. Try again shortly.";
+export const SOCKET_DOWN = "Chat is reconnecting. Try again shortly.";
 
 const history = new DropdownMenu();
 
@@ -305,7 +304,7 @@ function showHistory(
   history.show(anchor, historyItems(initial, handle, anchor, hostGroup), undefined, {
     skin: "composer",
     className: "ws-chat-history",
-    label: "Agent history",
+    label: "Chat history",
     from: "right",
     offsetX: 3,
     offsetY: 12,
@@ -380,24 +379,17 @@ function historyItems(
   const focusTrigger = (): void => {
     (anchor.isConnected ? anchor : historyButton(hostGroup))?.focus();
   };
-  if (chats.length === 0) {
-    return [{ label: NO_CHATS, onClick: focusTrigger }];
-  }
-  return chats.map((chat) => ({
-    label: chat.title,
-    description: chat.agent,
-    title: chat.title,
-    key: chat.session,
-    current: chat.session === currentSession(via),
-    onClick: () => {
-      if (via.isListed(chat.session)) {
-        openChats.show(chat.session, null);
+  return chatHistoryItems(chats, currentSession(via), {
+    empty: focusTrigger,
+    open: (session) => {
+      if (via.isListed(session)) {
+        openChats.show(session, null);
       } else {
         focusTrigger();
         getServiceOrNull(TOAST_STACK)?.show(GONE, "error");
       }
     },
-    onContextMenu: (row, point) =>
+    contextMenu: (session, row, point) =>
       rowActions.show(
         row,
         [
@@ -405,7 +397,7 @@ function historyItems(
             label: "Delete",
             title: "Delete chat",
             danger: true,
-            onClick: () => deleteChat(chat.session, via, anchor, hostGroup),
+            onClick: () => deleteChat(session, via, anchor, hostGroup),
           },
         ],
         { x: point.x, y: point.y + 4 },
@@ -414,7 +406,7 @@ function historyItems(
           onClose: flushHeld,
         },
       ),
-  }));
+  });
 }
 
 function deleteChat(

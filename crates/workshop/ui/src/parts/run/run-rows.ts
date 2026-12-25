@@ -1,13 +1,6 @@
-// The Run window's contract rows: one renderer per contract section,
-// pure DOM building over the narrowed RunContract. Every frontmatter
-// key present in the prompt except `uses`, which has nothing to
-// bind, appears as exactly one row: name, description, and runvil
-// read-only; one row for each top-level property
-// of `inputSchema`, its control chosen by the property's type, with
-// the required marker and the default prefilled; model roles
-// read-only; max_tool_iterations numeric with the runtime-default
-// placeholder. No bind-time validation runs here - validation is the
-// parser's alone.
+// Inspect the parsed prompt contract. Read-only controls show the type,
+// required marker and declared default for each input, alongside the
+// prompt metadata, model roles and tool limit.
 //
 // The rows are Cursor Settings rows: a text column holding the label (with
 // the required marker beside it) and, for an arg that has one, its
@@ -74,6 +67,7 @@ function readOnly(text: string): HTMLElement {
 function textField(value: string, placeholder = ""): HTMLInputElement {
   const field = document.createElement("input");
   field.type = "text";
+  field.readOnly = true;
   field.className = "input ws-run-panel__field";
   field.value = value;
   field.placeholder = placeholder;
@@ -84,6 +78,7 @@ function textField(value: string, placeholder = ""): HTMLInputElement {
 function multilineBox(value: string, placeholder = ""): HTMLTextAreaElement {
   const box = document.createElement("textarea");
   box.className = "input ws-run-panel__prose";
+  box.readOnly = true;
   box.value = value;
   box.placeholder = placeholder;
   return box;
@@ -98,10 +93,7 @@ function requiredMarker(): HTMLElement {
   return marker;
 }
 
-/**
- * A boolean arg's control: Cursor's switch, a `<button role="switch">` whose
- * `aria-checked` is the value. A click or Space/Enter flips it.
- */
+/** A boolean default shown with the Settings switch. */
 function booleanSwitch(name: string, arg: RunContractSchema): HTMLButtonElement {
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -109,9 +101,7 @@ function booleanSwitch(name: string, arg: RunContractSchema): HTMLButtonElement 
   toggle.setAttribute("role", "switch");
   toggle.setAttribute("aria-label", name);
   toggle.setAttribute("aria-checked", String(arg.default === true));
-  toggle.addEventListener("click", () => {
-    toggle.setAttribute("aria-checked", String(toggle.getAttribute("aria-checked") !== "true"));
-  });
+  toggle.disabled = true;
   return toggle;
 }
 
@@ -121,19 +111,15 @@ function argControl(name: string, arg: RunContractSchema): HTMLElement {
     return booleanSwitch(name, arg);
   }
   if (arg.type === "integer" || arg.type === "number") {
-    const field = document.createElement("input");
+    const field = textField(typeof arg.default === "number" ? String(arg.default) : "");
     field.type = "number";
-    field.className = "input ws-run-panel__field";
     if (arg.type === "integer") {
       field.step = "1";
-    }
-    if (typeof arg.default === "number") {
-      field.value = String(arg.default);
     }
     return field;
   }
   if (arg.type === "array" || arg.type === "object") {
-    // A list or an object is typed as JSON text.
+    // A list or an object is shown as JSON text.
     return multilineBox(arg.default === undefined ? "" : JSON.stringify(arg.default), "JSON");
   }
   const value = typeof arg.default === "string" ? arg.default : "";
@@ -183,14 +169,11 @@ export function renderContractRows(container: HTMLElement, contract: RunContract
     rows.appendChild(modelRow);
   }
 
-  const iterations = document.createElement("input");
+  const iterations = textField(contract.maxToolIterations?.toString() ?? "");
   iterations.type = "number";
-  iterations.className = "input ws-run-panel__field";
   iterations.step = "1";
   if (contract.maxToolIterations === null) {
     iterations.placeholder = "runtime default";
-  } else {
-    iterations.value = String(contract.maxToolIterations);
   }
   rows.appendChild(row("max_tool_iterations", [iterations]));
 

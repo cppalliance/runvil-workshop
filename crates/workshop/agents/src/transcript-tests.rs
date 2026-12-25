@@ -1,134 +1,61 @@
-//! Tests for the transcript: every event is numbered from zero, and a
-//! round's content events take their `reply` from that round.
-
-use runvil::event::{Event, ReplyOrigin};
-use runvil::ids::{Provenance, RoundId};
+//! Transcript indices and round stamps belong to Workshop.
 
 use super::*;
 
-/// The coordinates every event carries; only the kind and payload matter
-/// to the numbering and the stamp.
-fn at() -> (String, Provenance) {
-    (
-        "Conversation".to_owned(),
-        Provenance::new("0".parse().unwrap(), 0),
-    )
-}
-
-fn answered(content: &str) -> Event {
-    let (section, provenance) = at();
-    Event::InboxMessage {
-        section,
-        provenance,
-        text: content.to_owned(),
-    }
-}
-
-fn thinking(round: u64) -> Event {
-    let (section, provenance) = at();
-    Event::Thinking {
-        section,
-        provenance,
-        turn: 0,
-        round: RoundId::new(round),
-        model: "some-model".to_owned(),
-        text: "weighing options".to_owned(),
-    }
-}
-
-fn reply(round: u64, origin: ReplyOrigin) -> Event {
-    let (section, provenance) = at();
-    Event::AssistantReply {
-        section,
-        provenance,
-        turn: 0,
-        round: RoundId::new(round),
-        text: "42".to_owned(),
-        finish_reason: Some("stop".to_owned()),
-        model: "some-model".to_owned(),
-        metrics: None,
-        origin,
-    }
-}
-
-fn tool_calls(round: u64) -> Event {
-    let (section, provenance) = at();
-    Event::AssistantToolCalls {
-        section,
-        provenance,
-        turn: 0,
-        round: RoundId::new(round),
-        model: "some-model".to_owned(),
-        calls: Vec::new(),
-    }
-}
-
 #[test]
-fn every_event_is_numbered_from_zero_in_the_order_it_lands() {
+fn each_event_has_one_index_and_only_model_events_settle_previews() {
     let transcript = Transcript::new();
-    let stamped: Vec<u64> = [answered("one"), thinking(0), reply(0, ReplyOrigin::Chat)]
-        .iter()
-        .map(|event| transcript.push(event, |entry| entry.index))
-        .collect();
-    assert_eq!(stamped, [0, 1, 2], "the live entries number from zero");
-    let read: Vec<u64> = transcript
-        .since(0)
-        .iter()
-        .map(|entry| entry.index)
-        .collect();
-    assert_eq!(read, [0, 1, 2], "the transcript holds the same numbers");
-    assert_eq!(
-        transcript.since(1).first().map(|entry| entry.index),
-        Some(1),
-        "a read from an index starts there"
-    );
-    assert!(
-        transcript.since(9).is_empty(),
-        "a read past the end is empty"
-    );
-}
-
-#[test]
-fn a_rounds_content_events_take_their_reply_from_the_round() {
-    let transcript = Transcript::new();
-    let (section, provenance) = at();
-    // A nested infer round numbered 4 lands between a section's rounds 3
-    // and 5: each event names its own round, whatever landed before it.
     let cases = [
-        ("thinking_round_3", thinking(3), Some(3)),
-        ("chat_reply_round_3", reply(3, ReplyOrigin::Chat), Some(3)),
-        ("infer_reply_round_4", reply(4, ReplyOrigin::Infer), Some(4)),
-        ("tool_calls_round_5", tool_calls(5), Some(5)),
-        ("inbox_message_no_round", answered("next"), None),
+        (ChatEvent::AwaitingInput, None),
+        (ChatEvent::UserMessage("ping".into()), None),
         (
-            "section_started_no_round",
-            Event::SectionStarted {
-                section,
-                provenance,
+            ChatEvent::Thought {
+                turn: 1,
+                reply: 3,
+                model: "m".into(),
+                text: "thinking".into(),
+            },
+            Some(3),
+        ),
+        (
+            ChatEvent::ToolCalls {
+                turn: 1,
+                reply: 3,
+                model: "m".into(),
+                calls: vec![],
+            },
+            Some(3),
+        ),
+        (
+            ChatEvent::ToolResult {
+                turn: 1,
+                tool_call_id: "id".into(),
+                content: "done".into(),
             },
             None,
         ),
-        ("chat_reply_round_5", reply(5, ReplyOrigin::Chat), Some(5)),
+        (
+            ChatEvent::Answer {
+                turn: 2,
+                reply: 4,
+                model: "m".into(),
+                text: "OK".into(),
+                finish_reason: None,
+                metrics: None,
+            },
+            Some(4),
+        ),
+        (ChatEvent::Ended { failed: false }, None),
     ];
-    for (label, event, expected) in cases {
-        let (index, reply) = transcript.push(&event, |entry| (entry.index, entry.reply));
-        assert_eq!(reply, expected, "{label}: live stamp");
-        assert_eq!(
-            transcript.since(index)[0].reply,
-            expected,
-            "{label}: stored transcript keeps the live stamp"
-        );
+    let mut sent = Vec::new();
+    for (index, (event, stamp)) in cases.into_iter().enumerate() {
+        transcript.push(event, |entry| {
+            assert_eq!(entry.index, index as u64);
+            assert_eq!(entry.event.reply(), stamp);
+            sent.push(entry.clone());
+        });
     }
-}
-
-#[test]
-fn an_entry_carries_the_event_in_its_serialized_shape() {
-    let transcript = Transcript::new();
-    let event = answered("ping");
-    let entry = transcript.push(&event, Clone::clone);
-    assert_eq!(
-        entry.event,
-        serde_json::to_value(&event).expect("an event serializes"),
-        "the entry's payload is the event the recorder took"
-    );
+    assert_eq!(transcript.since(0), sent);
+    assert_eq!(transcript.since(2), sent[2..]);
+    assert!(transcript.since(u64::MAX).is_empty());
 }

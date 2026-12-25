@@ -224,7 +224,7 @@ pub(crate) use workshop_server::fixtures::spawn_gateway;
 
 /// The configuration a router-level test composes state from: the
 /// gateway at `gateway_base_url` under the fixture bearer, state in
-/// `state_dir`, and the default agents directory.
+/// `state_dir`, and the default chat settings.
 pub(crate) fn test_config(gateway_base_url: &str, state_dir: &Path) -> Config {
     Config {
         gateway: GatewayConfig {
@@ -412,24 +412,23 @@ impl JsonSocket {
     }
 }
 
-/// Connects to `/agents/ws` at `base`, asserting the connect-time push
-/// lists exactly `agents`.
-pub(crate) async fn connect_agents(base: &str, agents: &[&str]) -> JsonSocket {
+/// A new socket lists the chats available in this server.
+pub(crate) async fn connect_agents(base: &str) -> JsonSocket {
     let mut socket = JsonSocket::connect(&format!("{base}/agents/ws")).await;
     let frame = socket.recv_json().await;
-    assert_eq!(
-        (&frame["type"], &frame["agents"]),
-        (&json!("agents"), &json!(agents)),
-        "the connect-time push lists the offered agents: {frame}"
+    assert_eq!(frame["type"], "agents");
+    assert!(frame["resumable"].is_array());
+    assert!(
+        frame.get("agents").is_none(),
+        "the panel does not discover prompts"
     );
     socket
 }
 
-/// Launches `agent` on `socket` and returns the session id from the
-/// acknowledgment frame.
-pub(crate) async fn launch(socket: &mut JsonSocket, agent: &str) -> String {
+/// Start the fixed chat and return its session id.
+pub(crate) async fn launch(socket: &mut JsonSocket) -> String {
     socket
-        .send_json(&json!({ "type": "launch", "agent": agent }))
+        .send_json(&json!({ "type": "launch", "agent": "chat" }))
         .await;
     let frame = socket
         .recv_until(RECV_TIMEOUT, |frame| frame["type"] != "agents")
@@ -438,7 +437,7 @@ pub(crate) async fn launch(socket: &mut JsonSocket, agent: &str) -> String {
         frame["type"], "agent_session",
         "launch acknowledged: {frame}"
     );
-    assert_eq!(frame["agent"], agent);
+    assert_eq!(frame["agent"], "chat");
     frame["session"]
         .as_str()
         .expect("the acknowledgment includes the session id")

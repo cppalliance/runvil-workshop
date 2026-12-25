@@ -106,17 +106,13 @@ function check(name, condition) {
   if (!condition) failures.push(name);
 }
 
-const CONVERSATION = { session: "c3d4", agent: "research", title: "What do the notes say?" };
-const agentsFrame = (resumable) => ({ type: "agents", agents: ["chat", "research"], resumable });
-const acknowledgment = { type: "agent_session", session: "c3d4", agent: "research" };
-
-
+const CONVERSATION = { session: "c3d4", agent: "chat", title: "What do the notes say?" };
+const agentsFrame = (resumable) => ({ type: "agents", resumable });
+const acknowledgment = { type: "agent_session", session: "c3d4", agent: "chat" };
 const OTHER = { session: "e5f6", agent: "chat", title: "Hello" };
-const otherButton = (panel, label) =>
-  [...panel.element.querySelectorAll(".ws-agent-menu button")].find(
-    (button) => button.getAttribute("aria-label") === label || button.textContent === label,
-  );
-const menuOf = (panel) => panel.element.querySelector(".ws-agent-menu");
+const retryButton = (panel) => panel.element.querySelector(".ws-chat-error__retry");
+const canRetry = (panel) => retryButton(panel)?.disabled === false && !retryButton(panel).hidden;
+const errorOf = (panel) => panel.element.querySelector(".ws-chat-error__message")?.textContent;
 
 function openPanel(params, revealed = () => false, windowChats = {}, isVisible = true) {
   const updates = [];
@@ -145,7 +141,7 @@ function openPanel(params, revealed = () => false, windowChats = {}, isVisible =
 function refusedPanel(instance) {
   const opened = openPanel({ instance, session: "c3d4" });
   opened.wire.message(agentsFrame([CONVERSATION]));
-  opened.wire.message({ type: "error", message: "the agent could not resume" });
+  opened.wire.message({ type: "error", message: "the chat could not resume" });
   return opened;
 }
 
@@ -158,11 +154,35 @@ function resumedPanel(instance, listed, windowChats) {
 
 await assertNoLeaks(lifecycle, async () => {
   {
-    const { panel, wire } = openPanel({ instance: "a" });
+    const { panel, wire } = openPanel({ instance: "a", agent: "other" });
+    wire.message({ ...agentsFrame([]), agents: ["other"] });
     wire.message(agentsFrame([CONVERSATION]));
     check(
-      "a new panel launches the default agent once for one agent list",
+      "a new panel always launches chat once, even with an obsolete override or names list",
       isDeepStrictEqual(wire.sent, [{ type: "launch", agent: "chat" }]),
+    );
+    panel.dispose();
+  }
+
+  {
+    const { panel, wire } = openPanel({ instance: "first-launch" });
+    wire.message(agentsFrame([]));
+    panel.view.chatBox.setText("unsent draft");
+    wire.message({ type: "error", message: "chat unavailable" });
+    const failed = errorOf(panel) === "chat unavailable" && canRetry(panel);
+    retryButton(panel)?.click();
+    panel.retry();
+    wire.message(agentsFrame([]));
+    wire.message(acknowledgment);
+    check(
+      "a failed launch retries chat once in the same composer and keeps the draft",
+      failed &&
+        panel.view.chatBox.getText() === "unsent draft" &&
+        errorOf(panel) === undefined &&
+        isDeepStrictEqual(wire.sent, [
+          { type: "launch", agent: "chat" },
+          { type: "launch", agent: "chat" },
+        ]),
     );
     panel.dispose();
   }
@@ -304,21 +324,21 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const diverged = "the run could not be recorded: replay diverged at record 7 of run 1";
+    const ended = "the session ended";
     const { panel, wire } = resumedPanel("t3", [CONVERSATION]);
     toasts.length = 0;
-    wire.message({ type: "session_ended", session: "c3d4", message: diverged });
+    wire.message({ type: "session_ended", session: "c3d4", message: ended });
     wire.onclose?.();
     panel.service.wire.connect();
     const rewire = fakeSockets.at(-1);
     rewire.open();
     check(
-      "a session the server ends after its resume was acknowledged releases the tab: the message in its transcript, no toast, the composer off, no chat claimed, the launchers shown, and no resume on the next connection",
+      "a server-ended chat offers an explicit retry and stays released across reconnect",
       panel.service.items.some((item) => item.kind === "error") &&
       toasts.length === 0 &&
       panel.service.started === false &&
       panel.sessionId() === null &&
-      panel.element.querySelector(".ws-agent-menu__error")?.textContent === diverged &&
+      errorOf(panel) === ended && canRetry(panel) &&
       !rewire.sent.some((frame) => frame.type === "resume"),
     );
     panel.dispose();
@@ -328,10 +348,13 @@ await assertNoLeaks(lifecycle, async () => {
     const { panel, wire } = resumedPanel("t4", [CONVERSATION]);
     wire.message({ type: "agent_event", index: 0, event: { kind: "user_message", section: "chat", turn: 0, content: "hello" } });
     wire.message({ type: "agent_event", index: 1, event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" } });
-    wire.message({ type: "session_ended", session: "c3d4", message: "replay diverged" });
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     const hadPopup = panel.element.querySelector(".ws-chat-error") !== null;
-    panel.retry();
-    const reopened = isDeepStrictEqual(wire.sent.at(-1), { type: "resume", session: "c3d4" });
+    retryButton(panel)?.click();
+    const reopened = isDeepStrictEqual(wire.sent, [
+      { type: "resume", session: "c3d4" },
+      { type: "resume", session: "c3d4" },
+    ]);
     wire.message(acknowledgment);
     wire.message({ type: "agent_event", index: 0, event: { kind: "user_message", section: "chat", turn: 0, content: "hello" } });
     wire.message({ type: "agent_event", index: 1, event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" } });
@@ -347,7 +370,7 @@ await assertNoLeaks(lifecycle, async () => {
     const rewire = fakeSockets.at(-1);
     rewire.open();
     check(
-      "a released tab picked again resumes its chat in place with its replay, clears its error popup, sends again, and reattaches on reconnect",
+      "Try again resumes a released chat without resending input, clears its popup, accepts new input and reattaches",
       reopened &&
       live &&
       panel.sessionId() === "c3d4" &&
@@ -358,21 +381,17 @@ await assertNoLeaks(lifecycle, async () => {
 
   {
     const { panel, wire } = resumedPanel("t4b", [CONVERSATION]);
-    wire.message({ type: "session_ended", session: "c3d4", message: "replay diverged" });
-    const buttonsBefore = [...panel.element.querySelectorAll(".ws-agent-menu__launch")];
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
+    const enabled = canRetry(panel);
     panel.retry();
-    const disabledWhileResuming =
-      buttonsBefore.length > 0 &&
-      [...panel.element.querySelectorAll(".ws-agent-menu__launch")].every((button) => button.disabled);
-    wire.message({ type: "error", message: "the conversation's journal could not be resumed" });
-    const reenabledAfterRefusal = [...panel.element.querySelectorAll(".ws-agent-menu__launch")].every(
-      (button) => !button.disabled,
-    );
+    const disabledWhileResuming = !canRetry(panel);
+    wire.message({ type: "error", message: "the chat could not be resumed" });
+    const reenabledAfterRefusal = canRetry(panel);
     const releasedAgain = panel.sessionId() === null;
     panel.retry();
     check(
-      "a refused retry of a released tab disables the menu while resuming, re-enables it on refusal, and can be retried",
-      disabledWhileResuming &&
+      "retry waits for a resume answer and re-enables on refusal",
+      enabled && disabledWhileResuming &&
       reenabledAfterRefusal &&
       releasedAgain &&
       wire.sent.filter((frame) => frame.type === "resume").length === 3,
@@ -382,27 +401,23 @@ await assertNoLeaks(lifecycle, async () => {
 
   {
     const { panel, wire } = resumedPanel("t4c", [CONVERSATION]);
-    wire.message({ type: "session_ended", session: "c3d4", message: "replay diverged" });
-    const buttonsBefore = [...panel.element.querySelectorAll(".ws-agent-menu__launch")];
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     wire.onclose?.();
     panel.retry();
     panel.service.wire.connect();
     const rewire = fakeSockets.at(-1);
     rewire.open();
     rewire.message(agentsFrame([CONVERSATION]));
-    const disabledWhileResuming =
-      buttonsBefore.length > 0 &&
-      [...panel.element.querySelectorAll(".ws-agent-menu__launch")].every((button) => button.disabled);
     check(
-      "a retry of a released tab while its socket is down disables the menu through reconnect's agents frame and resumes on the reconnect",
-      disabledWhileResuming && isDeepStrictEqual(rewire.sent, [{ type: "resume", session: "c3d4" }]),
+      "a retry of a released tab while offline resumes once on reconnect",
+      !canRetry(panel) && isDeepStrictEqual(rewire.sent, [{ type: "resume", session: "c3d4" }]),
     );
     panel.dispose();
   }
 
   {
     const { panel, wire } = resumedPanel("t5", [CONVERSATION]);
-    wire.message({ type: "session_ended", session: "c3d4", message: "replay diverged" });
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     const sent = panel.deleteConversation();
     wire.message({ type: "discarded", session: "c3d4" });
     wire.message(agentsFrame([]));
@@ -416,21 +431,32 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const refusal = "agent sessions need a usable gateway binding; check the gateway base URL and key";
+    const refusal = "chat unavailable";
     const { panel, wire } = resumedPanel("t5b", [CONVERSATION]);
     document.body.appendChild(panel.element);
-    wire.message({ type: "agent_event", index: 0, event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" } });
+    wire.message({ type: "agent_event", index: 0, event: { kind: "user_message", section: "chat", turn: 0, content: "deleted text" } });
+    wire.message({ type: "agent_event", index: 1, event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" } });
     panel.deleteConversation();
     wire.message({ type: "discarded", session: "c3d4" });
     wire.message(agentsFrame([]));
     const launched = isDeepStrictEqual(wire.sent.at(-1), { type: "launch", agent: "chat" });
     wire.message({ type: "error", message: refusal });
     check(
-      "a refused new chat after the tab's own delete leaves the tab released, its composer off, and the launchers with the server's message",
+      "a refused new chat after deletion keeps the discarded chat out of the tab and offers retry",
       launched &&
       panel.sessionId() === null &&
+      panel.lastSession() === null &&
+      panel.service.items.every((item) => item.kind === "error") &&
       panel.service.started === false &&
-      panel.element.querySelector(".ws-agent-menu__error")?.textContent === refusal,
+      errorOf(panel) === refusal && canRetry(panel),
+    );
+    retryButton(panel)?.click();
+    check(
+      "retry after discard opens a new chat",
+      isDeepStrictEqual(wire.sent.slice(-2), [
+        { type: "launch", agent: "chat" },
+        { type: "launch", agent: "chat" },
+      ]),
     );
     panel.element.remove();
     panel.dispose();
@@ -487,7 +513,7 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const kept = "the conversation's journal could not be removed";
+    const kept = "the conversation could not be discarded";
     const { panel, wire } = resumedPanel("t2", [CONVERSATION]);
     wire.message({ type: "agent_session", session: "c3d4", agent: "chat" });
     wire.message({
@@ -520,7 +546,7 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const kept = "the conversation's journal could not be removed";
+    const kept = "the conversation could not be discarded";
     const { panel, wire } = openPanel({ instance: "t2b", session: "c3d4" }, () => false, {}, false);
     wire.message(agentsFrame([CONVERSATION]));
     wire.message(acknowledgment);
@@ -604,12 +630,12 @@ await assertNoLeaks(lifecycle, async () => {
     const rewire = fakeSockets.at(-1);
     rewire.open();
     rewire.message(agentsFrame([]));
-    rewire.message({ type: "error", message: "no unfinished conversation has this id" });
-    const menuless = menuOf(panel) === null;
+    rewire.message({ type: "error", message: "chat unavailable" });
+    const cannotRetryDeletedChat = !canRetry(panel);
     rewire.message({ type: "agent_session", session: "g7h8", agent: "chat" });
     check(
-      "a delete that lands while the socket is down starts a new chat in its place on the reconnect, and the deleted chat's refused reattach shows no menu",
-      menuless &&
+      "a delete that lands during disconnect starts a new chat on reconnect without retrying the discarded session",
+      cannotRetryDeletedChat && errorOf(panel) === undefined &&
       panel.deleting === null &&
       panel.sessionId() === "g7h8" &&
       isDeepStrictEqual(rewire.sent, [
@@ -621,7 +647,7 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const refusal = "agent sessions need a usable gateway binding; check the gateway base URL and key";
+    const refusal = "chat unavailable";
     const { panel, wire } = resumedPanel("w3", [CONVERSATION]);
     panel.deleteConversation();
     wire.onclose?.();
@@ -634,14 +660,14 @@ await assertNoLeaks(lifecycle, async () => {
     const third = fakeSockets.at(-1);
     third.open();
     third.message(agentsFrame([]));
-    third.message({ type: "error", message: "no unfinished conversation has this id" });
+    third.message({ type: "error", message: "unknown session" });
     third.message({ type: "error", message: refusal });
     check(
-      "a new chat sent again after a drop lost the deleted chat's reattach refusal shows its own refusal with the launchers",
+      "a new chat sent again after a dropped reattach refusal shows its own failure",
       isDeepStrictEqual(third.sent, [
         { type: "resume", session: "c3d4" },
         { type: "launch", agent: "chat" },
-      ]) && panel.element.querySelector(".ws-agent-menu__error")?.textContent === refusal,
+      ]) && errorOf(panel) === refusal && canRetry(panel),
     );
     panel.dispose();
   }
@@ -668,42 +694,41 @@ await assertNoLeaks(lifecycle, async () => {
 
   {
     const { panel, wire } = refusedPanel("w4");
-    otherButton(panel, "research")?.click();
-    const launched = isDeepStrictEqual(wire.sent.at(-1), { type: "launch", agent: "research" });
+    retryButton(panel)?.click();
+    const retried = isDeepStrictEqual(wire.sent.at(-1), { type: "resume", session: "c3d4" });
     wire.message(agentsFrame([CONVERSATION]));
-    const held = otherButton(panel, "research")?.disabled === true;
+    const held = !canRetry(panel) && wire.sent.length === 2;
     wire.onclose?.();
     panel.service.wire.connect();
     const rewire = fakeSockets.at(-1);
     rewire.open();
     rewire.message(agentsFrame([CONVERSATION]));
     check(
-      "a launch picked from the launchers keeps them off while its connection lasts, and a socket drop that lost it turns them back on, sends nothing by itself, and leaves the tab's chat claimed",
-      launched &&
+      "a lost initial resume retry is sent once on reconnect and keeps the same session",
+      retried &&
       held &&
-      otherButton(panel, "research")?.disabled === false &&
-      rewire.sent.length === 0 &&
+      !canRetry(panel) &&
+      isDeepStrictEqual(rewire.sent, [{ type: "resume", session: "c3d4" }]) &&
       panel.sessionId() === "c3d4",
     );
     panel.dispose();
   }
 
   {
-    const refusal = "no unfinished conversation has this id";
+    const refusal = "chat unavailable";
     const { panel, wire } = resumedPanel("x", [CONVERSATION]);
     document.body.appendChild(panel.element);
     panel.view.element.tabIndex = -1;
     panel.view.element.focus();
     wire.onclose?.();
     panel.service.respond("sent while the socket is down");
-    const keptTranscript = menuOf(panel) === null;
+    const keptTranscript = panel.hasFocus() && !panel.view.element.hidden;
     wire.open();
     wire.message({ type: "error", message: refusal });
     check(
-      "a send during a reconnect keeps the transcript, and a refused reconnect of a tab with nothing to keep shows the agent menu with the server's message, focuses it, and holds nothing",
+      "a failed send and refused reconnect keep the composer focused and show the server's message",
       keptTranscript &&
-      panel.element.querySelector(".ws-agent-menu__error")?.textContent === refusal &&
-      menuOf(panel)?.contains(document.activeElement) === true &&
+      errorOf(panel) === refusal && canRetry(panel) && panel.hasFocus() &&
       panel.sessionId() === null,
     );
     panel.element.remove();
@@ -711,7 +736,7 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const refusal = "no unfinished conversation has this id";
+    const refusal = "chat unavailable";
     const { panel, wire } = resumedPanel("y", [CONVERSATION]);
     wire.message({
       type: "agent_event",
@@ -727,7 +752,7 @@ await assertNoLeaks(lifecycle, async () => {
     wire.open();
     check(
       "a refused reconnect of a tab with a transcript keeps it with the server's message, stops taking input, holds no chat, and resumes nothing on the next reconnect",
-      menuOf(panel) === null &&
+      !panel.view.element.hidden &&
       last?.kind === "error" &&
       last.message === refusal &&
       panel.service.started === false &&
@@ -741,19 +766,21 @@ await assertNoLeaks(lifecycle, async () => {
   {
     const { panel } = refusedPanel("j");
     document.body.appendChild(panel.element);
+    let focused = 0;
+    panel.view.focusInput = () => (focused += 1);
     panel.focusInput();
     check(
-      "a tab showing the menu is not empty and focuses the menu",
-      panel.isEmpty() === false && menuOf(panel)?.contains(document.activeElement) === true,
+      "a failed resume keeps the same composer available to focus and keeps the tab in use",
+      panel.isEmpty() === false && focused === 1 && !panel.view.element.hidden,
     );
-    let hidden = 0;
-    // panel.view.toggleVoiceInput = () => (hidden += 1);
-    panel.view.openModeMenu = () => (hidden += 1);
-    panel.view.openModelMenu = () => (hidden += 1);
+    let opened = 0;
+    // panel.view.toggleVoiceInput = () => (opened += 1);
+    panel.view.openModeMenu = () => (opened += 1);
+    panel.view.openModelMenu = () => (opened += 1);
     // panel.toggleVoiceInput();
     panel.openModeMenu();
     panel.openModelMenu();
-    check("the mode and model menus leave the hidden composer alone", hidden === 0);
+    check("the composer's mode and model menus remain available", opened === 2);
     panel.element.remove();
     panel.dispose();
   }
@@ -773,7 +800,7 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const refusal = "agent sessions need a usable gateway binding; check the gateway base URL and key";
+    const refusal = "chat unavailable";
     const { panel, wire, updates } = openPanel(
       { instance: "k", session: "c3d4" },
       () => false,
@@ -786,18 +813,16 @@ await assertNoLeaks(lifecycle, async () => {
     wire.message(agentsFrame([CONVERSATION]));
     wire.message({ type: "error", message: refusal });
     check(
-      "a restored tab whose resume is refused shows the launchers with the server's message, focused, keeps its params, and still claims its chat",
+      "a refused resume leaves the focused composer, server message and session identity in place",
       isDeepStrictEqual(wire.sent, [{ type: "resume", session: "c3d4" }]) &&
-      panel.element.querySelector(".ws-agent-menu__error")?.textContent === refusal &&
-      otherButton(panel, "chat")?.disabled === false &&
-      document.activeElement === otherButton(panel, "chat") &&
+      errorOf(panel) === refusal && canRetry(panel) && panel.hasFocus() &&
       updates.length === 0 &&
       panel.sessionId() === "c3d4",
     );
     const shown = toasts.length;
     wire.message({ type: "discard_refused", session: "c3d4", message: "busy", released: false });
     check(
-      "a refused delete through a tab that is not shown is a toast, not a line in its hidden menu",
+      "a refused delete through a hidden tab is a toast",
       isDeepStrictEqual(toasts.slice(shown), [["busy", "error"]]),
     );
     panel.retry();
@@ -840,15 +865,15 @@ await assertNoLeaks(lifecycle, async () => {
   {
     const { panel, wire } = refusedPanel("n");
     document.body.appendChild(panel.element);
-    panel.focusInput();
     let composerFocus = 0;
     panel.view.focusInput = () => {
       composerFocus += 1;
     };
+    retryButton(panel)?.click();
     wire.message(acknowledgment);
     check(
-      "a session acknowledged while the menu holds the focus hands it to the composer",
-      composerFocus === 1 && menuOf(panel) === null,
+      "retry hands focus to the composer and acknowledgment clears the popup",
+      composerFocus === 1 && errorOf(panel) === undefined,
     );
     panel.element.remove();
     panel.dispose();
@@ -866,7 +891,7 @@ await assertNoLeaks(lifecycle, async () => {
     });
     wire.message(agentsFrame([CONVERSATION]));
     wire.message({ type: "agent_session", session: "c3d4", agent: "chat" });
-    wire.message({ type: "session_ended", session: "c3d4", message: "diverged" });
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     panel.deleteConversation();
     wire.onclose?.();
     panel.service.wire.connect();
@@ -885,7 +910,7 @@ await assertNoLeaks(lifecycle, async () => {
     const { panel, wire } = openPanel({ instance: "dup", session: "c3d4" }, () => true);
     wire.message(agentsFrame([CONVERSATION]));
     wire.message({ type: "agent_session", session: "c3d4", agent: "chat" });
-    wire.message({ type: "session_ended", session: "c3d4", message: "diverged" });
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     panel.retry();
     panel.closeConversation();
     check(
@@ -931,7 +956,7 @@ await assertNoLeaks(lifecycle, async () => {
     const prematureLaunch = wire.sent.some((frame) => frame.type === "launch");
     wire.message({ type: "discard_refused", session: "c3d4", message: "busy", released: false });
     check(
-      "an agents list omitting the session while discard waits on the same connection neither closes the tab nor launches, and a subsequent refusal still lands",
+      "a list omitting the session while discard waits on the same connection neither closes the tab nor launches, and a subsequent refusal still lands",
       !prematureClose &&
       !prematureLaunch &&
       isDeepStrictEqual(toasts, [["busy", "error"]]),
@@ -940,13 +965,12 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const { panel, wire } = openPanel({ instance: "menu-other-discard", session: "c3d4" });
+    const { panel, wire } = openPanel({ instance: "retry-other-discard", session: "c3d4" });
     document.body.appendChild(panel.element);
     wire.message(agentsFrame([CONVERSATION, OTHER]));
     wire.message({ type: "error", message: "resume failed" });
-    panel.element.querySelector(".ws-agent-menu__launch")?.click();
-    const disabledDuringLaunch =
-      panel.element.querySelector(".ws-agent-menu__launch")?.disabled === true;
+    retryButton(panel)?.click();
+    const disabledDuringResume = !canRetry(panel);
     toasts.length = 0;
     panel.discardChat(OTHER.session);
     wire.message({
@@ -955,15 +979,11 @@ await assertNoLeaks(lifecycle, async () => {
       message: "other busy",
       released: false,
     });
-    const stillDisabled =
-      panel.element.querySelector(".ws-agent-menu__launch")?.disabled === true;
-    const errorLine = panel.element.querySelector(".ws-agent-menu__error");
     check(
-      "a refused discard of an unrelated chat while the panel shows its launch menu toasts without resetting the menu or overwriting its error",
-      disabledDuringLaunch &&
-      stillDisabled &&
-      errorLine?.hidden === true &&
-      errorLine.textContent === "resume failed" &&
+      "an unrelated discard refusal toasts without interrupting the resume retry",
+      disabledDuringResume &&
+      !canRetry(panel) &&
+      errorOf(panel) === "resume failed" &&
       isDeepStrictEqual(toasts, [["other busy", "error"]]),
     );
     panel.element.remove();
@@ -992,21 +1012,21 @@ await assertNoLeaks(lifecycle, async () => {
   }
 
   {
-    const { panel, wire } = resumedPanel("manual-launch-retry", [CONVERSATION]);
+    const { panel, wire } = resumedPanel("resume-retry", [CONVERSATION]);
     wire.message({
       type: "session_ended",
       session: CONVERSATION.session,
       message: "run stopped",
     });
-    otherButton(panel, "research")?.click();
+    retryButton(panel)?.click();
     const sentBeforeRetry = wire.sent.length;
-    const claimedDuringLaunch = panel.lastSession() !== null || panel.sessionId() !== null;
     panel.retry();
     check(
-      "an in-flight manual launch from a released tab's agent menu unclaims the released session and ignores retry",
-      !claimedDuringLaunch &&
+      "an in-flight retry claims only the same chat and ignores repeated retries",
+      panel.sessionId() === CONVERSATION.session &&
       wire.sent.length === sentBeforeRetry &&
-      isDeepStrictEqual(wire.sent.at(-1), { type: "launch", agent: "research" }),
+      wire.sent.length === 2 &&
+      isDeepStrictEqual(wire.sent.at(-1), { type: "resume", session: CONVERSATION.session }),
     );
     panel.dispose();
   }
@@ -1020,20 +1040,19 @@ await assertNoLeaks(lifecycle, async () => {
     });
     wire.onclose?.();
     panel.retry();
-    const menuEnabled = otherButton(panel, "chat")?.disabled === false;
     const stillUnclaimed = panel.sessionId() === null;
     panel.service.wire.connect();
     const rewire = fakeSockets.at(-1);
     rewire.open();
     check(
-      "retrying a released tab while the socket is down keeps the session unclaimed, leaves the agent menu enabled, and sends no resume before the reconnect's agents frame",
-      menuEnabled && stillUnclaimed && rewire.sent.length === 0,
+      "retrying offline waits for the live chat list before claiming the released session",
+      !canRetry(panel) && stillUnclaimed && rewire.sent.length === 0,
     );
     panel.dispose();
   }
 
   {
-    const { panel, wire } = openPanel({ instance: "delete-busy-menu", session: "c3d4" }, () => false, {}, false);
+    const { panel, wire } = openPanel({ instance: "delete-busy", session: "c3d4" }, () => false, {}, false);
     wire.message(agentsFrame([CONVERSATION]));
     wire.message(acknowledgment);
     wire.message({
@@ -1043,23 +1062,20 @@ await assertNoLeaks(lifecycle, async () => {
     });
     toasts.length = 0;
     panel.deleteConversation();
-    const disabledDuringDelete =
-      otherButton(panel, "research")?.disabled === true &&
-      otherButton(panel, "chat")?.disabled === true;
-    otherButton(panel, "research")?.click();
-    const launchedDuringDelete = wire.sent.some((frame) => frame.type === "launch");
+    const disabledDuringDelete = !canRetry(panel);
+    panel.retry();
+    const sentDuringDelete = wire.sent.length;
     wire.message({
       type: "discard_refused",
       session: CONVERSATION.session,
       message: "busy",
       released: false,
     });
-    const reenabledAfterRefusal = otherButton(panel, "research")?.disabled === false;
     check(
-      "deleting a released tab disables its agent menu against manual launches and re-enables it on a hidden tab's refusal",
+      "deleting a released chat blocks retry until the server refuses the delete",
       disabledDuringDelete &&
-      !launchedDuringDelete &&
-      reenabledAfterRefusal &&
+      sentDuringDelete === 2 &&
+      canRetry(panel) &&
       isDeepStrictEqual(toasts, [["busy", "error"]]),
     );
     panel.dispose();
@@ -1098,7 +1114,7 @@ await assertNoLeaks(lifecycle, async () => {
       index: 1,
       event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" },
     });
-    wire.message({ type: "session_ended", session: "c3d4", message: "replay diverged" });
+    wire.message({ type: "session_ended", session: "c3d4", message: "session ended" });
     wire.onclose?.();
     panel.retry();
     panel.service.wire.connect();

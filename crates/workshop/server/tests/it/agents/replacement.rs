@@ -30,8 +30,9 @@ async fn a_replacement_published_while_chat_waits_leaves_the_wait_and_answers_on
         .set_selected("test-model")
         .expect("the retained catalog holds test-model");
     let mut socket = connect(&base).await;
-    let session = launch(&mut socket, "chat").await;
+    let session = launch(&mut socket).await;
     next_wait(&mut socket).await;
+    let original_chat = state.agents().active(&session).expect("ready chat");
 
     let replacement_requests = Arc::new(Mutex::new(Vec::new()));
     let replacement = spawn_gateway(recording_gateway(Arc::clone(&replacement_requests))).await;
@@ -72,9 +73,9 @@ async fn a_replacement_published_while_chat_waits_leaves_the_wait_and_answers_on
         assert_eq!(requests[0]["model"], "test-model");
     }
     assert_eq!(
-        state.agents().run_id(&session),
-        Some(runvil::harness::RunId::from_raw(1)),
-        "the replacement keeps the conversation's one run, the first the log began"
+        state.agents().active(&session),
+        Some(original_chat),
+        "the replacement keeps the original chat"
     );
     socket.close().await;
 }

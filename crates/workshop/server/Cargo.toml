@@ -48,8 +48,7 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 url.workspace = true
-# The conversation layer: the conversation table, transcripts, agent
-# discovery, and the recorder tee each run writes through.
+# Workshop chat commands, typed events, transcripts and session table.
 workshop-agents.workspace = true
 workshop-gateway.workspace = true
 workshop-menu.workspace = true

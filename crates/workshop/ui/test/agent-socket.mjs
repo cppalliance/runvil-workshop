@@ -108,7 +108,11 @@ await assertNoLeaks(lifecycle, async () => {
   socket.connect();
   fakeSockets[0].open();
 
-  check("launch reports true on an open socket", socket.launch("chat") === true);
+  check("launch reports true on an open socket", socket.launch() === true);
+  check(
+    "the wire names only Workshop chat",
+    isDeepStrictEqual(fakeSockets[0].sent, [{ type: "launch", agent: "chat" }]),
+  );
   fakeSockets[0].message({ type: "agent_session", session: "s1", agent: "chat" });
   fakeSockets[0].message(event(0, "one"));
   fakeSockets[0].message(event(1, "two"));
@@ -164,7 +168,7 @@ await assertNoLeaks(lifecycle, async () => {
   relaunch.connect();
   const doomed = fakeSockets[fakeSockets.length - 1];
   doomed.open();
-  relaunch.launch("chat");
+  relaunch.launch();
   doomed.message({ type: "agent_session", session: "old", agent: "chat" });
   doomed.message(event(0, "one"));
   doomed.message(event(1, "two"));
@@ -187,7 +191,7 @@ await assertNoLeaks(lifecycle, async () => {
   const later = fakeSockets[fakeSockets.length - 1];
   later.open();
   check("a reconnect after a refused reattach asks to resume nothing", later.sent.length === 0);
-  relaunch.launch("chat");
+  relaunch.launch();
   later.message({ type: "agent_session", session: "new", agent: "chat" });
   later.message(event(0, "fresh start"));
   check(
@@ -200,7 +204,7 @@ await assertNoLeaks(lifecycle, async () => {
   finished.connect();
   const ending = fakeSockets[fakeSockets.length - 1];
   ending.open();
-  finished.launch("chat");
+  finished.launch();
   ending.message({ type: "agent_session", session: "done", agent: "chat" });
   ending.message({
     type: "agent_event",
@@ -226,7 +230,7 @@ await assertNoLeaks(lifecycle, async () => {
   // --- Sends report false when the socket is down --------------------------
 
   const down = new AgentSocket("ws://fake/agents/ws");
-  check("launch reports false before a connect", down.launch("chat") === false);
+  check("launch reports false before a connect", down.launch() === false);
   check("attach reports false before a connect", down.attach("s1") === false);
   check("respond reports false before a connect", down.respond("hi") === false);
   check("cancelTurn reports false before a connect", down.cancelTurn() === false);
@@ -236,7 +240,7 @@ await assertNoLeaks(lifecycle, async () => {
 
   const tolerant = new AgentSocket("ws://fake/agents/ws");
   const heard = [];
-  tolerant.onAgents((list) => heard.push(["agents", list]));
+  tolerant.onResumable((list) => heard.push(["chats", list]));
   tolerant.onEvent((frame) => heard.push(["event", frame.index]));
   tolerant.onError((message) => heard.push(["error", message]));
   tolerant.connect();
@@ -246,11 +250,21 @@ await assertNoLeaks(lifecycle, async () => {
   noisy.message({ type: "mystery" });
   noisy.message({ type: "agent_event", event: {} });
   noisy.message({ type: "input_required", token: "tok" });
-  noisy.message({ type: "agents", agents: "not a list" });
+  noisy.message({ type: "agents", agents: ["chat"] });
+  noisy.message({ type: "agents", resumable: "not a list" });
+  noisy.message({ type: "agents", resumable: [{ session: "s1" }] });
   check(
-    "malformed frames are skipped, a listless agents push and a retired wait frame included",
+    "a missing or malformed live list and retired wait frames are skipped",
     heard.length === 0,
   );
+  const live = [{ session: "s1", agent: "chat", title: "Hello" }];
+  noisy.message({ type: "agents", resumable: live });
+  noisy.message({ type: "agents", agents: ["other"], resumable: [] });
+  check(
+    "only the live chat list is consumed, with or without the legacy names field",
+    isDeepStrictEqual(heard, [["chats", live], ["chats", []]]),
+  );
+  heard.length = 0;
 
   // --- Error frames deliver their message, with a fallback -----------------
 
@@ -260,7 +274,7 @@ await assertNoLeaks(lifecycle, async () => {
     "error frames deliver the server's message, or the fallback when empty",
     isDeepStrictEqual(heard, [
       ["error", "unknown agent session"],
-      ["error", "the agent session failed"],
+      ["error", "The chat session failed."],
     ]),
   );
   tolerant.dispose();

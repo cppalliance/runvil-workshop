@@ -10,6 +10,7 @@ async fn a_live_chat_wait_answers_on_the_replacement_port_and_key() {
     let mut socket = connect_chat(&server.ws_base).await;
     let session = launch_chat(&mut socket).await;
     next_wait(&mut socket).await;
+    let original_chat = server.state.agents().active(&session).expect("ready chat");
 
     let replacement_captured = CapturedRequests::default();
     let captured = Arc::clone(&replacement_captured);
@@ -60,9 +61,9 @@ async fn a_live_chat_wait_answers_on_the_replacement_port_and_key() {
         "the replacement endpoint and bearer complete the next turn"
     );
     assert_eq!(
-        server.state.agents().run_id(&session),
-        Some(runvil::harness::RunId::from_raw(1)),
-        "the replacement keeps the conversation's one run, the first the log began"
+        server.state.agents().active(&session),
+        Some(original_chat),
+        "the replacement keeps the original chat"
     );
     socket.close().await;
 }
@@ -126,7 +127,7 @@ async fn gate_selection_loss_leaves_the_runs_frozen_binding_untouched() {
     let turn = collect_turn(&mut socket).await;
     assert_eq!(delta_text(&turn), "echo:accepted before loss");
     assert!(
-        server.state.agents().run_id(&session).is_some(),
+        server.state.agents().active(&session).is_some(),
         "the launched session remains registered"
     );
 

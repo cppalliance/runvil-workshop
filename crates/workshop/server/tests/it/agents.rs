@@ -29,31 +29,6 @@ use crate::common::{
     test_config, typed_catalog,
 };
 
-/// The echo agent: a Markdown prompt on the unified runtime that loops
-/// on `tasks.receive()`, runs one chat round per message against the
-/// fixture's `test-model`, and returns on `quit`.
-const ECHO_MD: &str = r"---
-name: echo
-description: The echo test agent on the unified runtime.
-runvil: 0
-uses:
-  - user
----
-
-## Conversation
-
-```lua
-while true do
-    local text = tasks.receive()
-    if text == 'quit' then
-        return
-    end
-    messages:user(text)
-    models.loop()
-end
-```
-";
-
 /// Streams `echo:<last user message>` from `test-model` as an SSE
 /// completion.
 async fn echo_completions(body: String) -> Response {
@@ -84,11 +59,7 @@ fn record_request(requests: &Mutex<Vec<serde_json::Value>>, body: &str) {
         .push(serde_json::from_str(body).expect("the request is JSON"));
 }
 
-/// Binds the workshop router against an echoing SSE mock gateway, with
-/// one discovered agent (`echo`) and the retained catalog already
-/// holding `test-model`, which the menu selects. Returns the server's
-/// base `ws://` URL, the tempdir keeping the state alive, and the shared
-/// state handle.
+/// The built-in chat over an echoing gateway with `test-model` selected.
 async fn spawn_agent_server() -> (String, tempfile::TempDir, AppState) {
     spawn_agent_server_for_gateway(echo_gateway().await).await
 }
@@ -103,9 +74,6 @@ async fn echo_gateway() -> String {
 /// Binds the workshop router to an injected Gateway endpoint.
 async fn spawn_agent_server_for_gateway(base_url: String) -> (String, tempfile::TempDir, AppState) {
     let dir = tempfile::TempDir::new().expect("tempdir");
-    let agents_dir = dir.path().join("agents");
-    std::fs::create_dir(&agents_dir).expect("the agents directory creates");
-    std::fs::write(agents_dir.join("echo.md"), ECHO_MD).expect("the echo agent writes");
     let (base, state) = serve_agents_in(&base_url, dir.path()).await;
     (base, dir, state)
 }
@@ -113,7 +81,6 @@ async fn spawn_agent_server_for_gateway(base_url: String) -> (String, tempfile::
 async fn serve_agents_in(base_url: &str, state_dir: &Path) -> (String, AppState) {
     let config = Config {
         agents: AgentsConfig {
-            path: state_dir.join("agents"),
             plugins: Some(plugin_dir()),
             ..AgentsConfig::default()
         },
@@ -141,15 +108,8 @@ fn replace_gateway(state: &AppState, base_url: &str, _epoch: u64) {
         .expect("the replacement Gateway publishes");
 }
 
-/// Connects to `/agents/ws`, where the connect-time push lists the
-/// discovered agents plus the built-in chat.
 async fn connect(base: &str) -> JsonSocket {
-    connect_agents(base, &["chat", "echo"]).await
-}
-
-/// Launches the echo agent on `socket` and returns its session id.
-async fn launch_echo(socket: &mut JsonSocket) -> String {
-    launch(socket, "echo").await
+    connect_agents(base).await
 }
 
 /// Whether `frame` is the durable event of the agent waiting on its empty

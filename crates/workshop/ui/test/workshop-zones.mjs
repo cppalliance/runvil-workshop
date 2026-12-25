@@ -926,7 +926,6 @@ const firstShown = histories()[0];
 againSocket.onmessage?.({
   data: JSON.stringify({
     type: "agents",
-    agents: ["chat"],
     resumable: [{ session: "p1", agent: "chat", title: "Earlier chat" }],
   }),
 });
@@ -936,7 +935,7 @@ check(
   "the history asks for a fresh list and shows the chats the server sends then, in the same menu",
   againSocket.sent.some((frame) => frame.type === "list") &&
   histories()[0] === firstShown &&
-  pastRows.map((row) => row.textContent).join("|") === "Earlier chatchat",
+  pastRows.map((row) => row.textContent).join("|") === "Earlier chat",
 );
 pastRows[0]?.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 }));
 [...window.document.querySelectorAll(".menu-item")].find((item) => item.textContent === "Delete")?.click();
@@ -1010,7 +1009,7 @@ await flush();
 check(
   "the open history shows the list held while a row's menu was open once that menu closes, and every later list after it",
   !rowMenuOpen() &&
-  heldRows.join("|") === "Earlier chatchat|Later chatchat" &&
+  heldRows.join("|") === "Earlier chat|Later chat" &&
   [...(histories()[0]?.querySelectorAll(".menu-item") ?? [])].length === 3,
 );
 const rowsNow = () => [...(histories()[0]?.querySelectorAll(".menu-item") ?? [])];
@@ -1129,11 +1128,10 @@ for (const [leave, away] of [
 const chatCount = () => dock.panels.filter((panel) => panel.api.component === "agent").length;
 for (const frame of [
   { type: "agent_session", session: "p5", agent: "chat" },
-  { type: "session_ended", session: "p5", message: "replay diverged" },
+  { type: "session_ended", session: "p5", message: "session ended" },
   {
     type: "agents",
-    agents: ["chat"],
-    resumable: [{ session: "p5", agent: "chat", title: "Diverged chat" }],
+    resumable: [{ session: "p5", agent: "chat", title: "Released chat" }],
   },
 ]) {
   againSocket.onmessage?.({ data: JSON.stringify(frame) });
@@ -1145,11 +1143,11 @@ await flush();
 check(
   "the history marks the row of the chat a released tab still shows",
   [...(histories()[0]?.querySelectorAll(".menu-item") ?? [])].some(
-    (row) => row.classList.contains("menu-item--current") && row.textContent?.startsWith("Diverged chat"),
+    (row) => row.classList.contains("menu-item--current") && row.textContent === "Released chat",
   ),
 );
 [...(histories()[0]?.querySelectorAll(".menu-item") ?? [])]
-  .find((row) => row.textContent?.startsWith("Diverged chat"))
+  .find((row) => row.textContent === "Released chat")
   ?.click();
 await flush();
 check(
@@ -1170,7 +1168,7 @@ await flush();
 check(
   "the history marks the row of the chat its tab holds",
   [...(histories()[0]?.querySelectorAll(".menu-item") ?? [])].some(
-    (row) => row.classList.contains("menu-item--current") && row.textContent?.startsWith("Diverged chat"),
+    (row) => row.classList.contains("menu-item--current") && row.textContent === "Released chat",
   ),
 );
 window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));

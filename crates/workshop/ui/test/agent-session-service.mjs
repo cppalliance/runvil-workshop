@@ -58,7 +58,6 @@ function check(name, condition) {
 // test-side fire methods and send recorders.
 function makeWire() {
   const emitters = {
-    agents: new Emitter(),
     resumable: new Emitter(),
     session: new Emitter(),
     event: new Emitter(),
@@ -70,7 +69,6 @@ function makeWire() {
     disconnect: new Emitter(),
   };
   return {
-    onAgents: emitters.agents.event,
     onResumable: emitters.resumable.event,
     onSession: emitters.session.event,
     onEvent: emitters.event.event,
@@ -87,8 +85,8 @@ function makeWire() {
     launchResult: true,
     respondResult: true,
     cancelResult: true,
-    launch(agent) {
-      this.launched.push(agent);
+    launch(...args) {
+      this.launched.push(args);
       return this.launchResult;
     },
     respond(...args) {
@@ -101,9 +99,9 @@ function makeWire() {
     },
     fire: {
       disconnect: () => emitters.disconnect.fire(undefined),
-      agents: (list) => emitters.agents.fire(list),
-      session: (session, agent = "chat") =>
-        emitters.session.fire({ type: "agent_session", session, agent }),
+      resumable: (list) => emitters.resumable.fire(list),
+      session: (session) =>
+        emitters.session.fire({ type: "agent_session", session, agent: "chat" }),
       event: (kind, content, extra = {}) => {
         const { reply, ...eventFields } = extra;
         const frame = {
@@ -455,7 +453,7 @@ await assertNoLeaks(lifecycle, () => {
     wire.fire.event("user_message", "bye");
     wire.fire.event("tool_call", '[{"id":"call_1","name":"ask","arguments":{}}]', { reply: 0 });
     clock.now = 40;
-    wire.fire.reattachRefused("the run could not be recorded");
+    wire.fire.reattachRefused("the session ended");
     check(
       "a session the server ends settles the run as run_ended does: started off, the open tool-call batch over, the message folded in",
       service.started === false &&
@@ -499,7 +497,7 @@ await assertNoLeaks(lifecycle, () => {
     service.onDidChangeSession((frame) => sessions.push(frame.session));
     // A refused launch folds a pre-session error; the session that then
     // starts leaves it out of its feed.
-    wire.fire.error("unknown agent: bad");
+    wire.fire.error("chat unavailable");
     wire.fire.session("s1");
     check(
       "the first acknowledgment starts the session's transcript clean",
@@ -527,27 +525,31 @@ await assertNoLeaks(lifecycle, () => {
     service.dispose();
   }
 
-  // --- Errors fold as items and re-fire; agents list snapshots --------------
+  // Errors and live conversation snapshots.
 
   {
     const wire = makeWire();
     const service = new AgentSessionService(wire);
     const heard = [];
     service.onError((message) => heard.push(message));
-    wire.fire.error("unknown agent");
+    wire.fire.error("chat unavailable");
     check(
       "an error frame folds as an error item and re-fires",
       service.items[0]?.kind === "error" &&
-        service.items[0].message === "unknown agent" &&
-        isDeepStrictEqual(heard, ["unknown agent"]),
+        service.items[0].message === "chat unavailable" &&
+        isDeepStrictEqual(heard, ["chat unavailable"]),
     );
-    wire.fire.agents(["chat", "research"]);
+    const chats = [{ session: "s1", agent: "chat", title: "One" }];
+    const snapshots = [];
+    service.onDidChangeResumable((list) => snapshots.push(list));
+    wire.fire.resumable(chats);
+    wire.fire.resumable([]);
     check(
-      "the agents snapshot updates",
-      isDeepStrictEqual([...service.agents], ["chat", "research"]),
+      "each live snapshot replaces the previous list, including after a restart",
+      isDeepStrictEqual(snapshots, [chats, []]) && service.resumable.length === 0,
     );
-    check("launch forwards to the wire", service.launch("chat") === true);
-    check("the launch named its agent", isDeepStrictEqual(wire.launched, ["chat"]));
+    check("launch forwards to the wire", service.launch() === true);
+    check("launch takes no prompt or override", isDeepStrictEqual(wire.launched, [[]]));
     service.dispose();
   }
 
@@ -795,23 +797,23 @@ await assertNoLeaks(lifecycle, () => {
     );
     wire.fire.disconnect();
     wire.reattaching = true;
-    wire.fire.agents(["chat"]);
+    wire.fire.resumable([]);
     const staysOnWhileReattaching = service.reconnecting === true;
     wire.reattaching = false;
-    wire.fire.reattachRefused("replay diverged");
+    wire.fire.reattachRefused("chat unavailable");
     const clearsOnRefusal = service.reconnecting === false;
     wire.fire.disconnect();
-    wire.fire.agents(["chat"]);
-    const clearsOnAgentsWithoutReattach = service.reconnecting === false;
+    wire.fire.resumable([]);
+    const clearsOnListWithoutReattach = service.reconnecting === false;
     wire.fire.session("s2");
     wire.fire.disconnect();
     wire.fire.discardRefused("s2", "kept", true);
     const clearsOnReleasedDiscardRefusal = service.reconnecting === false;
     check(
-      "reconnecting stays on while reattaching and clears on refusal, released discard refusal, or agents without reattach",
+      "reconnecting stays on while reattaching and clears on refusal, released discard refusal, or a list without reattach",
       staysOnWhileReattaching &&
         clearsOnRefusal &&
-        clearsOnAgentsWithoutReattach &&
+        clearsOnListWithoutReattach &&
         clearsOnReleasedDiscardRefusal,
     );
     service.dispose();
@@ -1176,7 +1178,7 @@ await assertNoLeaks(lifecycle, () => {
     const service = new AgentSessionService(wire);
     const heard = [];
     service.onError((message) => heard.push(message));
-    wire.fire.error("unknown agent: bad");
+    wire.fire.error("chat unavailable");
     check("a server error carries no title", service.items[0].title === null);
     wire.fire.awaiting();
     wire.respondResult = false;

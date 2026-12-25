@@ -2,8 +2,8 @@
    imports this file; esbuild bundles it into dist/app.css. The layout copies
    Cursor Settings: a 35px toolbar, the contract as a 4% tinted card of
    rows (12px radius, rows padded 12px with a 20px gap and inset dividers at
-   4%), text-line empty and error states with inline links, and a right-aligned
-   footer. Themed values come from the :root tokens in @workshop/look/tokens.css
+   4%), and text-line empty and error states with inline links.
+   Themed values come from the :root tokens in @workshop/look/tokens.css
    and src/tokens/component.css; the controls (buttons, inputs, the switch)
    use the @workshop/look/controls.css classes. */
 
@@ -222,15 +222,6 @@
   min-width: 0;
   min-height: var(--ws-run-prose-min-height);
   resize: vertical;
-}
-
-.ws-run-panel__footer {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding: var(--ws-run-footer-padding);
-  border-top: var(--ws-border-width) solid var(--cursor-stroke-tertiary);
 }
 
 /* Under 500px the rows stack: the text column over the controls, which take

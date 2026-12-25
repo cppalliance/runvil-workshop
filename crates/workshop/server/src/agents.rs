@@ -1,45 +1,10 @@
-//! The agent-sessions subsystem of the server: the `/agents/ws`
-//! agent-session socket ([`socket`]) and its frames ([`wire`]), the
-//! `/v1/models` catalog relay ([`relay`]), and [`AgentSessions`], the
-//! server's launcher of agent conversations. The `/ws` workshop socket
-//! sits outside this subsystem; the two share only [`crate::websocket`].
+//! Workshop chat sessions. The socket and status reporter read typed
+//! display events. [`bridge`] adapts the embedded chat program to the
+//! same command queue and events as any other chat driver.
 //!
-//! The server loads its Plugins once at startup, in the order they
-//! install, and each run is built its own Host over them, with a finder
-//! that reads each agent from the agents folder through `load_agent`. The
-//! linked mcp Plugin is first, over the servers of the configured
-//! `mcp.json`. The library Plugins in the configured Plugin directory
-//! follow, the std Plugin with the file-tool Pack, the bashkit Plugin with
-//! the shell Pack, the web Plugin with the web Pack, and the urls Plugin
-//! with the `urls` native prelude Pack among them. Every
-//! Host has the built-ins subagents and user beside their Packs. Every
-//! tool call of a library Plugin is lent the server's [`resources`]: the
-//! Gateway the registry holds as the call starts, which is where the web
-//! Pack sends a search. Each launch opens a conversation in
-//! `workshop-agents` and builds that conversation's one run its own
-//! [`RunSetup`]: the conversation's tee over a memory recorder, the
-//! server's inference broker ([`broker`]), the stock tokio timer of the
-//! Gateway client, a user, the conversation's operator, so the run holds
-//! `runvil/user`; the operator's messages reach the run's main chain
-//! through the conversation, and a streaming callback that publishes each
-//! live piece of a section's own round into the conversation under the
-//! round's id. The run makes its own instance of each Pack it holds and
-//! drops them when it ends. The run's model rounds reach the gateway only
-//! through the server's inference broker, which follows the live gateway
-//! binding and sends each round to the dropdown's current pick. Each
-//! run's filesystem is an in-memory root, with a read-only mount beside it
-//! for each entry of `agents.mounts` and for each of two demos whose switch
-//! is on: the language guide and the machine's C drive (see [`run_vfs`]).
-//! Both switches are committed as off. The filesystem has no policy of its
-//! own, so the default one,
-//! `AllowAll`, admits every operation: the file tools and the shell change
-//! the files of the in-memory root, which end with the run, and a
-//! read-only mount refuses each change. A launched run binds the menu's
-//! pick ([`selected_model`]), read once the menu's catalog holds a
-//! chat-capable model.
-//! Status-bar reporting stays in the server ([`spawn_reporter`]): a
-//! per-conversation reporter derives it from the conversation's events,
-//! deltas, and failure reports.
+//! The server loads Plugins once at startup. Their Packs use the
+//! configured mounts and the current Gateway binding. Inference goes
+//! through [`broker`] and model discovery through [`relay`].
 //!
 //! The server owns the conversation map. A tab close releases a socket
 //! and stops the current round if that was the last tab. Reconnecting
@@ -52,6 +17,7 @@
 //! governed per-request relay work, where every held resource belonged to
 //! one socket; a conversation is longer-lived than any socket on purpose.
 
+mod bridge;
 mod broker;
 mod relay;
 mod socket;
@@ -61,32 +27,26 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use harness_client::{GatewayEndpoint, SecretString, TokioTimer, provide_gateway_resources};
-use runvil::effect::Round;
-use runvil::event::Event;
-use runvil::harness::{
-    Delta as HarnessDelta, HostResources, MemoryRecorder, PluginReport, RunId, insert_plugin_dir,
-};
-use runvil::ids::{ChainId, TaskId};
+use harness_client::{GatewayEndpoint, SecretString, provide_gateway_resources};
+use runvil::harness::{HostResources, PluginReport, insert_plugin_dir};
 use runvil::model::ModelId;
 use runvil::packs::PackId;
 use runvil::plugin::{PackFactory, PackInfo, PackRegistry};
 use runvil::vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
-use runvil::{Error, ErrorCode, ErrorFact, Harness, Host, PromptFinder, RunSetup};
-use serde::Deserialize as _;
+use runvil::{Error, ErrorFact};
 use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
 use workshop_agents::{
-    Conversation, ConversationId, Conversations, Delta, DeltaKind, FailureKind, LaunchError,
-    SessionEvent, SessionFailure, SessionState, discover_agents, load_agent,
+    ChatEvent, Conversation, ConversationId, Conversations, Delta, DeltaKind, FailureKind,
+    SessionEvent, SessionFailure, SessionState,
 };
 use workshop_gateway::GatewayHandles;
 use workshop_menu::MenuHandles;
@@ -425,23 +385,14 @@ fn on_event(
     backoff: &ReconnectBackoff,
     turn: Option<&(Turns, Conversation)>,
 ) {
-    let Ok(event) = Event::deserialize(&event.event) else {
-        return;
-    };
-    match event {
-        Event::AssistantReply { .. } => {
-            backoff.record_useful_work();
-        }
-        Event::InboxMessage { provenance, .. }
-            if provenance.task == TaskId::from(ChainId::root()) =>
-        {
+    match &event.event {
+        ChatEvent::Answer { .. } => backoff.record_useful_work(),
+        ChatEvent::UserMessage(_) => {
             if let Some((turns, conversation)) = turn {
                 let _ = turns.start(conversation);
             }
         }
-        Event::InboxWaiting { provenance, .. } | Event::RunSucceeded { provenance, .. }
-            if provenance.task == TaskId::from(ChainId::root()) =>
-        {
+        ChatEvent::AwaitingInput | ChatEvent::Ended { failed: false } => {
             let idle = match turn {
                 Some((turns, conversation)) => turns.finish(conversation),
                 None => true,
@@ -470,9 +421,7 @@ fn on_error(failure: &SessionFailure, push: &Push) {
     let label = match failure.kind {
         FailureKind::ModelTurnFailed => "Model turn failed",
         FailureKind::ToolCallFailed => "Tool call failed",
-        FailureKind::RunFailed | FailureKind::Canceled | FailureKind::Unrecorded => {
-            RUN_FAILED_LABEL
-        }
+        FailureKind::RunFailed | FailureKind::Canceled | FailureKind::Terminal => RUN_FAILED_LABEL,
     };
     push.push_failure(label, &failure.message, Activity::General);
 }
@@ -735,31 +684,7 @@ fn reachable_gateway(registry: &Registry) -> Option<(GatewayEndpoint, SecretStri
     Some((gateway.endpoint, gateway.key))
 }
 
-/// The Host finder over the agents folder at `agents_path`: the source
-/// `load_agent` reads for each name, or its refusal mapped to
-/// [`ErrorCode::NotFound`] for unknown agents and [`ErrorCode::Io`] for
-/// unreadable sources. It comes inside an `Arc`, as a Host's builder
-/// takes its finder.
-fn agent_finder(agents_path: PathBuf) -> Arc<dyn PromptFinder> {
-    Arc::new(move |name: &str| {
-        load_agent(&agents_path, name)
-            .map(|(_file, source)| source)
-            .map_err(|refusal| {
-                let code = match refusal {
-                    LaunchError::UnknownAgent { .. } => ErrorCode::NotFound,
-                    _ => ErrorCode::Io,
-                };
-                Error::new(code, refusal.to_string(), code.prose())
-            })
-    })
-}
-
-/// The server's launcher of agent conversations: discovery, launch,
-/// lookup, and close, plus the server-side work a launch wires up - the
-/// run's setup and the status reporter.
-///
-/// The composition root supplies a registry, reconnect backoff and
-/// Plugins. Each run looks up the other subsystems through the registry.
+/// The running server's chat launcher and conversation registry.
 #[derive(Clone)]
 pub struct AgentSessions {
     inner: Arc<Inner>,
@@ -772,8 +697,6 @@ struct Inner {
     registry: Registry,
     /// Reset on completed replies: an agent reply is useful gateway work.
     backoff: ReconnectBackoff,
-    /// The folder the launchable agents are discovered in.
-    agents_path: PathBuf,
     mounts: Vec<MountConfig>,
     /// The inference broker every run's setup holds.
     broker: WorkshopBroker,
@@ -818,7 +741,6 @@ impl AgentSessions {
         );
         Self {
             inner: Arc::new(Inner {
-                agents_path: config.agents.path.clone(),
                 mounts: config.agents.mounts.clone(),
                 broker: WorkshopBroker::new(registry.clone()),
                 packs,
@@ -831,54 +753,17 @@ impl AgentSessions {
         }
     }
 
-    /// The launchable agent names: the `.md` file stems under the
-    /// configured agents directory plus the built-in `chat`, sorted.
-    #[must_use]
-    pub fn discover(&self) -> Vec<String> {
-        discover_agents(&self.inner.agents_path)
-    }
-
-    /// Launches a conversation running the discovered agent `name` and
-    /// returns it with its channels, subscribed before the run starts so
-    /// the launching socket sees everything the run reports, a parse
-    /// failure included. Its run goes until its program returns, fails,
-    /// or [`close`](Self::close) drops it; a stop drops only the round in
-    /// flight.
-    ///
-    /// A launch with no usable gateway is refused before the agent is
-    /// read, since its every model round would fail.
-    ///
-    /// # Errors
-    /// Returns [`LaunchRefusal::GatewayUnusable`] when no gateway is
-    /// registered or its URL or key cannot build, and the conversation's
-    /// own [`LaunchError`] for unknown or unreadable agents. Shutdown
-    /// refuses new launches.
-    async fn launch(
-        &self,
-        name: &str,
-    ) -> Result<(Conversation, Receivers, Attachment), LaunchRefusal> {
+    /// Subscribe before the driver starts, including to setup failures.
+    fn launch(&self) -> Result<(Conversation, Receivers, Attachment), LaunchRefusal> {
         if usable_gateway(&self.inner.registry).is_none() {
             return Err(LaunchRefusal::GatewayUnusable);
         }
-        // The folder walk and the source read are filesystem work, so
-        // they run on the blocking pool; a worker that cannot report is
-        // the same unreadable state as an unreadable file. The run reads
-        // the agent again through the Host's finder when it parses it.
-        let agents_path = self.inner.agents_path.clone();
-        let agent = name.to_owned();
-        tokio::task::spawn_blocking(move || load_agent(&agents_path, &agent))
-            .await
-            .unwrap_or_else(|join| {
-                Err(LaunchError::Unreadable {
-                    source: io::Error::other(join),
-                })
-            })?;
         let (conversation, hold) = {
             let mut clients = lock(&self.inner.clients);
             if clients.stopping {
                 return Err(LaunchRefusal::Stopping);
             }
-            let conversation = self.inner.conversations.open(name);
+            let conversation = self.inner.conversations.open();
             let hold = self.hold(&mut clients, &conversation);
             (conversation, hold)
         };
@@ -892,7 +777,9 @@ impl AgentSessions {
         let sessions = self.clone();
         let running = conversation.clone();
         tokio::spawn(async move {
-            running.run_harness(sessions.harness_for(&running)).await;
+            running
+                .run(|commands| bridge::drive(&sessions, &running, commands))
+                .await;
         });
         Ok((conversation, receivers, hold))
     }
@@ -901,7 +788,7 @@ impl AgentSessions {
         self.inner.turns.start(conversation)
     }
 
-    /// Subscribe to an existing run without starting another Harness.
+    /// Subscribe to the existing driver, including its in-memory history.
     fn reconnect(&self, id: &str) -> Option<(Conversation, Receivers, Attachment)> {
         let mut clients = lock(&self.inner.clients);
         let conversation = self.get(id)?;
@@ -955,52 +842,9 @@ impl AgentSessions {
             .list()
             .into_iter()
             .map(|(conversation, title)| {
-                ResumableConversation::new(
-                    conversation.id().to_string(),
-                    conversation.agent().to_owned(),
-                    title,
-                )
+                ResumableConversation::new(conversation.id().to_string(), title)
             })
             .collect()
-    }
-
-    /// Read the menu selection after the catalog is ready so a pick
-    /// during startup applies to this run. Parsing can load prompt files.
-    async fn harness_for(&self, conversation: &Conversation) -> Result<Harness, String> {
-        self.inner.broker.chat_model_ready().await;
-        let mut setup = RunSetup::new(
-            conversation.recorder(MemoryRecorder::new()),
-            self.inner.broker.clone(),
-            TokioTimer,
-        )
-        .has_user(true)
-        .streaming(live_pieces(conversation.clone()));
-        if let Some(name) = selected_model(&self.inner.registry) {
-            setup = setup
-                .selected_model(ModelId::gateway(&name).map_err(|error| error.located_message())?);
-        }
-        let packs = self
-            .inner
-            .packs
-            .registry()
-            .map_err(|error| error.located_message())?;
-        let prompts = agent_finder(self.inner.agents_path.clone());
-        let mounts = self.inner.mounts.clone();
-        let agent = conversation.agent().to_owned();
-        tokio::task::spawn_blocking(move || {
-            let host = Host::builder(prompts)
-                .with_rust_plugin(move |registry| {
-                    *registry = packs;
-                    Ok(())
-                })
-                .build();
-            let prompt = host
-                .parse(&agent)
-                .map_err(|error| error.located_message())?;
-            Ok(Harness::new(host, prompt, setup.vfs(run_vfs(&mounts))))
-        })
-        .await
-        .map_err(|join| format!("the agent could not be parsed: {join}"))?
     }
 
     fn get(&self, id: &str) -> Option<Conversation> {
@@ -1039,24 +883,12 @@ impl AgentSessions {
         }
     }
 
-    /// The Harness run id, once the conversation has started.
+    /// The current conversation once its driver accepts messages.
+    #[cfg(feature = "test-fixtures")]
     #[must_use]
-    pub fn run_id(&self, id: &str) -> Option<RunId> {
-        self.get(id)?.run_id()
-    }
-}
-
-/// The run's streaming callback: publishes each live piece of a section's
-/// own round into `conversation`, under the round's id. It sends on the
-/// conversation's own broadcast and returns, and it calls nothing of the
-/// Harness.
-fn live_pieces(conversation: Conversation) -> impl Fn(Round, HarnessDelta) + Send + Sync + 'static {
-    move |round, piece| {
-        let (kind, content) = match piece {
-            HarnessDelta::Text(text) => (DeltaKind::Text, text),
-            HarnessDelta::Reasoning(text) => (DeltaKind::Reasoning, text),
-        };
-        conversation.publish_delta(round.id, kind, content);
+    pub fn active(&self, id: &str) -> Option<Conversation> {
+        self.get(id)
+            .filter(|chat| chat.state() == SessionState::Alive && chat.input_opened())
     }
 }
 
@@ -1069,9 +901,6 @@ enum LaunchRefusal {
     /// cannot build, so no agent could complete a model round.
     #[error("agent sessions need a usable gateway binding; check the gateway base URL and key")]
     GatewayUnusable,
-    /// The agent was refused.
-    #[error(transparent)]
-    Refused(#[from] LaunchError),
 }
 
 fn mount_all(

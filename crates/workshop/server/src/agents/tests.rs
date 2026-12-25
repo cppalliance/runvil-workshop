@@ -1,5 +1,5 @@
 //! Harness setup tests for agent conversations: Packs, Plugin directories,
-//! `mcp.json` reading, prompt finder, VFS tools, and delta streaming.
+//! `mcp.json` reading, VFS tools, and delta streaming.
 
 use std::env::consts::{DLL_EXTENSION, DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
@@ -8,21 +8,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use harness_client::TokioTimer;
-use runvil::effect::Round;
-use runvil::event::ReplyOrigin;
-use runvil::harness::{Delta, MemoryRecorder, OfflineBroker, PluginReport, PluginSource};
-use runvil::ids::RoundId;
+use runvil::harness::{MemoryRecorder, OfflineBroker, PluginReport, PluginSource};
 use runvil::vfs::{Origin, VfsError, VfsRef};
 use runvil::{Error, ErrorCode, ErrorFact, Harness, Host, PromptFinder, RunSetup};
 use serde_json::json;
-use workshop_agents::{ConversationId, Conversations, DeltaKind, SessionState, load_agent};
+use workshop_agents::{ConversationId, SessionState};
 use workshop_gateway::ResolvedGateway;
 use workshop_registry::Registry;
 use workshop_support::MountConfig;
 
 use super::{
-    DiscardRefusal, PluginListing, PluginPacks, SHIPPED_PACKS, agent_finder, list_plugin_dir,
-    live_pieces, mounted, read_mcp_servers, resources, with_plugins,
+    DiscardRefusal, PluginListing, PluginPacks, SHIPPED_PACKS, list_plugin_dir, mounted,
+    read_mcp_servers, resources, with_plugins,
 };
 use crate::app::state_with_gateway;
 use crate::app::test_helpers::config_for;
@@ -112,39 +109,18 @@ pub(super) async fn run_prompt_over(
     host: Arc<Host>,
     vfs: VfsRef,
 ) -> Result<Result<String, Error>, String> {
-    run_agent_on(host, "browses", vfs).await
-}
-
-async fn run_agent_on(
-    host: Arc<Host>,
-    name: &str,
-    vfs: VfsRef,
-) -> Result<Result<String, Error>, String> {
-    let recorder = Arc::new(MemoryRecorder::new());
-    let conversation = Conversations::new().open(name);
-    let mut errors = conversation.subscribe_errors();
-    let setup = RunSetup::new(
-        conversation.recorder(recorder.clone()),
-        OfflineBroker,
-        TokioTimer,
-    )
-    .vfs(vfs)
-    .has_user(true);
-    let made = async {
-        let prompt = host.parse(name).map_err(|error| error.located_message())?;
-        Ok(Harness::new(host, prompt, setup))
-    };
-    tokio::time::timeout(Duration::from_secs(10), conversation.run_harness(made))
+    let setup = RunSetup::new(MemoryRecorder::new(), OfflineBroker, TokioTimer)
+        .vfs(vfs)
+        .has_user(true);
+    let prompt = host
+        .parse("browses")
+        .map_err(|error| error.located_message())?;
+    let harness = Harness::new(host, prompt, setup);
+    let report = tokio::time::timeout(Duration::from_secs(10), harness.run())
         .await
-        .expect("the run ends in time");
-    assert_eq!(conversation.state(), SessionState::Closed);
-    match conversation.run_id() {
-        Some(run) => Ok(recorder.result(run).expect("the recorder ended the run")),
-        None => Err(errors
-            .try_recv()
-            .expect("a prompt refused before its run is reported")
-            .message),
-    }
+        .expect("the run ends in time")
+        .map_err(|error| error.located_message())?;
+    Ok(report.result)
 }
 
 fn mcp_file(text: &str) -> (tempfile::TempDir, PathBuf) {
@@ -240,44 +216,6 @@ async fn prompts_declaring_available_packs_prepare_and_run() {
             "{label}: prompt declaring {pack} prepares and runs"
         );
     }
-}
-
-#[test]
-fn the_finder_refuses_an_unknown_agent_as_not_found_and_an_unreadable_one_as_io() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    std::fs::write(dir.path().join("broken.md"), [0xff, 0xfe]).expect("write fixture");
-    let finder = agent_finder(dir.path().to_path_buf());
-
-    for (name, code) in [("missing", ErrorCode::NotFound), ("broken", ErrorCode::Io)] {
-        let error = finder.find(name).expect_err("the finder refuses the agent");
-        let refusal = load_agent(dir.path(), name).expect_err("the launch check refuses it too");
-        assert_eq!(error.code, code, "{name}");
-        assert_eq!(error.message, refusal.to_string(), "{name}");
-        assert_eq!(error.prose, code.prose(), "{name}");
-    }
-}
-
-#[tokio::test]
-async fn an_agent_executes_an_agent_of_the_folder_that_its_prompts_list_names() {
-    let dir = tempfile::TempDir::new().expect("tempdir");
-    let outer = "---\nname: outer\ndescription: runs inner\nrunvil: 0\n\
-        prompts:\n  - inner\n---\n\n## Only\n\n```lua\n\
-        return 'outer got ' .. execute('inner', {})\n```\n";
-    let inner = "---\nname: inner\ndescription: answers\nrunvil: 0\n---\n\n\
-        ## Only\n\n```lua\nreturn 'inner ran'\n```\n";
-    std::fs::write(dir.path().join("outer.md"), outer).expect("write fixture");
-    std::fs::write(dir.path().join("inner.md"), inner).expect("write fixture");
-    let host = server_host(
-        agent_finder(dir.path().to_path_buf()),
-        &Registry::new(),
-        None,
-        None,
-    );
-
-    assert_eq!(
-        run_agent_on(host, "outer", VfsRef::default()).await,
-        Ok(Ok("outer got inner ran".to_owned()))
-    );
 }
 
 #[tokio::test]
@@ -619,29 +557,6 @@ fn read_mcp_servers_handles_paths_and_json_shapes() {
     );
 }
 
-#[test]
-fn the_streaming_callback_publishes_each_piece_into_its_conversation_under_the_round_id() {
-    let conversation = Conversations::new().open("chat");
-    let mut deltas = conversation.subscribe_deltas();
-    let sink = live_pieces(conversation);
-    let round = Round::new(RoundId::new(3), ReplyOrigin::Chat);
-
-    sink(round, Delta::Text("one ".to_owned()));
-    sink(round, Delta::Reasoning("hmm".to_owned()));
-
-    let text = deltas.try_recv().expect("text piece published");
-    assert_eq!(
-        (text.kind, text.content.as_str(), text.reply),
-        (DeltaKind::Text, "one ", 3)
-    );
-    let reasoning = deltas.try_recv().expect("reasoning piece published");
-    assert_eq!(
-        (reasoning.kind, reasoning.content.as_str(), reasoning.reply),
-        (DeltaKind::Reasoning, "hmm", 3)
-    );
-    assert!(deltas.try_recv().is_err());
-}
-
 #[tokio::test]
 async fn the_urls_plugin_native_prelude_runs_in_a_section_vm() {
     let source = "---\nname: browses\ndescription: exercises urls native prelude\nrunvil: 0\n\
@@ -800,25 +715,12 @@ fn duplicate_mount_points_keep_the_first_mount() {
 #[tokio::test(start_paused = true)]
 async fn launch_holds_its_conversation_before_returning() {
     let dir = tempfile::TempDir::new().expect("tempdir");
-    let agents_dir = dir.path().join("agents");
-    std::fs::create_dir_all(&agents_dir).expect("agents dir");
-    std::fs::write(
-        agents_dir.join("echo.md"),
-        "---\nname: echo\ndescription: echoes\nrunvil: 0\n---\n\n## Only\n\n```lua\nreturn ''\n```\n",
-    )
-    .expect("agent file");
-    let config = workshop_support::Config {
-        agents: workshop_support::AgentsConfig {
-            path: agents_dir,
-            ..workshop_support::AgentsConfig::default()
-        },
-        ..config_for("http://127.0.0.1:1", dir.path())
-    };
+    let config = config_for("http://127.0.0.1:1", dir.path());
     let gateway = ResolvedGateway::from_config(&config.gateway);
     let state = state_with_gateway(&config, &gateway).expect("state builds in tests");
     let sessions = state.agents();
 
-    let (conversation, _receivers, hold) = sessions.launch("echo").await.expect("launch succeeds");
+    let (conversation, _receivers, hold) = sessions.launch().expect("launch succeeds");
 
     assert_eq!(
         sessions
@@ -850,8 +752,8 @@ async fn shutdown_drains_attached_and_detached_conversations_waiting_for_a_model
     let gateway = ResolvedGateway::from_config(&config.gateway);
     let state = state_with_gateway(&config, &gateway).expect("state builds");
     let sessions = state.agents();
-    let (attached, _, _hold) = sessions.launch("chat").await.expect("chat launches");
-    let (detached, _, hold) = sessions.launch("chat").await.expect("chat launches");
+    let (attached, _, _hold) = sessions.launch().expect("chat launches");
+    let (detached, _, hold) = sessions.launch().expect("chat launches");
     drop(hold);
     tokio::time::timeout(Duration::from_secs(5), sessions.shutdown())
         .await
@@ -860,7 +762,7 @@ async fn shutdown_drains_attached_and_detached_conversations_waiting_for_a_model
         assert_eq!(conversation.state(), SessionState::Closed);
         assert!(sessions.get(conversation.id().as_str()).is_none());
     }
-    assert!(sessions.launch("chat").await.is_err());
+    assert!(sessions.launch().is_err());
 }
 
 #[tokio::test]

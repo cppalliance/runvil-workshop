@@ -7995,15 +7995,10 @@ dependencies = [
 name = "workshop-agents"
 version = "0.0.0"
 dependencies = [
- "harness-client",
  "rand 0.9.5",
- "runvil",
  "serde",
  "serde_json",
- "tempfile",
- "thiserror 2.0.19",
  "tokio",
- "tracing",
 ]
 
 [[package]]

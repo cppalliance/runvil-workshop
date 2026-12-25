@@ -73,12 +73,11 @@ const REJECTED_TOML_CASES: &[(&str, &str, bool)] = &[
     ),
 ];
 
-/// Explicit override row: `(label, extra, bind, state_dir, agents_path, mcp, plugins)`.
+/// Explicit override row: `(label, extra, bind, state_dir, mcp, plugins)`.
 type OverrideRow = (
     &'static str,
     &'static str,
     &'static str,
-    Option<&'static str>,
     Option<&'static str>,
     Option<&'static str>,
     Option<&'static str>,
@@ -88,7 +87,7 @@ const OVERRIDE_CASES: &[OverrideRow] = {
     const D: &str = "127.0.0.1:7910";
     const B: &str = "127.0.0.1:9000";
     &[
-        ("defaults", "", D, None, None, None, None),
+        ("defaults", "", D, None, None, None),
         (
             "bind",
             "[server]\nbind=\"127.0.0.1:9000\"",
@@ -96,14 +95,12 @@ const OVERRIDE_CASES: &[OverrideRow] = {
             None,
             None,
             None,
-            None,
         ),
         (
-            "paths",
-            "[server]\nstate_dir=\"s\"\n[agents]\npath=\"a\"",
+            "state",
+            "[server]\nstate_dir=\"s\"",
             D,
             Some("s"),
-            Some("a"),
             None,
             None,
         ),
@@ -111,7 +108,6 @@ const OVERRIDE_CASES: &[OverrideRow] = {
             "mcp",
             "[agents]\nmcp=\"m.json\"",
             D,
-            None,
             None,
             Some("m.json"),
             None,
@@ -122,11 +118,17 @@ const OVERRIDE_CASES: &[OverrideRow] = {
             D,
             None,
             None,
-            None,
             Some("p"),
         ),
     ]
 };
+
+#[test]
+fn a_prompt_directory_is_not_a_chat_setting() {
+    let result =
+        Config::from_toml_str("[gateway]\nbase_url=\"x\"\napi_key=\"k\"\n[agents]\npath=\"a\"");
+    assert!(matches!(result, Err(ConfigError::Parse { .. })));
+}
 
 #[test]
 fn interpolation_and_gateway_values_resolve_as_specified() {
@@ -150,7 +152,7 @@ fn interpolation_and_gateway_values_resolve_as_specified() {
 #[test]
 fn defaults_anchor_and_explicit_overrides_stay_verbatim() {
     let base = "[gateway]\nbase_url=\"http://127.0.0.1:8081\"\napi_key=\"k\"\n";
-    for &(label, extra, bind, state_dir, agents_path, mcp, plugins) in OVERRIDE_CASES {
+    for &(label, extra, bind, state_dir, mcp, plugins) in OVERRIDE_CASES {
         let (dir, loaded) = load_fixture("workshop.toml", &format!("{base}{extra}\n"));
         let cfg = loaded.unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_eq!(cfg.gateway.api_key, "k", "{label}: api_key");
@@ -159,11 +161,6 @@ fn defaults_anchor_and_explicit_overrides_stay_verbatim() {
             cfg.server.state_dir,
             state_dir.map_or_else(|| dir.path().to_path_buf(), PathBuf::from),
             "{label}: state_dir"
-        );
-        assert_eq!(
-            cfg.agents.path,
-            agents_path.map_or_else(|| dir.path().join("agents"), PathBuf::from),
-            "{label}: agents.path"
         );
         assert_eq!(cfg.agents.mcp, mcp.map(PathBuf::from), "{label}: mcp");
         assert_eq!(
@@ -176,7 +173,6 @@ fn defaults_anchor_and_explicit_overrides_stay_verbatim() {
     let cfg = Config::from_toml_str(base).expect("in-memory fixture parses");
     assert_eq!(cfg.server.bind, "127.0.0.1:7910");
     assert_eq!(cfg.server.state_dir, PathBuf::from("."));
-    assert_eq!(cfg.agents.path, Path::new(".").join("agents"));
     assert_eq!(cfg.agents.mcp, None);
     assert_eq!(cfg.agents.plugins, None);
 }
@@ -311,7 +307,7 @@ fn an_agents_mounts_entry_that_cannot_be_mounted_is_refused() {
             "agents.mounts: two mounts share the path \"/x\"".to_owned(),
             "unknown field `writable`, expected `source` or `at`\nin `agents.mounts`\n".to_owned(),
             "unknown field `writable`, expected `source` or `at`\nin `agents.mounts`\n".to_owned(),
-            "unknown field `mount`, expected one of `path`, `mcp`, `plugins`, `mounts`\nin `agents`\n"
+            "unknown field `mount`, expected one of `mcp`, `plugins`, `mounts`\nin `agents`\n"
                 .to_owned(),
         ]
     );

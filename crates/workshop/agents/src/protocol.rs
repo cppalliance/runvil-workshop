@@ -59,23 +59,117 @@ impl fmt::Display for ConversationId {
     }
 }
 
-/// One durable entry of a conversation's transcript.
-///
-/// `index` is the entry's position in the transcript: every event the
-/// conversation's run has reported, in log order, numbered from zero. A
-/// client resumes past its last seen index on reconnect. `reply` is
-/// present on a model round's content events and holds that round's id,
-/// the id its [`Delta`]s carry.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Commands delivered in order to the chat driver. A stop affects the
+/// current round, not queued messages or the conversation itself.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChatCommand {
+    /// A user message, including one submitted during a turn.
+    Input(String),
+    /// Interrupt the current round.
+    Stop,
+}
+
+/// A model-facing tool request as displayed in the chat transcript.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToolCall {
+    /// Provider-issued call id.
+    pub id: String,
+    /// Name the model called.
+    pub name: String,
+    /// Arguments the model supplied.
+    pub arguments: serde_json::Value,
+    /// Resolved tool identifier, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// Pack vendor, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
+}
+
+/// Display events emitted by the chat driver. A model round's `reply`
+/// matches its streaming previews and `turn` groups its calls and results.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChatEvent {
+    /// Waiting for the next operator message.
+    AwaitingInput,
+    /// An accepted message as the driver consumes it.
+    UserMessage(String),
+    /// Completed reasoning for a model round.
+    Thought {
+        /// Turn number.
+        turn: u32,
+        /// Preview id.
+        reply: u64,
+        /// Serving model.
+        model: String,
+        /// Final reasoning text.
+        text: String,
+    },
+    /// A completed model answer.
+    Answer {
+        /// Turn number.
+        turn: u32,
+        /// Preview id.
+        reply: u64,
+        /// Serving model.
+        model: String,
+        /// Final answer text.
+        text: String,
+        /// The provider's finish reason.
+        finish_reason: Option<String>,
+        /// Optional provider usage and timing data for the UI.
+        metrics: Option<serde_json::Value>,
+    },
+    /// Final tool requests for this round.
+    ToolCalls {
+        /// Turn number.
+        turn: u32,
+        /// Preview id.
+        reply: u64,
+        /// Serving model.
+        model: String,
+        /// Requests in model order.
+        calls: Vec<ToolCall>,
+    },
+    /// Result of one request.
+    ToolResult {
+        /// Turn number.
+        turn: u32,
+        /// Id of the request answered.
+        tool_call_id: String,
+        /// Answer as shown to the model.
+        content: String,
+    },
+    /// Terminal event. A failure reports its own status.
+    Ended {
+        /// Whether the driver ended in error.
+        failed: bool,
+    },
+}
+
+impl ChatEvent {
+    /// Which preview this event settles, if any.
+    #[must_use]
+    pub fn reply(&self) -> Option<u64> {
+        match self {
+            Self::Thought { reply, .. }
+            | Self::Answer { reply, .. }
+            | Self::ToolCalls { reply, .. } => Some(*reply),
+            Self::AwaitingInput
+            | Self::UserMessage(_)
+            | Self::ToolResult { .. }
+            | Self::Ended { .. } => None,
+        }
+    }
+}
+
+/// A chat event stamped once for both live and reconnecting readers.
+#[derive(Debug, Clone, PartialEq)]
 pub struct SessionEvent {
-    /// The entry's transcript index.
+    /// Position in this conversation's transcript, starting at zero.
     pub index: u64,
-    /// The round id this event settles, present on the model-round
-    /// content kinds and omitted elsewhere.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reply: Option<u64>,
-    /// The Engine event in its serialized shape.
-    pub event: serde_json::Value,
+    /// Typed display payload.
+    pub event: ChatEvent,
 }
 
 /// Which streaming side channel one delta belongs to.

@@ -1,9 +1,8 @@
 // The Run window panel: one window per instance, in the main zone. The
 // state machine is empty (no prompt chosen: the prompt field, Browse,
 // and the drop target), loading (the tab title shimmers through
-// setTabLoading; the body stays blank), ready (the contract rows and the
-// enabled Run button, whose click handler is deliberately empty in this
-// slice), and error (the parser's or transport's message as one row,
+// setTabLoading; the body stays blank), ready (read-only contract rows),
+// and error (the parser's or transport's message as one row,
 // with Choose Prompt). A generation counter discards a superseded load,
 // so a fast Choose-Prompt-then-drop sequence never renders stale rows.
 //
@@ -85,7 +84,7 @@ export class RunPanel extends WorkshopPart {
   // The open Choose Prompt dialog, dismissed with the panel.
   private dialog: { dispose(): void } | null = null;
 
-  // Holds the toolbar, body, and footer. It is the width container the rows
+  // Holds the toolbar and body. It is the width container the rows
   // stack against, so its width is the panel's. The panel's dialogs mount in
   // the panel element beside it, outside the container, which would
   // otherwise be the containing block for their fixed overlay.
@@ -93,8 +92,6 @@ export class RunPanel extends WorkshopPart {
   private readonly toolbar = document.createElement("div");
   private readonly promptField = document.createElement("input");
   private readonly body = document.createElement("div");
-  private readonly footer = document.createElement("div");
-  private readonly runButton = document.createElement("button");
 
   constructor() {
     super();
@@ -138,19 +135,8 @@ export class RunPanel extends WorkshopPart {
     this.toolbar.append(promptLabel, this.promptField, browse);
 
     this.body.className = "ws-run-panel__body";
-
-    this.footer.className = "ws-run-panel__footer";
-    this.runButton.type = "button";
-    this.runButton.className = "button button-primary ws-run-panel__run";
-    this.runButton.textContent = "Run";
-    this.runButton.disabled = true;
-    // Execution is out of scope for this slice: the button exists so the
-    // window's shape is final, and does nothing when clicked.
-    this.runButton.addEventListener("click", () => undefined);
-    this.footer.appendChild(this.runButton);
-
     this.content.className = "ws-run-panel__content";
-    this.content.append(this.toolbar, this.body, this.footer);
+    this.content.append(this.toolbar, this.body);
     parent.appendChild(this.content);
 
     // Tree drags: accept the workshop-path payload anywhere on the panel.
@@ -327,10 +313,9 @@ export class RunPanel extends WorkshopPart {
     await this.load(path);
   }
 
-  /** Paints the body's state-dependent content and the Run button. */
+  /** Paints the body's state-dependent content. */
   private render(): void {
     this.promptField.value = this.promptPath ?? "";
-    this.runButton.disabled = this.state !== "ready";
     this.body.textContent = "";
     if (this.state === "empty") {
       // One line of text that ends in the Browse... link.
