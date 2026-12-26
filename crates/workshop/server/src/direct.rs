@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
-use runvil_client::{Broker, BrokerConfig, BrokerPool, DirectClient, WebSearchResource};
+use runvil_client::{Broker, BrokerConfig, BrokerPool, WebSearchResource};
 use runvil_keys::{KeyStore, ResolvedSecrets, find_provider};
 use runvil_types::{Error, ModelDescriptor, ModelId, ModelRole, ModelWorkload, SecretString};
 use serde_json::{Value, json};
@@ -106,7 +106,7 @@ impl Direct {
         let _gate = self.refresh.lock().await;
         let load = self.load.clone();
         let next = match tokio::task::spawn_blocking(move || load()).await {
-            Ok(Ok((settings, search))) => discover(settings, search).await,
+            Ok(Ok((settings, search))) => discover(&self.pool, settings, search).await,
             _ => Err(
                 "Could not read Runvil credentials. Check `runvil login`, then choose Refresh models.",
             ),
@@ -204,7 +204,11 @@ pub(crate) fn model_record(info: &ModelDescriptor) -> Value {
     })
 }
 
-async fn discover(mut settings: ResolvedSecrets, search: Option<WebSearchResource>) -> Current {
+async fn discover(
+    pool: &BrokerPool,
+    mut settings: ResolvedSecrets,
+    search: Option<WebSearchResource>,
+) -> Current {
     // resolve_for_run lists unconfigured providers too. A stock loopback
     // address alone is not permission to probe the local service.
     settings.endpoints.retain(|ep| {
@@ -224,12 +228,15 @@ async fn discover(mut settings: ResolvedSecrets, search: Option<WebSearchResourc
             .into_iter()
             .filter(|ep| ep.id() != "openai-responses"),
     )
-    .map(|ep| async move {
-        let client = DirectClient::from_endpoint(ep, "discovery").ok()?;
-        tokio::time::timeout(Duration::from_secs(10), client.fetch_route_models())
-            .await
-            .ok()?
-            .ok()
+    .map(|ep| {
+        let pool = pool.clone();
+        async move {
+            let client = pool.client(ep).ok()?;
+            tokio::time::timeout(Duration::from_secs(10), client.fetch_route_models())
+                .await
+                .ok()?
+                .ok()
+        }
     })
     .buffer_unordered(8)
     .collect::<Vec<_>>()
