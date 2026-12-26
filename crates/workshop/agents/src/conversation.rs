@@ -184,13 +184,22 @@ impl Conversation {
         self.send(ChatCommand::Stop);
     }
 
-    /// Drops the run in this process and records no end of it: the state
-    /// is `Closing` at once and `Closed` once the run is dropped.
-    /// Idempotent.
+    /// Cancel the run. An unstarted conversation closes immediately.
+    /// An active one stays `Closing` until its driver drops.
     pub fn close(&self) {
+        // Serialize cancellation with driver registration. Only a registered
+        // driver has an Ending guard that can finish the close for us.
+        let input = lock(&self.core.input);
+        if self.state() != SessionState::Alive {
+            return;
+        }
         self.core
             .state
             .send_modify(|state| *state = state.canceled());
+        if input.commands.is_none() {
+            drop(input);
+            self.end();
+        }
     }
 
     /// Resolves once the conversation has ended and left its table.
@@ -204,9 +213,16 @@ impl Conversation {
     where
         F: Future<Output = Result<(), String>>,
     {
+        let commands = {
+            let mut input = lock(&self.core.input);
+            if self.state() != SessionState::Alive || input.commands.is_some() {
+                return;
+            }
+            let (send, commands) = mpsc::unbounded_channel();
+            input.commands = Some(send);
+            commands
+        };
         let _ending = Ending(self);
-        let (send, commands) = mpsc::unbounded_channel();
-        lock(&self.core.input).commands = Some(send);
         tokio::select! {
             biased;
             () = reached(&self.core.state, |state| state != SessionState::Alive) => {}
@@ -270,7 +286,8 @@ impl Conversation {
             table.remove(&self.core.id);
         }
         lock(&self.core.channels).take();
-        lock(&self.core.input).commands.take();
+        let mut input = lock(&self.core.input);
+        input.commands.take();
         self.core.state.send_modify(|state| *state = state.done());
     }
 }

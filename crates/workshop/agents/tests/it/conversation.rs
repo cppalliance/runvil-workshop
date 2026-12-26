@@ -85,11 +85,34 @@ async fn closing_before_start_skips_setup_and_reports_no_failure() {
     let chat = table.open();
     let mut failures = chat.subscribe_errors();
     assert!(table.close(chat.id()));
-    assert_eq!(chat.state(), SessionState::Closing);
-    chat.run(|_| async { panic!("setup must not run") }).await;
-    assert_eq!(failures.try_recv(), Err(TryRecvError::Closed));
     assert_eq!(chat.state(), SessionState::Closed);
+    assert_eq!(failures.try_recv(), Err(TryRecvError::Closed));
     assert!(!table.close(chat.id()));
+    chat.run(|_| async { panic!("setup must not run") }).await;
+}
+
+#[tokio::test]
+async fn shutdown_waits_only_for_drivers_that_started() {
+    let table = Conversations::new();
+    let idle = table.open();
+    let active = table.open();
+    let mut events = active.subscribe_events();
+    let drive = active.run(|_| async {
+        active.publish(ChatEvent::AwaitingInput);
+        std::future::pending().await
+    });
+    let shutdown = async {
+        events.recv().await.expect("ready");
+        table.close_all().await;
+        assert_eq!(idle.state(), SessionState::Closed);
+        assert_eq!(active.state(), SessionState::Closed);
+        assert_eq!(events.try_recv(), Err(TryRecvError::Closed));
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::join!(drive, shutdown);
+    })
+    .await
+    .expect("shutdown must finish even if a driver never starts");
 }
 
 #[tokio::test]
@@ -106,6 +129,7 @@ async fn close_interrupts_the_driver_and_releases_its_queue() {
     let stop = async {
         events.recv().await.expect("ready");
         chat.close();
+        assert_eq!(chat.state(), SessionState::Closing);
         assert!(!chat.send_input("after close".into()));
         chat.ended().await;
     };

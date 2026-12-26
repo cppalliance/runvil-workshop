@@ -53,6 +53,9 @@ bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https:/
 # The web Plugin, from its own repository, pinned by commit and built
 # against the same contract commit. default-features off drops its own
 # export of `runvil_plugin`, which `workshop-plugin-web` makes instead.
+# Its private `runvil-client` pin predates `runvil-speech`. The dynamic
+# library exchanges data with Workshop through the Plugin SDK, not Core
+# Rust types. Keep Workshop on the Core revision that supplies speech.
 # The key is `web-plugin` for the reason std's is `std-plugin`: the
 # crate's own library has the name of the file Workshop ships,
 # `plugin_web`.
