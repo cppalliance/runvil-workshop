@@ -22,15 +22,15 @@ repository = "https://github.com/cppalliance/runvil-workshop"
 # Speech, the native client, Plugin loader and prompt types share one Core commit
 # so that Cargo resolves a single copy of their common types. The `version`
 # beside each `git` keeps cargo-deny's wildcard check quiet.
-harness-plugin-loader = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-engine-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-keys = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-plugin = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-prompt = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-speech = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
-runvil-vfs = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "1da960f4b2eccad0a282aa90871aabfa7a456449" }
+harness-plugin-loader = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-client = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-engine-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-keys = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-plugin = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-prompt = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-speech = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
+runvil-vfs = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "63c57582555e705e4553a48c99ae41d151cbb761" }
 base64 = "0.22"
 # The library wrappers and the linked MCP Plugin use the same SDK as the
 # loader. Its `runvil-plugin-sys` sets `links`, so Cargo checks the pin.
@@ -59,7 +59,7 @@ bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https:/
 # The key is `web-plugin` for the reason std's is `std-plugin`: the
 # crate's own library has the name of the file Workshop ships,
 # `plugin_web`.
-web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "9b50ba4e276f4d3b3b12604af539db7ed749a3e8", default-features = false }
+web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "ea9ffcc73a73c7f1f8b036033c2c7bf0f22d9eef", default-features = false }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
 workshop-menu = { path = "crates/workshop/menu" }
