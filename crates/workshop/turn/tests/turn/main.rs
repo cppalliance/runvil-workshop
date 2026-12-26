@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use runvil_types::{Message, Role};
+use runvil_types::{Message, MessageRole};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -17,7 +17,7 @@ use support::{DEADLINE, Fixture, calls, echo, hang, last, sse};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn spawned_turn_dispatches_real_tools_in_order_and_reselects_for_followup() {
-    use Role::{Assistant, Tool, User};
+    use MessageRole::{Assistant, Tool, User};
 
     let server = Fixture::serve(true, |request| match last(request) {
         "greet" => calls("two"),

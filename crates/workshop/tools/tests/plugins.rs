@@ -10,8 +10,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use runvil_client::{SecretString, WebSearchResource};
-use runvil_types::{Executor, ModelId, ModelInfo, ResultPart, ToolCall, ToolResult};
+use runvil_client::WebSearchResource;
+use runvil_types::{
+    ModelDescriptor, ModelId, SecretString, ToolCall, ToolExecutor, ToolReply, ToolReplyPart,
+};
 use runvil_vfs::{MemoryBackend, Mode, ModePolicy, RealBackend, VfsRef, Writability};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -20,8 +22,8 @@ use workshop_tools::Tools;
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
-fn model() -> ModelInfo {
-    ModelInfo::new(ModelId::new("test", "chat").unwrap(), "Chat", None, None)
+fn model() -> ModelDescriptor {
+    ModelDescriptor::new(ModelId::new("test", "chat").unwrap(), "Chat", None, None)
 }
 
 // The workspace wrappers build the shipped file names beside this test.
@@ -38,15 +40,15 @@ fn directory(libraries: &[&str]) -> TempDir {
     dir
 }
 
-fn text(result: &ToolResult) -> &str {
+fn text(result: &ToolReply) -> &str {
     assert!(!result.is_error, "{result:?}");
-    let [ResultPart::Text { text }] = result.content.as_slice() else {
+    let [ToolReplyPart::Text { text }] = result.content.as_slice() else {
         panic!("expected one text result: {result:?}");
     };
     text
 }
 
-async fn invoke(tools: &Tools, name: &str, args: Value) -> ToolResult {
+async fn invoke(tools: &Tools, name: &str, args: Value) -> ToolReply {
     let call = ToolCall::from_parts("request", name, args).unwrap();
     let result = timeout(DEADLINE, tools.call(&model(), &call))
         .await
@@ -120,7 +122,7 @@ async fn std_and_bash_share_the_supplied_mounts_and_live_write_policy() {
     mode.set(Mode::Agent);
     let provider = ToolCall::from_parts("p", "Delete", json!({"path":"/scratch.txt"}))
         .unwrap()
-        .with_executor(Executor::Provider);
+        .with_executor(ToolExecutor::Provider);
     assert!(tools.call(&model(), &provider).await.is_error);
     assert!(
         invoke(&tools, "std/rm", json!({"path":"/scratch.txt"}))

@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use runvil_types::{Error, ErrorCode, SourceLoc};
+use runvil_types::{Error, ErrorCode, SourceSpan};
 use tower::ServiceExt as _;
 
 use crate::app::router;
@@ -132,7 +132,7 @@ fn an_internal_parse_failure_names_no_prompt_line() {
         "internal invariant violated: a test fault",
         internal.prose(),
     );
-    error.at = NonZeroU32::new(9).map(|line| SourceLoc::line("crates/x/src/lib.rs", line));
+    error.at = NonZeroU32::new(9).map(|line| SourceSpan::line("crates/x/src/lib.rs", line));
     let AppError::PromptParse { message, code } = AppError::prompt_parse(&error) else {
         panic!("a parse failure answers as a prompt-parse wire error");
     };
@@ -208,7 +208,7 @@ async fn the_dto_serializes_absent_declarations_as_nulls() {
     // Absent declarations serialize as explicit nulls, not missing keys.
     assert!(json["max_tool_iterations"].is_null());
     assert!(json["runvil"].is_null());
-    // Optional ToolInfo fields that the prompt leaves out are omitted.
+    // Optional ToolDescriptor fields that the prompt leaves out are omitted.
     for omitted in [
         "title",
         "read_only_hint",
@@ -218,7 +218,7 @@ async fn the_dto_serializes_absent_declarations_as_nulls() {
     ] {
         assert!(
             json.get(omitted).is_none(),
-            "an unset {omitted} is omitted from the flattened ToolInfo: {json}"
+            "an unset {omitted} is omitted from the flattened ToolDescriptor: {json}"
         );
     }
 }

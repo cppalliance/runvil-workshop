@@ -6,11 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
-use runvil_client::{
-    Broker, BrokerConfig, BrokerPool, DirectClient, SecretString, WebSearchResource,
-};
+use runvil_client::{Broker, BrokerConfig, BrokerPool, DirectClient, WebSearchResource};
 use runvil_keys::{KeyStore, ResolvedSecrets, find_provider};
-use runvil_types::{ModelId, ModelInfo, ModelKind, ModelRole};
+use runvil_types::{Error, ModelDescriptor, ModelId, ModelRole, ModelWorkload, SecretString};
 use serde_json::{Value, json};
 use workshop_protocol::Activity;
 use workshop_registry::{BackgroundTaskAdapter, Push, Registration, Registry, ShutdownHandle};
@@ -22,7 +20,7 @@ type Settings = (ResolvedSecrets, Option<WebSearchResource>);
 type Current = Result<Catalog, &'static str>;
 
 pub(crate) struct Direct {
-    load: Arc<dyn Fn() -> Result<Settings, runvil_keys::Error> + Send + Sync>,
+    load: Arc<dyn Fn() -> Result<Settings, Error> + Send + Sync>,
     pool: BrokerPool,
     refresh: tokio::sync::Mutex<()>,
     current: Mutex<Option<Current>>,
@@ -30,7 +28,7 @@ pub(crate) struct Direct {
 }
 
 struct Catalog {
-    models: BTreeMap<String, ModelInfo>,
+    models: BTreeMap<String, ModelDescriptor>,
     default: String,
     roles: BrokerConfig,
     active: Option<Arc<Broker>>,
@@ -52,9 +50,7 @@ impl Direct {
         })
     }
 
-    fn with_loader(
-        load: impl Fn() -> Result<Settings, runvil_keys::Error> + Send + Sync + 'static,
-    ) -> Self {
+    fn with_loader(load: impl Fn() -> Result<Settings, Error> + Send + Sync + 'static) -> Self {
         Self {
             load: Arc::new(load),
             pool: BrokerPool::default(),
@@ -106,7 +102,7 @@ impl Direct {
 
     /// Serialize through publication, so a late discovery cannot overwrite
     /// another refresh. Already issued brokers keep their immutable routes.
-    pub(crate) async fn refresh(&self) -> Result<Vec<ModelInfo>, String> {
+    pub(crate) async fn refresh(&self) -> Result<Vec<ModelDescriptor>, String> {
         let _gate = self.refresh.lock().await;
         let load = self.load.clone();
         let next = match tokio::task::spawn_blocking(move || load()).await {
@@ -143,7 +139,7 @@ impl Direct {
     }
 
     /// The menu pick overrides the saved default for both model and role selection.
-    pub(crate) fn selected(&self, slug: &str) -> Result<(Arc<Broker>, ModelInfo), String> {
+    pub(crate) fn selected(&self, slug: &str) -> Result<(Arc<Broker>, ModelDescriptor), String> {
         let mut current = self.current();
         let catalog = current
             .as_mut()
@@ -200,7 +196,7 @@ pub(crate) fn slug(id: &ModelId) -> String {
 }
 
 /// Both HTTP and socket consumers see the same allow-listed fields.
-pub(crate) fn model_record(info: &ModelInfo) -> Value {
+pub(crate) fn model_record(info: &ModelDescriptor) -> Value {
     json!({
         "id": slug(info.id()), "object": "model", "kind": "chat",
         "description": info.description(), "provider": info.provider(),
@@ -242,12 +238,18 @@ async fn discover(mut settings: ResolvedSecrets, search: Option<WebSearchResourc
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|info| info.kind() == Some(ModelKind::Chat))
+        .filter(|info| info.kind() == Some(ModelWorkload::Chat))
         .map(|info| (slug(info.id()), info))
         .collect();
     // Compare endpoint and upstream separately: "openai" should precede
     // "openai-responses" even though '-' sorts before the slug separator.
-    let mut default = slug(models.values().map(ModelInfo::id).min().ok_or(DISCOVERY)?);
+    let mut default = slug(
+        models
+            .values()
+            .map(ModelDescriptor::id)
+            .min()
+            .ok_or(DISCOVERY)?,
+    );
     for role in ModelRole::ALL {
         let Some(selector) = settings.role_models.get(role.as_str()) else {
             continue;

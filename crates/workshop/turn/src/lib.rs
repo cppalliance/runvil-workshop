@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 use runvil_client::Broker;
 use runvil_types::{
-    BlockKind, Delta, Error, ErrorCode, EventSink, InferenceBroker, InferenceOptions,
-    InferenceRequest, InferenceResponse, Message, ModelInfo, Role, ToolResult,
+    BlockContent, Error, ErrorCode, InferenceBroker, InferenceOptions, InferenceRequest,
+    InferenceResponse, Message, MessageRole, ModelDescriptor, StreamDelta, StreamEventSink,
+    ToolReply,
 };
 use workshop_tools::Tools;
 
@@ -32,7 +33,7 @@ pub enum Event {
     /// The complete reply for this round, before dispatching its calls.
     Reply(Arc<InferenceResponse>),
     /// The result, including tool errors, to send to the model.
-    ToolResult(ToolResult),
+    ToolResult(ToolReply),
     /// The failed round's diagnostic before a private summary and retry.
     Compacting(String),
 }
@@ -50,16 +51,16 @@ pub enum Event {
 pub async fn turn(
     history: &mut Vec<Message>,
     input: &str,
-    mut select: impl FnMut() -> Result<(Arc<Broker>, ModelInfo), String> + Send,
+    mut select: impl FnMut() -> Result<(Arc<Broker>, ModelDescriptor), String> + Send,
     tools: &Tools,
     emit: impl Fn(Event) + Send + Sync + 'static,
 ) -> Result<String, String> {
     history.push(Message::user(input));
     let emit = Arc::new(emit);
     let preview = emit.clone();
-    let sink: EventSink = Arc::new(move |event| match event.into_delta() {
-        Some(Delta::Text(text)) => preview(Event::Text(text)),
-        Some(Delta::Reasoning(text)) => preview(Event::Reasoning(text)),
+    let sink: StreamEventSink = Arc::new(move |event| match event.into_delta() {
+        Some(StreamDelta::Text(text)) => preview(Event::Text(text)),
+        Some(StreamDelta::Reasoning(text)) => preview(Event::Reasoning(text)),
         None => {}
     });
 
@@ -131,12 +132,12 @@ fn failed(error: &Error) -> String {
 // Cut only at a user boundary, keeping the leading instructions and the last
 // two turns, including all their assistant and tool messages.
 fn older_turns(history: &[Message]) -> Option<Range<usize>> {
-    let start = history.iter().position(|m| m.role != Role::System)?;
+    let start = history.iter().position(|m| m.role != MessageRole::System)?;
     let (end, _) = history
         .iter()
         .enumerate()
         .rev()
-        .filter(|(_, m)| m.role == Role::User)
+        .filter(|(_, m)| m.role == MessageRole::User)
         .nth(1)?;
     (start < end).then_some(start..end)
 }
@@ -145,7 +146,7 @@ async fn compact(
     history: &[Message],
     range: Range<usize>,
     broker: &Broker,
-    model: ModelInfo,
+    model: ModelDescriptor,
 ) -> Result<Vec<Message>, String> {
     let prompt = summary_prompt(&history[range.clone()]);
     let summary = broker
@@ -174,9 +175,9 @@ fn summary_prompt(older: &[Message]) -> String {
         let limit = line.len() + EXCERPT;
         for block in &message.blocks {
             let part = match &block.kind {
-                BlockKind::Text { text, .. } | BlockKind::Refusal { text } => text.as_str(),
-                BlockKind::ToolCall(call) => call.name(),
-                BlockKind::ToolResult(_) => message.content(),
+                BlockContent::Text { text, .. } | BlockContent::Refusal { text } => text.as_str(),
+                BlockContent::ToolCall(call) => call.name(),
+                BlockContent::ToolReply(_) => message.content(),
                 _ => continue,
             };
             let end = part.floor_char_boundary(limit - line.len());

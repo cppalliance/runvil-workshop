@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
 use harness_plugin_loader::{HostResources, insert_plugin_dir};
-use runvil_engine_types::tools::{OutputTrust, ToolCallOrigin, ToolCaller, ToolId, ToolOutput};
+use runvil_engine_types::tools::ToolCallOrigin;
 use runvil_plugin::{Pack, PackRegistry, ToolContext, ToolFiles};
-use runvil_types::BoxFuture;
+use runvil_types::{BoxFuture, ToolCaller, ToolId, ToolOutput, ToolOutputTrust};
 use runvil_vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
 
@@ -145,17 +145,17 @@ fn list_find_read_a_window_and_read_the_next_one_by_the_trailer_offset() {
     let pack = std_pack();
 
     let listing = call(&*pack, &access, "dir", json!({ "target_directory": "/" }));
-    assert_eq!(listing.trust(), OutputTrust::Trusted);
+    assert_eq!(listing.trust(), ToolOutputTrust::Trusted);
     assert_eq!(listing.text(), format!("/\n  - {FILE}"));
 
     let found = call(&*pack, &access, "grep", json!({ "pattern": NEEDLE }));
-    assert_eq!(found.trust(), OutputTrust::Trusted);
+    assert_eq!(found.trust(), ToolOutputTrust::Trusted);
     let expected_line = format!("  {NEEDLE_LINE}:{NEEDLE}{}", "x".repeat(40 - NEEDLE.len()));
     assert_eq!(found.text(), format!("/{FILE}\n{expected_line}"));
 
     let path = format!("/{FILE}");
     let full = call(&*pack, &access, "read", json!({ "path": path }));
-    assert_eq!(full.trust(), OutputTrust::Trusted);
+    assert_eq!(full.trust(), ToolOutputTrust::Trusted);
     assert!(
         full.text().starts_with(
             "Requested content exceeds maximum allowed characters (100000 characters)."
@@ -171,7 +171,7 @@ fn list_find_read_a_window_and_read_the_next_one_by_the_trailer_offset() {
         "read",
         json!({ "path": path, "offset": offset, "limit": 10 }),
     );
-    assert_eq!(slice.trust(), OutputTrust::Trusted);
+    assert_eq!(slice.trust(), ToolOutputTrust::Trusted);
     assert!(
         slice
             .text()
@@ -211,7 +211,7 @@ fn write_makes_a_file_str_replace_edits_it_and_delete_removes_it() {
         "write",
         json!({ "path": NOTE, "contents": "alpha\nbeta\n" }),
     );
-    assert_eq!(written.trust(), OutputTrust::Trusted);
+    assert_eq!(written.trust(), ToolOutputTrust::Trusted);
     assert_eq!(written.text(), "Wrote 11 bytes.");
     assert_eq!(
         on_disk(),
@@ -225,7 +225,7 @@ fn write_makes_a_file_str_replace_edits_it_and_delete_removes_it() {
         "replace",
         json!({ "path": NOTE, "old_string": "beta", "new_string": "BETA" }),
     );
-    assert_eq!(edited.trust(), OutputTrust::Trusted);
+    assert_eq!(edited.trust(), ToolOutputTrust::Trusted);
     assert_eq!(edited.text(), "Made 1 replacement.");
     assert_eq!(
         on_disk(),
@@ -234,11 +234,11 @@ fn write_makes_a_file_str_replace_edits_it_and_delete_removes_it() {
     );
 
     let read = call(&*pack, &access, "read", json!({ "path": NOTE }));
-    assert_eq!(read.trust(), OutputTrust::Trusted);
+    assert_eq!(read.trust(), ToolOutputTrust::Trusted);
     assert_eq!(read.text(), "alpha\nBETA\n");
 
     let deleted = call(&*pack, &access, "rm", json!({ "path": NOTE }));
-    assert_eq!(deleted.trust(), OutputTrust::Trusted);
+    assert_eq!(deleted.trust(), ToolOutputTrust::Trusted);
     assert_eq!(deleted.text(), "Deleted the file.");
     assert!(!note.exists(), "Delete removes the file");
     assert!(

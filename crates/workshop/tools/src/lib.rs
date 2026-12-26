@@ -19,12 +19,11 @@ use std::sync::Arc;
 
 use harness_plugin_loader::{HostResources, Plugin, PluginSource, load_plugin_dir, load_with};
 use runvil_client::{WEB_SEARCH_RESOURCE, WebSearchResource};
-use runvil_plugin::{
-    BoxFuture, OutputTrust, Pack, PackId, RenderContext, ToolCallOrigin, ToolCaller, ToolContext,
-    ToolFiles, ToolId, ToolOutput, detail::pack_id,
-};
+use runvil_engine_types::packs::is_reserved;
+use runvil_plugin::{Pack, RenderContext, ToolCallOrigin, ToolContext, ToolFiles, detail::pack_id};
 use runvil_types::{
-    Executor, ModelInfo, ToolCall, ToolDefinition, ToolInfo, ToolResult, validate_tool_schema,
+    BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCaller, ToolDescriptor, ToolExecutor, ToolId,
+    ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, validate_tool_schema,
 };
 use runvil_vfs::{Access, Origin, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
@@ -124,7 +123,7 @@ impl Tools {
         for descriptor in plugin.packs() {
             let fqn = descriptor.fqn.as_ref();
             let id = pack_id(fqn).ok_or_else(|| format!("Invalid Pack name: {fqn}"))?;
-            if id.is_reserved() || self.packs.contains_key(&id) {
+            if is_reserved(&id) || self.packs.contains_key(&id) {
                 return Err(format!("Reserved or duplicate Pack id: {id}"));
             }
             let pack = run.new_pack(fqn).map_err(|error| error.to_string())?;
@@ -137,11 +136,11 @@ impl Tools {
     ///
     /// # Errors
     /// Reports discovery failures, rejected renders and ambiguous or invalid tools.
-    pub async fn render(&self, model: &ModelInfo) -> Result<Vec<ToolDefinition>, String> {
+    pub async fn render(&self, model: &ModelDescriptor) -> Result<Vec<ToolOffer>, String> {
         Ok(self.catalog(model).await?.definitions.clone())
     }
 
-    async fn catalog(&self, model: &ModelInfo) -> Result<Arc<Catalog>, String> {
+    async fn catalog(&self, model: &ModelDescriptor) -> Result<Arc<Catalog>, String> {
         let mut current = self.catalog.lock().await;
         if let Some(catalog) = current.as_ref()
             && catalog.model == *model
@@ -173,23 +172,27 @@ impl Tools {
     /// Calls a client tool by its rendered wire name, rendering first if needed.
     /// Dropping this future cancels a pending Plugin call and releases its file
     /// access. The loader sends the cancellation to the Plugin synchronously.
-    pub async fn call(&self, model: &ModelInfo, call: &ToolCall) -> ToolResult {
+    pub async fn call(&self, model: &ModelDescriptor, call: &ToolCall) -> ToolReply {
         match self.dispatch(model, call).await {
-            Ok(output) if output.trust() == OutputTrust::Trusted => {
-                ToolResult::text(call, output.text())
+            Ok(output) if output.trust() == ToolOutputTrust::Trusted => {
+                ToolReply::text(call, output.text())
             }
-            // ToolResult has no trust field. Quote the external data as a
+            // ToolReply has no trust field. Quote the external data as a
             // single JSON string so it cannot close its own container.
-            Ok(output) => ToolResult::text(
+            Ok(output) => ToolReply::text(
                 call,
                 json!({"untrusted_tool_output": output.text()}).to_string(),
             ),
-            Err(message) => ToolResult::error(call, message),
+            Err(message) => ToolReply::error(call, message),
         }
     }
 
-    async fn dispatch(&self, model: &ModelInfo, call: &ToolCall) -> Result<ToolOutput, String> {
-        if call.executor != Executor::Client {
+    async fn dispatch(
+        &self,
+        model: &ModelDescriptor,
+        call: &ToolCall,
+    ) -> Result<ToolOutput, String> {
+        if call.executor != ToolExecutor::Client {
             return Err("The provider executes this tool.".into());
         }
         let catalog = self.catalog(model).await?;
@@ -238,8 +241,8 @@ fn shipped_web(plugin: &Plugin) -> bool {
 }
 
 struct Catalog {
-    model: ModelInfo,
-    definitions: Vec<ToolDefinition>,
+    model: ModelDescriptor,
+    definitions: Vec<ToolOffer>,
     routes: BTreeMap<String, Route>,
 }
 
@@ -254,8 +257,8 @@ impl Catalog {
         &mut self,
         owner: &PackId,
         pack: &Arc<dyn Pack>,
-        offered: &[ToolInfo],
-        rendered: Vec<ToolInfo>,
+        offered: &[ToolDescriptor],
+        rendered: Vec<ToolDescriptor>,
     ) -> Result<(), String> {
         let mut known = BTreeMap::new();
         for tool in offered {
@@ -276,7 +279,7 @@ impl Catalog {
             if tool.input_schema != original.input_schema {
                 return Err(format!("Render changed the input schema of {id}"));
             }
-            let definition = ToolDefinition::from(&tool);
+            let definition = ToolOffer::from(&tool);
             validate_tool_schema(&definition.name, &definition.input_schema)
                 .map_err(|error| error.to_string())?;
             let route = Route {
@@ -426,15 +429,15 @@ mod tests {
         }
     }
 
-    fn model(name: &str) -> ModelInfo {
-        ModelInfo::new(ModelId::new("local", name).unwrap(), "Test", None, None)
+    fn model(name: &str) -> ModelDescriptor {
+        ModelDescriptor::new(ModelId::new("local", name).unwrap(), "Test", None, None)
     }
 
     fn fixture() -> Tools {
         let files = VfsRef::new(MemoryBackend::new());
         let mut tools = Tools::new(None, json!({}), files, None).unwrap();
         let plugin = harness_plugin_loader::load_plugin(sdk::entry::<Dual>).unwrap();
-        let search = WebSearchResource::brave(runvil_client::SecretString::new("fixture").unwrap());
+        let search = WebSearchResource::brave(runvil_types::SecretString::new("fixture").unwrap());
         tools
             .attach(&plugin, &mut Some(Box::new(move || Some(search.clone()))))
             .unwrap();
@@ -447,7 +450,7 @@ mod tests {
         let call = ToolCall::from_parts("a", "first", json!({"value":17})).unwrap();
         assert_eq!(
             tools.call(&model("first"), &call).await,
-            ToolResult::text(&call, r#""first":{"value":17}"#)
+            ToolReply::text(&call, r#""first":{"value":17}"#)
         );
         assert!(!OPENED.load(Ordering::SeqCst));
         assert!(tools.call(&model("second"), &call).await.is_error);

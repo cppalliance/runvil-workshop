@@ -11,7 +11,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use harness_plugin_loader::{HostResources, PluginReport, PluginSource, insert_plugin_dir};
 use runvil_plugin::PackRegistry;
-use runvil_types::{ErrorCode, ErrorFact, ModelId, ModelInfo, ResultPart, ToolCall};
+use runvil_types::{ErrorCode, ErrorFact, ModelDescriptor, ModelId, ToolCall, ToolReplyPart};
 use runvil_vfs::{Origin, VfsError, VfsRef};
 use serde_json::{Value, json};
 use workshop_agents::{ChatEvent, Conversation, ConversationId, SessionState};
@@ -38,8 +38,8 @@ const BASHKIT_LIBRARY: &str = "plugin_bashkit";
 const WEB_LIBRARY: &str = "plugin_web";
 const DEADLINE: Duration = Duration::from_secs(10);
 
-fn model() -> ModelInfo {
-    ModelInfo::new(
+fn model() -> ModelDescriptor {
+    ModelDescriptor::new(
         ModelId::new("openai", "team/model").expect("model id"),
         "Test",
         None,
@@ -54,7 +54,7 @@ async fn call(tools: &Tools, name: &str, arguments: Value) -> Result<String, Str
         .await
         .expect("tool answers in time");
     assert_eq!(result.call_id, request.id);
-    let [ResultPart::Text { text }] = result.content.as_slice() else {
+    let [ToolReplyPart::Text { text }] = result.content.as_slice() else {
         panic!("{name} expected one text result: {result:?}");
     };
     if result.is_error {

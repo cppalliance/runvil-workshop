@@ -10,6 +10,7 @@ publish = false
 harness-plugin-loader.workspace = true
 plugin-mcp.workspace = true
 runvil-client.workspace = true
+runvil-engine-types.workspace = true
 runvil-plugin.workspace = true
 runvil-plugin-sdk.workspace = true
 runvil-types.workspace = true

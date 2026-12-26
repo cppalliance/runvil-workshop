@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use runvil_types::{Message, Role};
+use runvil_types::{Message, MessageRole};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 use workshop_turn::{Event, turn};
@@ -175,7 +175,7 @@ async fn repeated_tool_errors_return_to_the_model_until_the_round_limit() {
     assert_eq!(requests.len(), 32);
     assert!(last(&requests[1]).contains("Unknown tool"));
     assert_eq!(history.len(), 1 + 31 * 3);
-    assert_eq!(history.last().unwrap().role, Role::Tool);
+    assert_eq!(history.last().unwrap().role, MessageRole::Tool);
 }
 
 #[tokio::test]

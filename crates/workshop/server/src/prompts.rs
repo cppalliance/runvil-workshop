@@ -14,9 +14,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use runvil_engine_types::packs::{PackId, PackRef};
+use runvil_engine_types::packs::PackRef;
 use runvil_prompt::{Prompt, RoleRequirements};
-use runvil_types::{ModelRole, ToolInfo};
+use runvil_types::{ModelRole, PackId, ToolDescriptor};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
@@ -44,7 +44,7 @@ struct ContractResponse<'a> {
     /// The callable tool metadata built from the prompt's `name`,
     /// `title`, `description`, `args`, and `annotations` declarations.
     #[serde(flatten)]
-    tool: &'a ToolInfo,
+    tool: &'a ToolDescriptor,
     /// The Engine major the `runvil:` key declares; `null` when absent.
     runvil: Option<u32>,
     /// The declared tool-loop cap; `null` for the runtime default.

@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use runvil_types::{InferenceResponse, ResultPart};
+use runvil_types::{InferenceResponse, ToolReplyPart};
 use tokio::sync::mpsc::UnboundedReceiver;
 use workshop_agents::{ChatCommand, ChatEvent, Conversation, DeltaKind, FailureKind, ToolCall};
 use workshop_tools::Tools;
@@ -99,8 +99,8 @@ fn display(chat: &Conversation, turn: u32, reply: u64, event: Event) {
                 .content
                 .into_iter()
                 .map(|part| match part {
-                    ResultPart::Text { text } => text,
-                    ResultPart::Image(_) => "[image]".to_owned(),
+                    ToolReplyPart::Text { text } => text,
+                    ToolReplyPart::Image(_) => "[image]".to_owned(),
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
