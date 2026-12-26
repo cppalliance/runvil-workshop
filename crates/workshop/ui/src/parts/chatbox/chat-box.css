@@ -142,15 +142,17 @@
   opacity: 0.5;
 }
 
-/* Dictation port: tentative words may change with the next hypothesis.
+/* TentativeMark (src/parts/chatbox/tentative-mark.ts): a live dictation
+   take's tentative words, which the next hypothesis may still rewrite. */
 .ws-stt-tentative {
   color: var(--text-muted);
   opacity: 0.5;
 }
-*/
 
-/* The send arrow and Stop share one round control. The agent mode picks
-   its fill. The glyph is 14px. */
+/* The action button: one round control, the mic, the send arrow, or Stop
+   (data-state). The send arrow and Stop take their fill from the agent
+   mode (data-mode) and a #141414 glyph; the mic is a 66% fill under a
+   #181818 glyph. The glyph is 14px. */
 .ws-agent-session__action {
   display: inline-flex;
   align-items: center;
@@ -176,12 +178,15 @@
   opacity: 0.85;
 }
 
-/* Dictation port: the mic.
+/* The mic. */
 .ws-agent-session__action[data-state="mic"] {
   color: var(--cursor-editor);
   background: var(--cursor-icon-secondary);
 }
-*/
+
+.ws-agent-session__action[data-state="mic"][data-mic="preparing"] {
+  background: var(--cursor-yellow);
+}
 
 /* The mode fills, for the send arrow and Stop. Agent is the base above. */
 .ws-agent-session__action[data-state="send"][data-mode="plan"],
@@ -209,7 +214,7 @@
 
 /* Recording mic: a steady danger fill with a matching ring and bloom. The
    ring and bloom keep recording visible without changing normal hover. The
-   compound selector outranks the mic's own fill above.
+   compound selector outranks the mic's own fill above. */
 .ws-agent-session__action.ws-stt-mic--recording {
   color: var(--on-danger);
   background: var(--danger);
@@ -220,7 +225,6 @@
 .ws-agent-session__action.ws-stt-mic--recording:hover:not(:disabled) {
   box-shadow: var(--ws-stt-mic-shadow-recording);
 }
-*/
 
 /* MentionChip (src/parts/chatbox/mention-chip.ts): the inline pill for an
    @-referenced file: a 6px radius, padding 1px 4px, a 24% blue fill, and a

@@ -47,15 +47,15 @@ try {
   const markers = {
     agent: "ws-agent-session",
     chatbox: "ws-prompt-input__editor",
+    microphone: "ws-stt-mic--recording",
+    dictation: "ws-stt-tentative",
+    stt: "ws-stt-live",
     editor: "ws-editor-panel",
     modelPicker: "ws-model-picker-trigger",
     run: "ws-run-panel",
   };
 
   const failures = [];
-  if (css.includes(".ws-stt-mic") || css.includes('[data-state="mic"]')) {
-    failures.push("the entry stylesheet still includes microphone controls");
-  }
   for (const [directory, marker] of Object.entries(markers)) {
     if (!css.includes(`.${marker}`)) {
       failures.push(`the entry stylesheet is missing .${marker} (the ${directory} directory's CSS)`);

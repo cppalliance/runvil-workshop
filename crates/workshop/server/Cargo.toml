@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 futures-util.workspace = true
 # The server owns model selection, credentials, mounts and prompt parsing.
 # The turn loop delegates Plugin loading and calls to workshop-tools.
@@ -17,6 +18,7 @@ runvil-engine-types.workspace = true
 runvil-keys.workspace = true
 runvil-plugin.workspace = true
 runvil-prompt.workspace = true
+runvil-speech.workspace = true
 runvil-types.workspace = true
 runvil-vfs.workspace = true
 workshop-tools.workspace = true
@@ -59,6 +61,7 @@ test-fixtures = [
 ]
 
 [dev-dependencies]
+runvil-speech = { workspace = true, features = ["test-fixtures"] }
 workshop-server = { path = ".", features = ["test-fixtures"] }
 reqwest.workspace = true
 tempfile.workspace = true

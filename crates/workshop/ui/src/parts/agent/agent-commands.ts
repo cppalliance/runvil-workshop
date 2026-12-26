@@ -536,14 +536,13 @@ export function stopTurn(): void {
   }
 }
 
-/* Voice Input (Ctrl+Shift+Space): starts or ends a dictation take in the active chat.
+/** Voice Input (Ctrl+Shift+Space): starts or ends a dictation take in the active chat. */
 export function toggleVoiceInput(): void {
   const active = activeAgentPanel();
   if (active !== undefined) {
     handleOf(active)?.toggleVoiceInput();
   }
 }
-*/
 
 /** Ctrl+. and Ctrl+/ : the active chat's mode and model menus. */
 export function openModeMenu(): void {

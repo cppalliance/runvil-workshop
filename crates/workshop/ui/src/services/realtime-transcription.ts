@@ -5,7 +5,6 @@ import {
   HYPOTHESIS_INCLUDE,
   type RealtimeEvent,
 } from "./realtime-event-decoder";
-import { ReconnectBackoff } from "@workshop/platform/reconnect-backoff";
 
 /** Readiness of the browser's Realtime transcription connection. */
 export type RealtimeTranscriptionState = "connecting" | "ready" | "unavailable";
@@ -98,9 +97,9 @@ export class RealtimeTranscriptionService extends Disposable {
   private socket: RealtimeSocket | null = null;
   private disposed = false;
   private negotiatedHypotheses = false;
-  private currentState: RealtimeTranscriptionState = "connecting";
+  private currentState: RealtimeTranscriptionState = "unavailable";
   private currentGeneration: RealtimeSocketGeneration = 0;
-  private readonly backoff = new ReconnectBackoff();
+  private requestedUpdate = false;
 
   /** Fires when connection readiness changes. */
   readonly onState: ServiceEvent<RealtimeTranscriptionStateEvent> = this.stateEmitter.event;
@@ -111,7 +110,6 @@ export class RealtimeTranscriptionService extends Disposable {
 
   constructor(private readonly options: RealtimeTranscriptionOptions = {}) {
     super();
-    this.connect();
   }
 
   /** Current connection readiness. */
@@ -124,7 +122,7 @@ export class RealtimeTranscriptionService extends Disposable {
     return this.currentGeneration;
   }
 
-  /** Opens a fresh relay connection after a recoverable outage. */
+  /** Only a mic gesture may initiate model preparation, including retries. */
   connect(): void {
     if (this.disposed || this.socket !== null) {
       return;
@@ -138,7 +136,6 @@ export class RealtimeTranscriptionService extends Disposable {
     } catch {
       this.setState("unavailable", generation);
       this.reportError("connection_failed", "connection", null, generation);
-      this.scheduleReconnect();
       return;
     }
     this.socket = socket;
@@ -149,24 +146,14 @@ export class RealtimeTranscriptionService extends Disposable {
     };
     const onError = (): void => {
       if (this.socket === socket) {
-        this.socket = null;
-        this.resetConnectionState();
-        this.setState("unavailable", generation);
+        this.disconnect();
         this.reportError("connection_failed", "connection", null, generation);
-        socket.close();
-        this.scheduleReconnect();
       }
     };
     const onClose = (): void => {
-      if (this.socket !== socket) {
-        return;
-      }
-      this.socket = null;
-      this.resetConnectionState();
-      if (!this.disposed) {
-        this.setState("unavailable", generation);
+      if (this.socket === socket) {
+        this.disconnect();
         this.reportError("connection_closed", "connection", null, generation);
-        this.scheduleReconnect();
       }
     };
     if (socket.addEventListener !== undefined) {
@@ -178,6 +165,16 @@ export class RealtimeTranscriptionService extends Disposable {
       socket.onerror = onError;
       socket.onclose = onClose;
     }
+  }
+
+  /** Detach first so a late callback cannot complete a canceled handshake. */
+  disconnect(): void {
+    const socket = this.socket;
+    this.socket = null;
+    this.requestedUpdate = false;
+    this.negotiatedHypotheses = false;
+    this.setState("unavailable", this.currentGeneration);
+    socket?.close();
   }
 
   /** Appends one exact 24 kHz mono PCM16 block and returns its client event ID. */
@@ -203,10 +200,7 @@ export class RealtimeTranscriptionService extends Disposable {
       return;
     }
     this.disposed = true;
-    this.backoff.cancel();
-    const socket = this.socket;
-    this.socket = null;
-    socket?.close();
+    this.disconnect();
     super.dispose();
   }
 
@@ -223,7 +217,7 @@ export class RealtimeTranscriptionService extends Disposable {
       return;
     }
     const event = decodeRealtimeEvent(parsed);
-    if (event === null) {
+    if (event === null || (event.type === "session.updated" && !this.requestedUpdate)) {
       this.reportError("invalid_server_event", "session", null, generation);
       return;
     }
@@ -237,6 +231,7 @@ export class RealtimeTranscriptionService extends Disposable {
 
     switch (event.type) {
       case "session.created":
+        this.requestedUpdate = true;
         this.send({
           type: "session.update",
           session: {
@@ -259,7 +254,6 @@ export class RealtimeTranscriptionService extends Disposable {
         return;
       case "session.updated":
         this.negotiatedHypotheses = event.session.include[0] === HYPOTHESIS_INCLUDE;
-        this.backoff.reset();
         this.setState("ready", generation);
         return;
       case "input_audio_buffer.committed":
@@ -290,6 +284,7 @@ export class RealtimeTranscriptionService extends Disposable {
   private send(event: Record<string, unknown>): boolean {
     const socket = this.socket;
     if (socket === null || socket.readyState !== 1) {
+      this.disconnect();
       this.reportError("connection_unavailable");
       return false;
     }
@@ -297,6 +292,7 @@ export class RealtimeTranscriptionService extends Disposable {
       socket.send(JSON.stringify(event));
       return true;
     } catch {
+      this.disconnect();
       this.reportError("connection_failed");
       return false;
     }
@@ -312,17 +308,6 @@ export class RealtimeTranscriptionService extends Disposable {
     this.currentState = state;
     this.currentGeneration = generation;
     this.stateEmitter.fire({ state, generation });
-  }
-
-  private resetConnectionState(): void {
-    this.negotiatedHypotheses = false;
-  }
-
-  private scheduleReconnect(): void {
-    if (this.disposed || this.socket !== null) {
-      return;
-    }
-    this.backoff.schedule(() => this.connect());
   }
 
   private reportError(

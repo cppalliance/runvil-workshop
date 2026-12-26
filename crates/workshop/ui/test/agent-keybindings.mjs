@@ -12,7 +12,7 @@
 //   tabs, and while the editor's text is focused they stay Indent Line and
 //   Outdent Line instead of being swallowed; Ctrl+W closes one;
 //   Ctrl+. and Ctrl+/ open the composer's menus
-//   (Ctrl+/ beating Toggle Line Comment); Ctrl+Shift+Space stays free;
+//   (Ctrl+/ beating Toggle Line Comment); Ctrl+Shift+Space is Voice Input;
 //   and Shift+Tab is no chord at all, so it keeps moving focus backwards
 //   everywhere else.
 // - The commands: Open Chat hides the pane when the chat has focus and
@@ -338,12 +338,9 @@ async function press(key, { activeEditor, textFocus = false, shift = false, ctrl
     "Ctrl+/ in the editor is still Toggle Line Comment",
     (await press("/", { activeEditor: "editor", textFocus: true })).command === "editor.action.commentLine",
   );
-  const voice = await press("space", { activeEditor: "agent", shift: true });
-  check("Ctrl+Shift+Space stays free in chat", voice.command === null && !voice.consumed);
   check(
-    "Voice Input is not registered as a command or shortcut",
-    Commands.lookup("workbench.action.chat.toggleVoiceInput") === undefined &&
-      KeybindingsRegistry.lookupKeybinding("workbench.action.chat.toggleVoiceInput") === undefined,
+    "Ctrl+Shift+Space in a chat is Voice Input",
+    (await press("space", { activeEditor: "agent", shift: true })).command === "workbench.action.chat.toggleVoiceInput",
   );
   check(
     "Shift+Tab is no registered chord, so no control loses its way backwards",
@@ -381,7 +378,7 @@ check("the first chat's panel mounted, so its handle is live", typeof firstPanel
 // Spies stand in for what a live session reports.
 const spies = new Map();
 function spyOn(panel, state) {
-  const record = { focus: 0, cancels: 0, modeMenus: 0, modelMenus: 0, ...state };
+  const record = { focus: 0, cancels: 0, voice: 0, modeMenus: 0, modelMenus: 0, ...state };
   spies.set(panel, record);
   panel.focusInput = () => {
     record.focus += 1;
@@ -392,9 +389,9 @@ function spyOn(panel, state) {
     record.cancels += 1;
     return true;
   };
-  // panel.toggleVoiceInput = () => {
-  //   record.voice += 1;
-  // };
+  panel.toggleVoiceInput = () => {
+    record.voice += 1;
+  };
   panel.openModeMenu = () => {
     record.modeMenus += 1;
   };
@@ -405,15 +402,15 @@ function spyOn(panel, state) {
 }
 const firstSpy = spyOn(firstPanel, { hasFocus: false, empty: false });
 
-// Stop and the menus reach the active chat only.
+// Stop, voice, and the menus reach the active chat only.
 first.api.setActive();
 await Commands.execute("composer.cancelComposerStep");
-// await Commands.execute("workbench.action.chat.toggleVoiceInput");
+await Commands.execute("workbench.action.chat.toggleVoiceInput");
 await Commands.execute("composer.openModeMenu");
 await Commands.execute("composer.openModelMenu");
 check(
-  "Stop and both menus reach the active chat",
-  firstSpy.cancels === 1 && firstSpy.modeMenus === 1 && firstSpy.modelMenus === 1,
+  "Stop, Voice Input, and both menus reach the active chat",
+  firstSpy.cancels === 1 && firstSpy.voice === 1 && firstSpy.modeMenus === 1 && firstSpy.modelMenus === 1,
 );
 
 // Open Chat: focus in the chat hides the pane; without focus it reveals the pane and focuses the composer.

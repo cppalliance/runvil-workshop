@@ -36,12 +36,22 @@ pub(crate) fn classify_navigation(server: &Origin, target: &str) -> Navigation {
     }
 }
 
+/// Navigation lets the webview handle special schemes. Microphone access
+/// requires an actual Workshop page on this launch's exact listening port.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+pub(crate) fn allow_microphone(server: &Origin, page: &str, audio: bool, video: bool) -> bool {
+    audio
+        && !video
+        && Url::parse(page)
+            .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.origin() == *server)
+}
+
 #[cfg(test)]
 mod tests {
     use url::Url;
 
     use super::Navigation::{Allow, OpenExternally};
-    use super::{Navigation, classify_navigation};
+    use super::{Navigation, allow_microphone, classify_navigation};
 
     const SERVER: &str = "http://127.0.0.1:7910/";
 
@@ -111,6 +121,33 @@ mod tests {
         ("relative path", None, "/relative/path", Allow),
         ("empty target", None, "", Allow),
     ];
+
+    #[test]
+    fn microphone_requires_audio_only_on_the_workshop_origin() {
+        let server = Url::parse(SERVER).expect("Workshop URL").origin();
+        assert!(allow_microphone(
+            &server,
+            &format!("{SERVER}chat"),
+            true,
+            false
+        ));
+        for (audio, video) in [(true, true), (false, true), (false, false)] {
+            assert!(!allow_microphone(&server, SERVER, audio, video));
+        }
+        for page in [
+            "http://127.0.0.1:7911/",
+            "http://localhost:7910/",
+            "https://127.0.0.1:7910/",
+            "https://example.com/",
+            "blob:http://127.0.0.1:7910/object",
+            "about:blank",
+            "data:text/html,hi",
+            "/relative",
+            "",
+        ] {
+            assert!(!allow_microphone(&server, page, true, false), "{page}");
+        }
+    }
 
     #[test]
     fn navigation_classification_cases() {

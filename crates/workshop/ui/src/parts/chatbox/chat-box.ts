@@ -8,9 +8,13 @@
 // content: every edit re-measures scrollHeight and clamps it between the
 // skin's min/max height tokens.
 //
-// Send stays disabled until the box has text. While the agent generates,
-// the empty box shows Stop and the placeholder reads "Add a follow-up".
-// Typing a follow-up switches the button back to Send.
+// The action button is the mic while the box is empty and the agent idle,
+// the send arrow once there is text, and Stop over an empty box while the
+// agent generates (`action: "stop"`), where text in the box turns it back
+// into the send arrow for a follow-up; a recording mic keeps the button on
+// the mic so a second press can end the take. The agent mode picks the
+// fill of the send and stop states. While generating, the placeholder
+// reads "Add a follow-up".
 //
 // The component is isolated: props in (every one defaulted), events out
 // through one sink, an imperative handle for the owning part and for
@@ -34,8 +38,7 @@ import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { EditorState } from "@tiptap/pm/state";
 import { Disposable, type IDisposable, toDisposable } from "@workshop/platform/lifecycle";
-import { ICON_SEND, ICON_STOP_CIRCLE, ICON_WARNING } from "@workshop/look/icons";
-// import { ICON_MIC } from "@workshop/look/icons";
+import { ICON_MIC, ICON_SEND, ICON_STOP_CIRCLE, ICON_WARNING } from "@workshop/look/icons";
 import { renderChip } from "./chip-view";
 import {
   attrsFromChip,
@@ -44,7 +47,7 @@ import {
   MentionChip,
   MentionSuggestionPluginKey,
 } from "./mention-chip";
-// import { setTentativeMark, TentativeMark } from "./tentative-mark";
+import { setTentativeMark, TentativeMark } from "./tentative-mark";
 import { renderMentionTypeahead } from "./typeahead-popup";
 import type {
   ChatBoxDynamicProps,
@@ -135,16 +138,21 @@ type ResolvedDynamicProps = {
 };
 
 /** What the one round button is right now. */
-type ActionState = /* "mic" | */ "send" | "stop";
+type ActionState = "mic" | "send" | "stop";
 
+// The button's tooltip per state. A blocked mic reads as an idle one,
+// because the press is what names the blocker.
 const SEND_TITLE = "Send";
 const STOP_TITLE = "Stop (Ctrl+Shift+Backspace)";
-// const MIC_TITLE = "Voice Input (Ctrl+Shift+Space)";
-// const MIC_RECORDING_TITLE = "Stop recording";
+const MIC_TITLE = /Mac/.test(globalThis.navigator?.platform ?? "")
+  ? "Voice Input (Cmd+Shift+Space)"
+  : "Voice Input (Ctrl+Shift+Space)";
+const MIC_PREPARING_TITLE = "Cancel dictation startup";
+const MIC_RECORDING_TITLE = "Stop recording";
 
 /** The glyph per state: static strings from @workshop/look, never data. */
 const ACTION_ICON: Readonly<Record<ActionState, string>> = {
-  // mic: ICON_MIC,
+  mic: ICON_MIC,
   send: ICON_SEND,
   stop: ICON_STOP_CIRCLE,
 };
@@ -179,7 +187,8 @@ interface ErrorPopup {
  * dictation splices the transcript in through insertionContext and
  * replaceRange, puts a take's captured selection back through
  * restoreRange, parks the cursor at a take's end through setSelection,
- * and holds the box with setReadOnly. Offsets are ProseMirror positions.
+ * styles a take's tentative words through setTentativeRange, and holds
+ * the box with setReadOnly. Offsets are ProseMirror positions.
  */
 export class ChatBox extends Disposable implements ChatBoxHandle {
   /** The bar; append it where the composer belongs. */
@@ -206,7 +215,9 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
   // outlives the owner's gate must not leave the box editable against it.
   private takeReadOnly = false;
 
-  // Text and mention pills both enable Send.
+  // Whether the editor holds no text and no pill: an empty box shows the
+  // mic on the action button. Kept current by every transaction once the
+  // editor is mounted.
   private empty = true;
   private mounted = false;
   // The state the button currently draws, so a render swaps the glyph
@@ -220,7 +231,7 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
     this.dynamic = {
       editable: props.editable ?? true,
       action: props.action ?? "send",
-      // mic: props.mic ?? "idle",
+      mic: props.mic ?? "idle",
       mode: props.mode ?? "agent",
       error: props.error ?? null,
     };
@@ -240,7 +251,8 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
     this.strip.className = "ws-prompt-input__attachments";
     this.frame.appendChild(this.strip);
 
-    // One round button for Send and Stop.
+    // One round button is the mic, the send arrow, or Stop; renderAction
+    // paints whichever the state calls for.
     this.button = document.createElement("button");
     this.button.type = "button";
     this.button.className = "ws-agent-session__action";
@@ -321,7 +333,7 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
             minQueryLength: 0,
           },
         }),
-        // TentativeMark,
+        TentativeMark,
       ],
       content: props.content ?? "",
       editable: this.dynamic.editable,
@@ -367,7 +379,6 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
         this.syncEmpty();
       },
     });
-    /* Dictation port: handle Enter during a live take.
     // prosemirror-view drops keydown events for a non-editable editor
     // before any handleKeyDown prop runs (its editHandlers gate), so the
     // submit above never fires while a dictation take holds the box
@@ -385,7 +396,6 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
         }
       }
     });
-    */
     this._register(
       toDisposable(() => {
         this.editor.destroy();
@@ -453,10 +463,10 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
         this.editor.view.dispatch(this.editor.state.tr);
       }
     }
-    // if (props.mic !== undefined && props.mic !== this.dynamic.mic) {
-    //   this.dynamic.mic = props.mic;
-    //   actionChanged = true;
-    // }
+    if (props.mic !== undefined && props.mic !== this.dynamic.mic) {
+      this.dynamic.mic = props.mic;
+      actionChanged = true;
+    }
     if (props.mode !== undefined && props.mode !== this.dynamic.mode) {
       this.dynamic.mode = props.mode;
       actionChanged = true;
@@ -470,24 +480,29 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
     }
   }
 
+  /**
+   * What the one round button is: the mic while the box is empty, the send
+   * arrow once it has text, and Stop over an empty box while the agent
+   * generates. A recording mic stays the mic whatever the box holds, so its
+   * second press can end the take.
+   */
   private actionState(): ActionState {
-    /* Dictation port: a second press must end the take even after text arrives.
     if (this.dynamic.mic === "recording") {
       return "mic";
     }
     if (this.empty) {
       return this.dynamic.action === "stop" ? "stop" : "mic";
     }
-    */
-    return this.empty && this.dynamic.action === "stop" ? "stop" : "send";
+    return "send";
   }
 
+  /** The button's press: the mic presses, Stop stops, the send arrow sends. */
   private pressAction(): void {
     const state = this.actionState();
     switch (state) {
-      // case "mic":
-      //   this.onEvent({ type: "mic-press" });
-      //   return;
+      case "mic":
+        this.onEvent({ type: "mic-press" });
+        return;
       case "stop":
         this.onEvent({ type: "stop" });
         return;
@@ -501,11 +516,35 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
     }
   }
 
-  /** Enter and Send both allow a follow-up or a blocked send so the owner can explain it. */
+  /**
+   * The send button's press and the submitting Enter share this path:
+   * `idle` is silent, `stop` is silent over an empty box (Stop is the
+   * button's alone) and sends a follow-up once the box holds text, and
+   * both send states emit `send`, `send-blocked` included, so the owning
+   * part can name the blocker.
+   */
   private emitSend(): void {
-    if (this.empty || this.dynamic.action === "idle") {
-      return;
+    switch (this.dynamic.action) {
+      case "idle":
+        return;
+      case "stop":
+        if (!this.empty) {
+          this.sendContents();
+        }
+        return;
+      case "send":
+      case "send-blocked":
+        this.sendContents();
+        return;
+      default: {
+        const exhaustive: never = this.dynamic.action;
+        return exhaustive;
+      }
     }
+  }
+
+  /** Emits `send` with the box's text, pills, and attachments. */
+  private sendContents(): void {
     this.onEvent({
       type: "send",
       text: this.getText(),
@@ -549,33 +588,35 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
     this.frame.dataset["editable"] = String(effective);
   }
 
-  /** Stop stays enabled. A blocked Send still accepts a press to explain the blocker. */
+  /**
+   * Paints the round button for its current state. `data-state` names it
+   * (mic, send, or stop), `data-action`, `data-mic`, and `data-mode`
+   * mirror the props, and the glyph, name, and tooltip follow the state.
+   * Only the send arrow can be disabled: an idle agent with text in the
+   * box dims it, while the mic and Stop always answer a press.
+   */
   private renderAction(): void {
     const state = this.actionState();
-    const { action, mode } = this.dynamic;
+    const { action, mic, mode } = this.dynamic;
+    const recording = mic === "recording";
     const button = this.button;
     button.dataset["state"] = state;
     button.dataset["action"] = action;
-    button.dataset["mode"] = mode;
-    button.disabled = state === "send" && (this.empty || action === "idle");
-    button.setAttribute("aria-disabled", String(button.disabled || action === "send-blocked"));
-    /* Dictation port.
-    const { mic } = this.dynamic;
-    const recording = mic === "recording";
     button.dataset["mic"] = mic;
+    button.dataset["mode"] = mode;
     button.classList.toggle("ws-stt-mic--recording", recording);
     button.disabled = state === "send" && action === "idle";
     button.setAttribute("aria-disabled", String(state === "send" && action === "send-blocked"));
     if (state === "mic") {
-      button.setAttribute("aria-label", "Push to talk");
+      const preparing = mic === "preparing";
+      button.setAttribute("aria-label", preparing ? MIC_PREPARING_TITLE : "Push to talk");
       button.setAttribute("aria-pressed", String(recording));
-      button.title = recording ? MIC_RECORDING_TITLE : MIC_TITLE;
+      button.title = recording ? MIC_RECORDING_TITLE : preparing ? MIC_PREPARING_TITLE : MIC_TITLE;
     } else {
       button.removeAttribute("aria-pressed");
-    */
-    button.setAttribute("aria-label", state === "stop" ? "Stop" : "Send");
-    button.title = state === "stop" ? STOP_TITLE : SEND_TITLE;
-    // }
+      button.setAttribute("aria-label", state === "stop" ? "Stop" : "Send");
+      button.title = state === "stop" ? STOP_TITLE : SEND_TITLE;
+    }
     if (this.drawnState !== state) {
       this.drawnState = state;
       button.innerHTML = ACTION_ICON[state];
@@ -744,23 +785,27 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
       .run();
   }
 
-  /*
+  /**
    * Styles one dictation take's tentative words at ProseMirror positions,
    * or clears that take's styling when range is null. The text and the
    * undo history are untouched.
+   */
   setTentativeRange(
     takeId: number,
     range: { readonly from: number; readonly to: number } | null,
   ): void {
     this.editor.view.dispatch(setTentativeMark(this.editor.state.tr, takeId, range));
   }
-  */
 
-  /** An independent lock that composes with the editable prop. */
+  /**
+   * The dictation take's lock: non-editable plus the recording ring on
+   * the frame (`.ws-stt-input--recording`). Composes with the editable
+   * prop through the two flag fields.
+   */
   setReadOnly(readOnly: boolean): void {
     this.takeReadOnly = readOnly;
     this.renderEditable();
-    // this.frame.classList.toggle("ws-stt-input--recording", readOnly);
+    this.frame.classList.toggle("ws-stt-input--recording", readOnly);
   }
 
   /** Focuses the editor; a landed dictation final calls it. */

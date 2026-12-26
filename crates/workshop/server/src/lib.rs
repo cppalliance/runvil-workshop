@@ -11,7 +11,7 @@
 //! `/v1/models` catalog refresh, owns that socket's wire frames in
 //! `agents::wire`, builds each conversation's run over `workshop-agents`,
 //! the conversation layer, and keeps its history in memory), the `/ws` workshop socket in
-//! `workshop_socket` (the two sockets share `websocket`), the
+//! `workshop_socket`, local dictation at `/v1/realtime` in `speech`, the
 //! domain services (`workshop-status`,
 //! `workshop-menu`), and the vocabulary crates (`workshop-protocol`,
 //! `workshop-registry`, `workshop-support`) are assembled in `app`,
@@ -39,8 +39,8 @@
 //! - Every API route sits behind `cross_site::guard`, which refuses
 //!   cross-site requests and any `Host` that names a non-loopback
 //!   authority; `/health` and the UI assets stay outside it.
-//! - Both `/ws` and `/agents/ws` check the browser's `Origin` through
-//!   `cross_site::origin_allowed`.
+//! - Socket handlers check the browser's `Origin` through `cross_site::origin_allowed`.
+//!   Dictation also checks the exact Workshop origin before preparing `runvil-speech`.
 
 mod agents;
 mod app;
@@ -50,6 +50,7 @@ mod direct;
 mod error;
 mod prompts;
 mod serve;
+mod speech;
 mod websocket;
 mod workshop_socket;
 

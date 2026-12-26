@@ -13,7 +13,7 @@
 // (title, message, and Try again). A failed open retries the session;
 // a turn error retries the last message while the chat accepts input.
 //
-// The composer stays editable. Send answers a waiting agent or steers a
+// The composer stays editable until recording. Send answers a waiting agent or steers a
 // running turn. Stop cancels that turn. The status bar explains a blocked
 // send when the operator needs to pick a model.
 
@@ -23,8 +23,6 @@ import { Disposable, toDisposable } from "@workshop/platform/lifecycle";
 import type { AgentSessionService } from "../../services/agent-session";
 import type { ModelService } from "../../services/model-service";
 import { getServiceOrNull } from "@workshop/platform/service-registry";
-import type { StatusBar } from "@workshop/platform/status-bar";
-/* Dictation port.
 import {
   SpeechCaptureService,
   type SpeechCapturePresence,
@@ -32,7 +30,6 @@ import {
 import type { SttStatus } from "../../services/stt-status";
 import { openInZone } from "../layout/zones";
 import { setupStt, type SttHandle } from "../stt/stt";
-*/
 import { TOAST_STACK } from "../../services/toast-service";
 import { TEXT_CONTROL_SERVICE } from "@workshop/platform/text-control-service";
 import { AgentToolbar } from "./agent-toolbar";
@@ -47,14 +44,13 @@ const SESSION_LABEL = "Chat session";
 /** The toast a turn's Copy raises. */
 const COPIED_TOAST = "Message copied to clipboard";
 
-/* Dictation port: the panel capture names and reveals.
-export interface AgentSessionHost {
+/** The panel that the mic meter names and reveals during a take. */
+interface DictationPanel {
   // The panel's `instance` param; undefined for the boot-time singleton.
   readonly instance: string | undefined;
   // The panel's current tab title, read on every call.
   title(): string | undefined;
 }
-*/
 
 /** The error the popup shows: what the service folded, as the box takes it. */
 interface PopupError {
@@ -66,8 +62,8 @@ interface PopupError {
  * The session surface: the transcript feed over the chat box. The
  * toolbar (mode chip, model picker, context ring) mounts into the box's
  * controls slot only when the composition root threads a ModelService
- * through; a view built without one mounts none. The box is always
- * editable; send stays disabled until the agent first waits or works and
+ * through; a view built without one mounts none. Send stays disabled
+ * until the agent first waits or works and
  * again once its run ends, and a configured model service marks the send
  * action blocked until its selected model is available. A send hands
  * the operator's message to the service, clears the box on success, and
@@ -82,7 +78,7 @@ export class AgentSessionView extends Disposable {
   readonly chatBox: ChatBox;
   /** The transcript feed; its `element` is the scrolling region. */
   readonly transcript: TranscriptView;
-  // private readonly stt: SttHandle;
+  private readonly stt: SttHandle;
   private readonly toolbar: AgentToolbar | null = null;
   private popup: PopupError | null = null;
   private sessionRetry: (() => void) | null = null;
@@ -90,11 +86,10 @@ export class AgentSessionView extends Disposable {
 
   constructor(
     private readonly service: AgentSessionService,
-    // private readonly status: SttStatus,
-    private readonly status: Pick<StatusBar, "showLocal">,
+    private readonly status: SttStatus,
     private readonly modelService?: ModelService,
-    // speechCapture?: SpeechCaptureService,
-    // host?: AgentSessionHost,
+    speechCapture?: SpeechCaptureService,
+    panel?: DictationPanel,
   ) {
     super();
     this.sessionRun = service.run;
@@ -121,7 +116,6 @@ export class AgentSessionView extends Disposable {
     } = {
       placeholder: "Plan, Build, / for skills, @ for context",
       ariaLabel: "Message",
-      // mic: "idle",
     };
     if (modelService !== undefined) {
       this.toolbar = this._register(new AgentToolbar(modelService));
@@ -169,14 +163,14 @@ export class AgentSessionView extends Disposable {
     this._register(this.service.onError(() => this.showError()));
     this._register(
       this.service.onDidChangeSession(() => {
-        // A new session replays from index zero. Clear the previous error.
+        // The first acknowledgment belongs to this composer. A replacement
+        // must not inherit either a recording or a pending mic request.
         if (this.sessionRun !== this.service.run) {
-          // const replaced = this.sessionRun > 0;
+          if (this.sessionRun > 0) {
+            this.discardDictation();
+          }
           this.sessionRun = this.service.run;
           this.clearError();
-          // if (replaced) {
-          //   this.stt.discardIfRecording();
-          // }
         }
       }),
     );
@@ -186,7 +180,6 @@ export class AgentSessionView extends Disposable {
       this._register(this.modelService.onDidChangeModels(() => this.renderInputState()));
     }
 
-    /* Dictation port: setup opens a Realtime socket even before a press.
     // The dictation control over the box. Registered before the box so
     // disposal discards a live take while the editor still stands.
     // Production injects the composition root's capture service; isolated
@@ -194,12 +187,12 @@ export class AgentSessionView extends Disposable {
     const capture = speechCapture ?? new SpeechCaptureService();
     const presence: SpeechCapturePresence = {
       label: () => {
-        const title = host?.title() ?? SESSION_LABEL;
+        const title = panel?.title() ?? SESSION_LABEL;
         const agent = this.service.session?.agent;
         return agent === undefined ? title : `${title} (${agent})`;
       },
       reveal: () => {
-        const instance = host?.instance;
+        const instance = panel?.instance;
         openInZone("agent", instance === undefined ? {} : { instance });
       },
     };
@@ -214,7 +207,6 @@ export class AgentSessionView extends Disposable {
     // target), then driven by every change.
     chatBox.update({ mic: this.stt.state });
     this._register(this.stt.onState((state) => chatBox.update({ mic: state })));
-    */
     this.chatBox = this._register(chatBox);
 
     this.renderFeed();
@@ -226,9 +218,9 @@ export class AgentSessionView extends Disposable {
       case "send":
         this.submit();
         return;
-      // case "mic-press":
-      //   this.stt.press();
-      //   return;
+      case "mic-press":
+        this.stt.press();
+        return;
       case "retry":
         this.retry();
         return;
@@ -237,7 +229,7 @@ export class AgentSessionView extends Disposable {
         return;
       case "command":
       case "cancel":
-      // case "mic-release":
+      case "mic-release":
         // Not produced by the box in this configuration; reserved.
         return;
       default: {
@@ -261,7 +253,7 @@ export class AgentSessionView extends Disposable {
   }
 
   /**
-   * Maps the agent's state onto the box: always editable, the send action
+   * Maps the agent's state onto the box: independent of dictation, the send action
    * idle until the agent first waits or works and again once its run
    * ends, since its run takes no message then, and blocked (still
    * clickable, so the press can say why) while a configured model service
@@ -303,14 +295,14 @@ export class AgentSessionView extends Disposable {
     this.chatBox.focus();
   }
 
-  /*
-   * Voice Input (Ctrl+Shift+Space): the mic's press from the keyboard. The
-   * round button is the mic only over an empty box, so a take that starts
-   * or ends with text already in the box goes through here.
+  /** The keyboard toggle works over a draft too. */
   toggleVoiceInput(): void {
     this.stt.press();
   }
-  */
+
+  discardDictation(): void {
+    this.stt.discardIfRecording();
+  }
 
   /** Whether focus sits inside this view, composer or transcript. */
   hasFocus(): boolean {
@@ -404,6 +396,7 @@ export class AgentSessionView extends Disposable {
 
   private retry(): void {
     if (this.sessionRetry !== null) {
+      this.discardDictation();
       this.focusInput();
       this.sessionRetry();
       return;
@@ -412,7 +405,7 @@ export class AgentSessionView extends Disposable {
     if (text === null || !this.service.started || this.modelService?.chatReady === false) {
       return;
     }
-    // this.stt.discardIfRecording();
+    this.discardDictation();
     if (this.service.respond(text)) {
       this.transcript.forcePin();
       this.clearError();
@@ -442,8 +435,8 @@ export class AgentSessionView extends Disposable {
       );
       return;
     }
-    // Dictation port: read before discarding, which restores the pre-take text.
-    // this.stt.discardIfRecording();
+    // Read first: discarding a live take restores the pre-take text.
+    this.discardDictation();
     if (this.service.respond(text)) {
       this.chatBox.clear();
       this.transcript.forcePin();

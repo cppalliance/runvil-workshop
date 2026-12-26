@@ -47,6 +47,7 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
          runvil-keys = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-plugin = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-prompt = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-speech = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-types = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-vfs = {{ {GIT}, rev = \"{REV}\" }}\n\
          plugin-mcp = {{ package = \"plugin-mcp-client\", \
@@ -65,7 +66,7 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
 
 #[test]
 fn the_old_facade_client_and_bundled_mcp_are_rejected() {
-    for package in ["runvil", "harness-client", "plugin-mcp"] {
+    for package in ["runvil", "harness-client", "plugin-mcp", "speech-engine"] {
         let root = workspace(&format!(
             "[workspace.dependencies]\n\
              runvil-client = {{ {GIT}, rev = \"{REV}\" }}\n\
@@ -77,7 +78,7 @@ fn the_old_facade_client_and_bundled_mcp_are_rejected() {
             [format!(
                 "[workspace.dependencies] {package}: {package} comes from runvil-core; \
                  crates here may take only harness-plugin-loader, runvil-client, \
-                 runvil-engine-types, runvil-keys, runvil-plugin, runvil-prompt, runvil-types, \
+                 runvil-engine-types, runvil-keys, runvil-plugin, runvil-prompt, runvil-speech, runvil-types, \
                  and runvil-vfs from it"
             )]
         );

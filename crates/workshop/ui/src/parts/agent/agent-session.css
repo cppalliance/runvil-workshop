@@ -28,7 +28,8 @@
 
 /* --- The input affordance ------------------------------------------------ */
 
-/* The chat box owns the bar, frame, and Send/Stop button inside this card. */
+/* The card the chat box sits in. The bar itself, its frame, and its mic
+   and send buttons are the chat box's (chatbox/chat-box.css). */
 .ws-agent-session__outer {
   flex: none;
   padding-inline: var(--agent-outer-padding);

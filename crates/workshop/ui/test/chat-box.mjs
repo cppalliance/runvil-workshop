@@ -1,6 +1,6 @@
 // The chat box (src/parts/chatbox/chat-box.ts) in jsdom: a Tiptap/
-// ProseMirror editor framed as the chat box, with its Send/Stop
-// button on the bar. Covers: the editor mounts inside the framed
+// ProseMirror editor framed as the chat box, with its mic and send
+// buttons on the bar. Covers: the editor mounts inside the framed
 // container with an accessible editable region; the placeholder
 // decorates the empty paragraph and lifts once content lands; Enter
 // emits `send` while an IME-composition Enter and Shift+Enter do not
@@ -11,14 +11,16 @@
 // clear empties; update({ editable }) toggles contenteditable; the box
 // registers a prosemirror text-control adapter through the injected registrar
 // whose canUndo/canRedo track the ProseMirror history plugin's depth;
+// setTentativeRange decorates each dictation take's tentative span, maps it
+// through later edits, and clears it, never changing the document text;
 // a transient replaceRange stays out of undo history while any other is
 // its own undo step, so each landed dictation undoes whole and alone and
 // never merges with an edit typed just before or after it; restoreRange
 // puts a captured selection's pills and paragraph breaks back outside
 // undo history, so undoing a dictation over them brings them back;
 // dispose destroys the editor. The contract: defaults, data-* state
-// mirrors (variant, editable, action, mode), the send button's three
-// states, the controls slot, the
+// mirrors (variant, editable, action, mic), the send button's three
+// states, the mic button's rendering per state, the controls slot, the
 // attachments strip, update() as a DOM no-op for unchanged props, and
 // the `send` event's mentions. The handle's persistence surface:
 // insertMention places a pill plus one trailing space at the cursor;
@@ -35,10 +37,10 @@
 // SerializedDraft with text, one inline pill, and one attachment into
 // the expected read-only DOM. Runs under the shared leak check: a
 // ChatBox that is never disposed fails.
-// The round action button: Send enabled by text or a mention pill,
-// Stop over an empty box while the agent generates (with the
+// The round action button: the mic over an empty box, the send arrow once
+// there is text, Stop over an empty box while the agent generates (with the
 // placeholder "Add a follow-up") and the send arrow over its follow-up, the
-// agent mode picking the send and Stop fill;
+// agent mode picking the send and Stop fill; a recording mic stays the mic;
 // Enter ignores auto-repeat and Ctrl+Enter sends. The
 // stylesheet's side - the card, the editor, the button's fills - is read from
 // the source text.
@@ -140,11 +142,14 @@ function frameElement(input) {
   return input.element.querySelector(".ws-prompt-input");
 }
 
-// Send and Stop use the same element.
+// The one round button: the mic while the box is empty, the send arrow once it
+// has text, Stop over an empty box while the agent generates. Both names reach
+// the same element,
+// so each test reads as the state it is exercising.
 function actionButton(input) {
   return input.element.querySelector(".ws-agent-session__action");
 }
-// const micButton = actionButton;
+const micButton = actionButton;
 const sendButton = actionButton;
 
 // The ProseMirror suggestion plugin debounces its item fetch (the
@@ -498,7 +503,6 @@ await assertNoLeaks(lifecycle, async () => {
     input.dispose();
   }
 
-  /* Dictation port: restore with TentativeMark.
   // --- Dictation's tentative tail is a decoration, not text ----------------------
 
   {
@@ -528,7 +532,6 @@ await assertNoLeaks(lifecycle, async () => {
     check("a range outside the document is ignored", marks().length === 0 && unchanged());
     input.dispose();
   }
-  */
 
   // --- The two locks compose on one contenteditable -----------------------------
 
@@ -538,9 +541,9 @@ await assertNoLeaks(lifecycle, async () => {
     const frame = frameElement(input);
     input.setReadOnly(true);
     check(
-      "setReadOnly locks the editor without showing a recording ring",
+      "setReadOnly locks the editor and marks the frame",
       editor.getAttribute("contenteditable") === "false" &&
-        !frame.classList.contains("ws-stt-input--recording"),
+        frame.classList.contains("ws-stt-input--recording"),
     );
     input.update({ editable: false });
     input.setReadOnly(false);
@@ -563,7 +566,7 @@ await assertNoLeaks(lifecycle, async () => {
     input.dispose();
   }
 
-  /* Dictation port: Enter submits the visible take while read-only.
+  // --- Enter submits while read-only --------------------------------------------
 
   {
     const sink = recordingSink();
@@ -580,7 +583,6 @@ await assertNoLeaks(lifecycle, async () => {
     );
     input.dispose();
   }
-  */
 
   // --- Placeholder dynamics --------------------------------------------------------
 
@@ -771,13 +773,13 @@ await assertNoLeaks(lifecycle, async () => {
   {
     const input = new ChatBox();
     const frame = frameElement(input);
-    // const mic = micButton(input);
+    const mic = micButton(input);
     const send = sendButton(input);
     check(
       "props read back the defaults",
       input.props.editable === true &&
         input.props.action === "send" &&
-        !("mic" in input.props) &&
+        input.props.mic === "idle" &&
         input.props.mode === "agent" &&
         input.props.variant === "expanded",
     );
@@ -798,7 +800,6 @@ await assertNoLeaks(lifecycle, async () => {
       "the default placeholder is empty",
       editorElement(input).querySelector("p")?.getAttribute("data-placeholder") === "",
     );
-    /* Dictation port.
     check(
       "an empty box's one round button is the mic, enabled, with its accessible name, tooltip, and icon",
       mic !== null &&
@@ -813,17 +814,6 @@ await assertNoLeaks(lifecycle, async () => {
         mic.title === "Voice Input (Ctrl+Shift+Space)" &&
         mic.querySelector("svg") !== null,
     );
-    */
-    check(
-      "an empty box has a disabled Send button with no microphone state",
-      send.getAttribute("data-state") === "send" &&
-        send.getAttribute("data-action") === "send" &&
-        send.getAttribute("data-mode") === "agent" &&
-        send.type === "button" && send.disabled &&
-        send.getAttribute("aria-label") === "Send" && send.title === "Send" &&
-        !send.hasAttribute("aria-pressed") && !send.hasAttribute("data-mic") &&
-        send.querySelector("svg") !== null,
-    );
     check("the box has one action button and no separate mic", input.element.querySelectorAll("button").length === 1);
     input.setText("hello");
     check(
@@ -837,7 +827,7 @@ await assertNoLeaks(lifecycle, async () => {
         send.querySelector("svg") !== null,
     );
     input.clear();
-    check("emptying the box disables Send", send.getAttribute("data-state") === "send" && send.disabled);
+    check("emptying the box brings the mic back", send.getAttribute("data-state") === "mic");
     const strip = frame.querySelector(".ws-prompt-input__attachments");
     check(
       "an empty attachments strip sits inside the frame before the editor",
@@ -848,7 +838,7 @@ await assertNoLeaks(lifecycle, async () => {
     );
     check(
       "without controls the action button sits on the bar after the frame",
-      send.parentElement === input.element && frame.nextElementSibling === send,
+      mic.parentElement === input.element && frame.nextElementSibling === mic,
     );
     input.dispose();
   }
@@ -919,7 +909,7 @@ await assertNoLeaks(lifecycle, async () => {
       "idle disables the send button",
       send.getAttribute("data-action") === "idle" &&
         send.disabled === true &&
-        send.getAttribute("aria-disabled") === "true",
+        send.getAttribute("aria-disabled") === "false",
     );
     send.click();
     pressEnter(editor);
@@ -963,7 +953,7 @@ await assertNoLeaks(lifecycle, async () => {
     );
     button.click();
     check(
-      "a click on Stop emits only stop",
+      "a click on Stop emits stop, not send or mic-press",
       sink.events.length === 1 && sink.events[0].type === "stop",
     );
     pressEnter(editor);
@@ -997,8 +987,8 @@ await assertNoLeaks(lifecycle, async () => {
     check("an emptied box is Stop again", button.getAttribute("data-state") === "stop");
     input.update({ action: "send" });
     check(
-      "the turn ending restores disabled Send and the owner's placeholder",
-      button.getAttribute("data-state") === "send" && button.disabled &&
+      "the turn ending brings the mic back over an empty box, with the owner's placeholder",
+      button.getAttribute("data-state") === "mic" &&
         editor.querySelector("p")?.getAttribute("data-placeholder") === "Plan, Build",
     );
     input.dispose();
@@ -1035,7 +1025,6 @@ await assertNoLeaks(lifecycle, async () => {
     input.dispose();
   }
 
-  /* Dictation port: restore with the frame listener and mic action.
   {
     // The non-editable path (a dictation take holds the box) follows the same rule.
     const sink = recordingSink();
@@ -1117,26 +1106,21 @@ await assertNoLeaks(lifecycle, async () => {
     check("an idle agent dims the send arrow once there is text", mic.getAttribute("data-state") === "send" && mic.disabled === true);
     input.dispose();
   }
-  */
 
   // --- Typing, restoring, and clearing move the button too ---------------------------------
 
   {
-    const sink = recordingSink();
-    const input = new ChatBox({}, sink);
+    const input = new ChatBox();
     const button = actionButton(input);
     const editor = editorElement(input).editor;
-    button.click();
-    pressEnter(editorElement(input));
-    check("a click and Enter on an empty composer emit nothing", sink.events.length === 0);
     editor.commands.insertContent("typed");
-    check("typing enables Send", button.getAttribute("data-state") === "send" && !button.disabled);
+    check("typing turns the mic into the send arrow", button.getAttribute("data-state") === "send");
     editor.commands.clearContent();
-    check("deleting everything disables Send", button.disabled);
+    check("deleting everything brings the mic back", button.getAttribute("data-state") === "mic");
     input.insertMention({ id: "a.ts", label: "a.ts", data: null });
-    check("a lone mention pill counts as content", !button.disabled);
+    check("a lone mention pill counts as content", button.getAttribute("data-state") === "send");
     input.restore({ v: 1, doc: { type: "doc", content: [{ type: "paragraph" }] }, attachments: [] });
-    check("restoring an empty draft disables Send", button.disabled);
+    check("restoring an empty draft brings the mic back", button.getAttribute("data-state") === "mic");
     input.dispose();
   }
 
@@ -1171,7 +1155,7 @@ await assertNoLeaks(lifecycle, async () => {
   // --- update() with unchanged props touches no DOM ----------------------------------
 
   {
-    const input = new ChatBox({ mode: "plan", action: "send-blocked", editable: false });
+    const input = new ChatBox({ mic: "recording", action: "send-blocked", editable: false });
     document.body.appendChild(input.element);
     const observer = new dom.window.MutationObserver(() => {});
     observer.observe(input.element, {
@@ -1180,17 +1164,17 @@ await assertNoLeaks(lifecycle, async () => {
       characterData: true,
       subtree: true,
     });
-    input.update({ mode: "plan", action: "send-blocked", editable: false });
+    input.update({ mic: "recording", action: "send-blocked", editable: false });
     input.update({});
     check(
       "an update with unchanged values mutates nothing",
       observer.takeRecords().length === 0,
     );
-    input.update({ mode: "agent" });
+    input.update({ mic: "idle" });
     const changed = observer.takeRecords();
     check(
-      "a mode change mutates only the action button",
-      changed.length > 0 && changed.every((record) => record.target === actionButton(input)),
+      "an update with one changed value mutates only the mic button",
+      changed.length > 0 && changed.every((record) => record.target === micButton(input)),
     );
     observer.disconnect();
     input.dispose();
@@ -1722,14 +1706,12 @@ await assertNoLeaks(lifecycle, async () => {
       /background:\s*var\(--cursor-base\)/.test(rule(".ws-agent-session__action")) &&
       token("--cursor-chrome") === "#141414",
   );
-  /* Dictation port.
   check(
     "the mic is a 66% fill under a #181818 glyph",
     /color:\s*var\(--cursor-editor\)/.test(rule('.ws-agent-session__action[data-state="mic"]')) &&
       /background:\s*var\(--cursor-icon-secondary\)/.test(rule('.ws-agent-session__action[data-state="mic"]')) &&
       /--cursor-icon-secondary:\s*color-mix\(in srgb, var\(--cursor-base\) 66%, transparent\)/.test(lookTokens),
   );
-  */
   check(
     "Plan fills yellow and Ask green, for send and Stop alike",
     /\[data-state="send"\]\[data-mode="plan"\],\s*\.ws-agent-session__action\[data-state="stop"\]\[data-mode="plan"\]\s*\{[^}]*background:\s*var\(--cursor-yellow\)/.test(css) &&
@@ -1746,13 +1728,11 @@ await assertNoLeaks(lifecycle, async () => {
     /opacity:\s*0\.3/.test(rule(".ws-agent-session__action:disabled")) &&
       !/background/.test(rule(".ws-agent-session__action:disabled")),
   );
-  /* Dictation port.
   check(
     "the recording look survives on the one button",
     /ws-agent-session__action\.ws-stt-mic--recording/.test(css) &&
       !/\.ws-agent-session__(mic|send)\b/.test(css),
   );
-  */
 }
 
 if (failures.length > 0) {

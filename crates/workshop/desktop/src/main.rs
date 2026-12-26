@@ -18,14 +18,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 // The only unsafe module in the crate: the WebView2 COM surface that
-// reads real OS paths out of dropped File objects has no safe wrapper.
+// reads real OS paths out of dropped File objects and grants the microphone.
 #[cfg(target_os = "windows")]
 #[expect(unsafe_code, reason = "raw WebView2 COM has no safe wrapper")]
 mod bridge;
 mod config;
 mod drops;
-// #[cfg(target_os = "linux")]
-// mod linux_media;
+#[cfg(target_os = "linux")]
+mod linux_media;
 mod navigation;
 mod plugin;
 mod quit;
@@ -327,17 +327,15 @@ fn boot_and_open(app: &mut App) -> Result<(), Box<dyn Error>> {
     // An attach failure only degrades Explorer drops and the mic grant,
     // never the app.
     #[cfg(target_os = "windows")]
-    if let Err(error) = bridge::attach(&window) {
-        eprintln!("could not attach the WebView2 bridge; Explorer drops are unavailable: {error}");
+    if let Err(error) = bridge::attach(&window, url.origin()) {
+        eprintln!("could not attach the WebView2 drop and microphone handlers: {error}");
     }
-    /* Parked until the Core speech port.
     #[cfg(target_os = "linux")]
-    if let Err(error) = linux_media::grant_media_permissions(&window) {
+    if let Err(error) = linux_media::grant_media_permissions(&window, url.origin()) {
         eprintln!(
             "could not enable WebKitGTK media capture; the microphone is unavailable: {error}"
         );
     }
-    */
     // Decorations come off after construction, not at build time: the
     // Groupy-compatible title bar pattern proven by other Tauri apps.
     #[cfg(target_os = "windows")]

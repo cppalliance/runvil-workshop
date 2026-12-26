@@ -123,7 +123,7 @@ function openPanel(params, revealed = () => false, windowChats = {}, isVisible =
     remove: windowChats.remove ?? (() => false),
     closeIfOthers: windowChats.closeIfOthers ?? (() => false),
   };
-  const panel = new AgentPanel(undefined, undefined, revealed, chats);
+  const panel = new AgentPanel(undefined, undefined, undefined, revealed, chats);
   panel.init({
     params,
     api: {
@@ -774,13 +774,13 @@ await assertNoLeaks(lifecycle, async () => {
       panel.isEmpty() === false && focused === 1 && !panel.view.element.hidden,
     );
     let opened = 0;
-    // panel.view.toggleVoiceInput = () => (opened += 1);
+    panel.view.toggleVoiceInput = () => (opened += 1);
     panel.view.openModeMenu = () => (opened += 1);
     panel.view.openModelMenu = () => (opened += 1);
-    // panel.toggleVoiceInput();
+    panel.toggleVoiceInput();
     panel.openModeMenu();
     panel.openModelMenu();
-    check("the composer's mode and model menus remain available", opened === 2);
+    check("voice input and the composer's mode and model menus remain available", opened === 3);
     panel.element.remove();
     panel.dispose();
   }

@@ -108,18 +108,19 @@ export function textareaSttTarget(input: HTMLTextAreaElement): SttInputTarget {
 export type SttBlocker = () => string | null;
 
 /**
- * The mic's state as the owning part paints it. `recording` is this
+ * The mic's state as the owning part paints it. `preparing` covers
+ * negotiation and microphone permission, `recording` is this
  * surface's live take; `blocked` means another surface over the same
  * capture service holds the microphone; `idle` otherwise. Local recording
  * wins when both would hold.
  */
-export type SttMicState = "idle" | "recording" | "blocked";
+export type SttMicState = "idle" | "preparing" | "recording" | "blocked";
 
 /** The per-tab dictation control; dispose() discards a live take. */
 export interface SttHandle extends IDisposable {
   /**
-   * The mic toggle: starts a take when idle, stops the live one when
-   * recording, and names the blocker on the status bar when refused.
+   * The mic toggle: starts a take when idle, cancels preparation, stops a
+   * live recording, or names the blocker on the status bar when refused.
    */
   press(): void;
   /** The current mic state, for seeding the owning part's control. */

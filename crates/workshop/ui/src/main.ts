@@ -22,9 +22,8 @@ import { STATUS_BAR } from "@workshop/platform/status-bar";
 import { STATUS_INDICATORS } from "@workshop/platform/status-indicators";
 import { RECENT_FILES_STORE, RecentFilesStore } from "./services/recent-files-store";
 import { getService, registerService } from "@workshop/platform/service-registry";
-// Speech stays disconnected until the dictation port.
-// import { SpeechCaptureService, SPEECH_CAPTURE } from "./services/speech-capture";
-// import { STT_STATUS, type SttStatus } from "./services/stt-status";
+import { SpeechCaptureService, SPEECH_CAPTURE } from "./services/speech-capture";
+import { STT_STATUS, type SttStatus } from "./services/stt-status";
 import { TEXT_CONTROL_SERVICE } from "@workshop/platform/text-control-service";
 import { TOAST_STACK } from "./services/toast-service";
 import { toastCommandFailures } from "./services/command-failure-toasts";
@@ -36,7 +35,7 @@ import { CommandCenter } from "./parts/chrome/command-center";
 import { ClosedEditors } from "./parts/editor/closed-editors";
 import { EditorSettingsService } from "./parts/editor/editor-settings-service";
 import { ActivityIndicator } from "./parts/status/activity-indicator";
-// import { MicMeter } from "./parts/status/mic-meter";
+import { MicMeter } from "./parts/status/mic-meter";
 import { StatusBar } from "./parts/status/status-bar";
 import { UpdateView } from "./parts/chrome/update-view";
 import { setupWindowChrome } from "./parts/chrome/window-chrome";
@@ -217,7 +216,7 @@ disposables.add(
     modelService.applySelected(selected, chat_ready);
   }),
 );
-// const speechCapture = new SpeechCaptureService();
+const speechCapture = new SpeechCaptureService();
 
 // The composition root's services register into the service registry;
 // the lazy feature directories (the panels) resolve them from there when
@@ -226,7 +225,6 @@ disposables.add(
 registerService(STATUS_BAR, () => statusBar);
 registerService(STATUS_INDICATORS, () => statusBar);
 registerService(MODEL_SERVICE, () => modelService);
-/* Dictation port: restore capture and both indicators together.
 // The recording LED is the product's indicator, and dictation reaches it
 // and the bar's text through one port. Both register here, before the
 // layout restores: a restored agent panel resolving no port would fall
@@ -243,7 +241,6 @@ registerService(SPEECH_CAPTURE, () => speechCapture);
 // The mic meter stands left of the recording LED and follows the same
 // shared capture the dictation surfaces take turns owning.
 disposables.add(new MicMeter(statusBar, speechCapture));
-*/
 
 // The focus-tracking and editor-settings services resolve at boot so the
 // inputFocus/editorTextFocus/textInputFocus and config.editor.* context
@@ -345,7 +342,7 @@ const dock = createDockview(dockEl, {
   noPanelsOverlay: "emptyGroup",
 });
 disposables.add(dock);
-// disposables.add(speechCapture);
+disposables.add(speechCapture);
 disposables.add(initZones(dock));
 disposables.add(bindActiveEditorKey(dock));
 // Dockview first sizes itself from a resize callback that lands after this

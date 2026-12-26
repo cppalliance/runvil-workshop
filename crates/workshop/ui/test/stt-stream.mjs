@@ -151,6 +151,7 @@ await assertNoLeaks(lifecycle, async () => {
   try {
     const socket = new ScriptedSocket("/v1/realtime");
     const realtime = new RealtimeTranscriptionService({ socket: () => socket });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -234,6 +235,7 @@ await assertNoLeaks(lifecycle, async () => {
   try {
     const socket = new ScriptedSocket("/v1/realtime");
     const realtime = new RealtimeTranscriptionService({ socket: () => socket });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -353,6 +355,7 @@ await assertNoLeaks(lifecycle, async () => {
       eventId: () => `client_failure_${nextEventId++}`,
       socket: () => socket,
     });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -590,6 +593,7 @@ await assertNoLeaks(lifecycle, async () => {
       eventId: () => `client_overload_${nextEventId++}`,
       socket: () => socket,
     });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -734,6 +738,7 @@ await assertNoLeaks(lifecycle, async () => {
       eventId: () => `client_once_${nextEventId++}`,
       socket: () => socket,
     });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -818,6 +823,7 @@ await assertNoLeaks(lifecycle, async () => {
       eventId: () => "client_loss_update",
       socket: () => socket,
     });
+    realtime.connect();
     socket.open();
     socket.message(server.session_created);
     socket.message(server.session_updated);
@@ -901,6 +907,7 @@ await assertNoLeaks(lifecycle, async () => {
   try {
     const negotiated = (socket) => {
       const realtime = new RealtimeTranscriptionService({ socket: () => socket });
+      realtime.connect();
       socket.open();
       socket.message(server.session_created);
       socket.message(server.session_updated);
@@ -1020,8 +1027,10 @@ await assertNoLeaks(lifecycle, async () => {
   service.onEvent((value) => events.push(value));
   service.onError((value) => errors.push(value));
 
+  assert.equal(sockets.length, 0, "constructing the service leaves the server idle");
+  service.connect();
   assert.equal(sockets.length, 1);
-  assert.match(sockets[0].url, /\/v1\/realtime$/);
+  assert.equal(sockets[0].url, "ws://127.0.0.1:7910/v1/realtime");
   sockets[0].open();
   sockets[0].message(server.session_created);
   assert.deepEqual(
@@ -1031,7 +1040,10 @@ await assertNoLeaks(lifecycle, async () => {
   );
   sockets[0].message(server.session_updated);
   assert.equal(service.state, "ready");
-  assert.deepEqual(states, [{ state: "ready", generation: 1 }]);
+  assert.deepEqual(states, [
+    { state: "connecting", generation: 1 },
+    { state: "ready", generation: 1 },
+  ]);
 
   service.append(Uint8Array.from([0, 0, 1, 0, 255, 255]).buffer);
   service.commit();
@@ -1103,6 +1115,7 @@ await assertNoLeaks(lifecycle, async () => {
         .filter(({ code }) => code === "invalid_server_event")
         .map(({ generation }) => generation);
 
+    service.connect();
     for (const index of [0, 1]) {
       const socket = sockets[index];
       const generation = index + 1;
@@ -1134,7 +1147,9 @@ await assertNoLeaks(lifecycle, async () => {
       if (index === 0) {
         socket.close();
         mock.timers.tick(1_000);
-        assert.equal(sockets.length, 2, "the session reconnects");
+        assert.equal(sockets.length, 1);
+        service.connect();
+        assert.equal(sockets.length, 2, "the next request reconnects");
       }
     }
 
@@ -1159,6 +1174,7 @@ await assertNoLeaks(lifecycle, async () => {
   service.onEvent((value) => events.push(value));
   service.onError((value) => errors.push(value));
 
+  service.connect();
   sockets[0].open();
   sockets[0].message(server.session_created);
   sockets[0].message(server.session_updated);
@@ -1214,6 +1230,7 @@ await assertNoLeaks(lifecycle, async () => {
         include: [],
       },
     };
+    service.connect();
     sockets[0].open();
     sockets[0].message(server.session_created);
     sockets[0].message(fallbackSessionUpdated);
@@ -1232,6 +1249,7 @@ await assertNoLeaks(lifecycle, async () => {
 
     sockets[0].close();
     mock.timers.tick(1_000);
+    service.connect();
     assert.equal(sockets.length, 2, "the fallback session reconnects deterministically");
     sockets[1].open();
     sockets[1].message(server.session_created);
@@ -1379,12 +1397,14 @@ await assertNoLeaks(lifecycle, async () => {
     service.onEvent((value) => events.push(value));
     service.onError((value) => errors.push(value));
 
+    service.connect();
     sockets[0].open();
     sockets[0].message(server.session_created);
     sockets[0].message(server.session_updated);
     const firstAppend = service.append(new ArrayBuffer(2));
     sockets[0].close();
     mock.timers.tick(1_000);
+    service.connect();
     sockets[1].open();
     sockets[1].message(server.session_created);
     sockets[1].message(server.session_updated);
@@ -1412,6 +1432,7 @@ await assertNoLeaks(lifecycle, async () => {
     assert.deepEqual(
       states.map(({ state, generation }) => [state, generation]),
       [
+        ["connecting", 1],
         ["ready", 1],
         ["unavailable", 1],
         ["connecting", 2],
@@ -1430,52 +1451,25 @@ await assertNoLeaks(lifecycle, async () => {
   }
 });
 
-// The service's reconnect backoff captures Math.random when it is built, so a
-// source pinned only during construction holds every jittered wait at exactly
-// half the computed delay.
-function withLowerBoundJitter(construct) {
-  const realRandom = Math.random;
-  Math.random = () => 0;
-  try {
-    return construct();
-  } finally {
-    Math.random = realRandom;
-  }
-}
-
 await assertNoLeaks(lifecycle, async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     let attempts = 0;
-    const service = withLowerBoundJitter(() => new RealtimeTranscriptionService({
+    const service = new RealtimeTranscriptionService({
       socket: () => {
         attempts += 1;
         throw new Error("speech service is still starting");
       },
-    }));
+    });
 
+    service.connect();
     assert.equal(service.state, "unavailable");
     assert.equal(attempts, 1);
-    const schedule = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000];
-    for (const [index, delay] of schedule.entries()) {
-      const wait = delay / 2;
-      mock.timers.tick(wait - 1);
-      assert.equal(
-        attempts,
-        index + 1,
-        `retry ${index + 1} does not run before half its ${delay} ms delay`,
-      );
-      mock.timers.tick(1);
-      assert.equal(
-        attempts,
-        index + 2,
-        `retry ${index + 1} runs at half its ${delay} ms delay`,
-      );
-    }
-
+    mock.timers.tick(120_000);
+    assert.equal(attempts, 1, "a failed gesture never retries on a timer");
     service.dispose();
-    mock.timers.tick(30_000);
-    assert.equal(attempts, 8, "disposal cancels the pending capped retry");
+    service.connect();
+    assert.equal(attempts, 1, "a disposed service stays offline");
   } finally {
     mock.timers.reset();
   }
@@ -1486,7 +1480,7 @@ await assertNoLeaks(lifecycle, async () => {
   try {
     const sockets = [];
     let attempts = 0;
-    const service = withLowerBoundJitter(() => new RealtimeTranscriptionService({
+    const service = new RealtimeTranscriptionService({
       socket: (url) => {
         attempts += 1;
         if (attempts === 1) {
@@ -1496,24 +1490,22 @@ await assertNoLeaks(lifecycle, async () => {
         sockets.push(socket);
         return socket;
       },
-    }));
+    });
 
-    mock.timers.tick(1000);
-    assert.equal(attempts, 2, "an initial failure reconnects without another mic click");
+    service.connect();
+    service.connect();
+    service.connect();
+    assert.equal(attempts, 2, "an explicit retry opens exactly one fresh socket");
     sockets[0].open();
     sockets[0].message(server.session_created);
     sockets[0].message(server.session_updated);
     assert.equal(service.state, "ready");
 
     sockets[0].close();
-    mock.timers.tick(499);
-    assert.equal(
-      attempts,
-      2,
-      "readiness resets the reconnect delay to one second, a 500 ms wait at the lower jitter bound",
-    );
-    mock.timers.tick(1);
-    assert.equal(attempts, 3, "an established connection reconnects on the reset delay");
+    mock.timers.tick(120_000);
+    assert.equal(attempts, 2, "an established connection stays closed until another press");
+    service.connect();
+    assert.equal(attempts, 3);
     const racing = sockets[1];
     service.dispose();
     racing.dispatch("close", {});

@@ -33,7 +33,8 @@ const SEAMS = [
   {
     name: "__serviceRegistrations",
     read: true,
-    callSite: /([\w$]+)\.get\([\w$]+\);if\([\w$]+===void 0\)throw new Error\(`no service registered for/,
+    // Cargo's debug bundle retains whitespace that the UI production build drops.
+    callSite: /([\w$]+)\.get\([\w$]+\);\s*if\s*\([\w$]+\s*===\s*(?:void 0|undefined)\)\s*\{?\s*throw new Error\(`no service registered for/,
   },
 ];
 
@@ -51,11 +52,11 @@ function seamExport(seam, variable) {
  * seams may share one. Idempotent: dist is not rebuilt between test runs,
  * so a previous run's appended exports may already be there.
  */
-export async function attachSeams() {
+export async function attachSeams(directory = distDir) {
   const found = {};
-  const distScripts = (await readdir(distDir, { recursive: true }))
+  const distScripts = (await readdir(directory, { recursive: true }))
     .filter((name) => name.endsWith(".js"))
-    .map((name) => path.join(distDir, name));
+    .map((name) => path.join(directory, name));
   for (const scriptPath of distScripts) {
     const source = await readFile(scriptPath, "utf8");
     const exports = [];

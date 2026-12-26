@@ -1,9 +1,10 @@
-// Exercise the bundled composer with the browser audio APIs available.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { bootWorkbench } from "./helpers/boot.mjs";
 
-await bootWorkbench("typed chat sends and stops without activating speech", async (ctx) => {
-  const { agentPanel, agentsSocket, emitAgent, registeredServiceIds, sttSockets, mediaRequests, window } = ctx;
+async function readyChat(ctx) {
+  const { agentPanel, agentsSocket, emitAgent, registeredServiceIds, sttSockets, mediaRequests } = ctx;
   const socket = agentsSocket();
   if (socket.readyState !== ctx.FakeWebSocket.OPEN) {
     await new Promise((resolve) => socket.addEventListener("open", resolve));
@@ -15,21 +16,21 @@ await bootWorkbench("typed chat sends and stops without activating speech", asyn
     event: { kind: "awaiting_input", section: "chat", turn: 0, content: "" },
   });
 
-  assert.equal(registeredServiceIds().includes("workshop.speechCapture"), false);
-  assert.equal(registeredServiceIds().includes("workshop.sttStatus"), false);
-  assert.equal(agentPanel.querySelector(".ws-stt-live, [data-mic], [aria-label='Push to talk']"), null);
+  assert.ok(registeredServiceIds().includes("workshop.speechCapture"));
+  assert.ok(registeredServiceIds().includes("workshop.sttStatus"));
+  assert.ok(agentPanel.querySelector(".ws-stt-live"));
   const input = agentPanel.querySelector(".ws-prompt-input__editor");
   const action = agentPanel.querySelector(".ws-agent-session__action");
-  assert.equal(action.getAttribute("aria-label"), "Send");
-  assert.equal(action.disabled, true);
-  action.click();
-  const shortcut = () => input.dispatchEvent(new window.KeyboardEvent("keydown", {
-    key: " ", code: "Space", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
-  }));
-  assert.equal(shortcut(), true, "the empty composer leaves Ctrl+Shift+Space unclaimed");
+  assert.equal(action.getAttribute("aria-label"), "Push to talk");
+  assert.equal(sttSockets().length, 0);
+  assert.equal(mediaRequests.length, 0);
+  return { input, action, socket };
+}
+
+function sendAndStop({ input, action, socket }) {
   input.editor.commands.insertContent("typed message");
-  assert.equal(shortcut(), true, "a draft leaves Ctrl+Shift+Space unclaimed");
   assert.equal(action.disabled, false);
+  assert.equal(action.getAttribute("aria-label"), "Send");
   const sentBefore = socket.sent.length;
   action.click();
   assert.equal(input.textContent, "");
@@ -39,17 +40,12 @@ await bootWorkbench("typed chat sends and stops without activating speech", asyn
     { type: "input_response", text: "typed message" },
     { type: "cancel" },
   ]);
-  assert.equal(action.getAttribute("aria-label"), "Send");
-  assert.equal(action.disabled, true);
-  await ctx.sleep(0);
-  assert.equal(sttSockets().length, 0, "chat opened a Realtime socket");
-  assert.equal(mediaRequests.length, 0, "chat requested microphone access");
-});
+  assert.equal(action.getAttribute("aria-label"), "Push to talk");
+  assert.equal(action.disabled, false);
+}
 
-/* Restore these integration scenarios with the dictation port.
 // Dictation on the booted workbench: the mic mounts on the agent session's
-// input, negotiates the Realtime hypothesis extension, names a missing
-// wait on the real status bar, lights the real recording LED for a live
+// input, negotiates the Realtime hypothesis extension, lights the real recording LED for a live
 // take, and dims it when the Realtime socket drops. The composition root
 // owns the recording LED and hands it to dictation through STT_STATUS
 // (src/services/stt-status.ts), registered before the layout boots: an
@@ -63,10 +59,6 @@ await bootWorkbench("typed chat sends and stops without activating speech", asyn
 // bootWorkbench exits the process, so each scenario boots in its own child
 // process; run without arguments this file drives them all and fails if
 // any does. Run: node test/agent-stt-boot.mjs (after `npm run build`).
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { bootWorkbench } from "./helpers/boot.mjs";
-
 const LIT = "status-bar__led--red";
 
 // A v5 layout envelope as buildLayoutEnvelope writes it (tree left, agent
@@ -111,7 +103,7 @@ async function poll(sleep, probe) {
 }
 
 // Clicks `mic` and waits for the shared production capture service to
-// report recording on the already-negotiated Realtime socket: answers
+// negotiate Realtime and report recording: answers
 // that socket once the recording LED is lit, or null when it never lights.
 async function startTake({ recEl, sttSockets, sleep }, mic) {
   mic.click();
@@ -149,6 +141,68 @@ async function closePanel({ document, sleep, failures }, panel, mic, where) {
 }
 
 const scenarios = {
+  typed: () =>
+    bootWorkbench("typed chat sends and stops without activating speech", async (ctx) => {
+      sendAndStop(await readyChat(ctx));
+      await ctx.sleep(0);
+      assert.equal(ctx.sttSockets().length, 0);
+      assert.equal(ctx.mediaRequests.length, 0);
+    }),
+
+  mac: () => {
+    // This scenario boots in its own process. Resolve ctrlcmd as the
+    // desktop app does on macOS, before the command registry is built.
+    Object.defineProperty(globalThis.navigator, "platform", { value: "MacIntel" });
+    return bootWorkbench("Cmd+Shift+Space toggles voice while Stop stays available", async (ctx) => {
+      const { input, action, socket } = await readyChat(ctx);
+      ctx.resolveService("workshop.dock").getPanel("agent").api.setActive();
+      assert.match(action.title, /Cmd\+Shift\+Space/);
+      input.editor.commands.insertContent("work");
+      action.click();
+      const shortcut = () => input.dispatchEvent(new ctx.window.KeyboardEvent("keydown", {
+        key: " ", code: "Space", metaKey: true, shiftKey: true, bubbles: true, cancelable: true,
+      }));
+      assert.equal(shortcut(), false);
+      assert.equal(action.dataset.mic, "preparing");
+      assert.equal(action.getAttribute("aria-label"), "Stop");
+      action.click();
+      assert.deepEqual(JSON.parse(socket.sent.at(-1)), { type: "cancel" });
+      assert.equal(shortcut(), false);
+      assert.equal(action.dataset.mic, "idle");
+      assert.equal(ctx.sttSockets()[0].readyState, ctx.FakeWebSocket.CLOSED);
+      assert.equal(ctx.mediaRequests.length, 0);
+    });
+  },
+
+  preparing: () =>
+    bootWorkbench("typing, Send and Stop remain available during model preparation", async (ctx) => {
+      const chat = await readyChat(ctx);
+      ctx.resolveService("workshop.dock").getPanel("agent").api.setActive();
+      chat.input.focus();
+      const shortcut = () => chat.input.dispatchEvent(new ctx.window.KeyboardEvent("keydown", {
+        key: " ", code: "Space", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+      }));
+      assert.equal(shortcut(), false, "the active chat claims the voice shortcut");
+      assert.equal(ctx.sttSockets().length, 1);
+      const pending = ctx.sttSockets()[0];
+      assert.equal(chat.action.dataset.mic, "preparing");
+      assert.equal(chat.input.getAttribute("contenteditable"), "true");
+      ctx.emitStatus({ label: "Downloading model", description: "1 of 2", busy: true });
+      assert.equal(ctx.barberpoleEl.hidden, false);
+      assert.equal(ctx.recEl.classList.contains(LIT), false);
+      sendAndStop(chat);
+      assert.equal(pending.readyState, ctx.FakeWebSocket.CLOSED);
+      await ctx.sleep(10);
+      assert.equal(ctx.mediaRequests.length, 0);
+      assert.equal(ctx.sttSockets().length, 1);
+      chat.input.editor.commands.insertContent("draft");
+      assert.equal(shortcut(), false, "the voice shortcut works over a draft");
+      assert.equal(chat.action.dataset.state, "send");
+      assert.equal(shortcut(), false, "the shortcut cancels preparation over a draft");
+      assert.equal(ctx.sttSockets().at(-1).readyState, ctx.FakeWebSocket.CLOSED);
+      assert.equal(chat.input.textContent, "draft");
+    }),
+
   // The default layout's agent session: the full dictation path.
   wired: () =>
     bootWorkbench("dictation is wired into the booted agent session", async (ctx) => {
@@ -165,8 +219,9 @@ const scenarios = {
       if (recEl.classList.contains(LIT)) {
         failures.push("the recording LED must start dark");
       }
-      // Realtime negotiation resolves a tick after mount.
       await sleep(20);
+      assert.equal(ctx.sttSockets().length, 0);
+      assert.equal(ctx.mediaRequests.length, 0);
 
       // The mic needs no wait from the agent; the take lights the real
       // recording LED.
@@ -239,9 +294,9 @@ const scenarios = {
         failures.push("closing the New Agent tab did not unmount its input form");
         return;
       }
-      if (await startTake(ctx, mic)) {
-        failures.push("a click on the closed tab's detached mic started a take");
-      }
+      const before = ctx.sttSockets().length;
+      mic.click();
+      assert.equal(ctx.sttSockets().length, before);
     }),
 
   // An agent panel restored from the workspace's saved layout: its
@@ -435,4 +490,3 @@ if (scenarioFlag) {
   }
   process.exit(failed === 0 ? 0 : 1);
 }
-*/

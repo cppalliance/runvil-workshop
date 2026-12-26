@@ -55,7 +55,7 @@ export interface SpeechCaptureSession {
 /** Injectable browser-audio boundary used by the DOM-free capture service. */
 export interface SpeechCaptureBackend {
   /** Opens a 24 kHz mono PCM16 capture graph. */
-  open(emitAudio: (chunk: ArrayBuffer) => void): Promise<SpeechCaptureSession>;
+  open(emitAudio: (chunk: ArrayBuffer) => void, signal?: AbortSignal): Promise<SpeechCaptureSession>;
 }
 
 type OpenFailureKind = "permission" | "device" | "start";
@@ -178,7 +178,7 @@ class BrowserSpeechCaptureSession implements SpeechCaptureSession {
 
 function browserBackend(): SpeechCaptureBackend {
   return {
-    async open(emitAudio): Promise<SpeechCaptureSession> {
+    async open(emitAudio, signal): Promise<SpeechCaptureSession> {
       if (
         typeof navigator === "undefined" ||
         !navigator.mediaDevices?.getUserMedia ||
@@ -205,7 +205,16 @@ function browserBackend(): SpeechCaptureBackend {
       let context: AudioContext | null = null;
       let source: MediaStreamAudioSourceNode | null = null;
       let node: AudioWorkletNode | null = null;
+      // getUserMedia cannot be canceled. Stop a late grant before building
+      // the graph, and release tracks even if a worklet or resume stalls.
+      const stopTracks = (): void => {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+      };
+      signal?.addEventListener("abort", stopTracks);
       try {
+        signal?.throwIfAborted();
         context = new AudioContext({ sampleRate: OUTPUT_SAMPLE_RATE });
         if (context.sampleRate !== OUTPUT_SAMPLE_RATE) {
           throw new Error(
@@ -213,6 +222,7 @@ function browserBackend(): SpeechCaptureBackend {
           );
         }
         await context.audioWorklet.addModule("/pcm-worklet.js");
+        signal?.throwIfAborted();
         source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, "pcm16-capture");
         const session = new BrowserSpeechCaptureSession(
@@ -229,14 +239,14 @@ function browserBackend(): SpeechCaptureBackend {
       } catch (error) {
         node?.disconnect();
         source?.disconnect();
-        for (const track of stream.getTracks()) {
-          track.stop();
-        }
+        stopTracks();
         if (context !== null) {
           // Preserve the graph-start error even when best-effort cleanup also fails.
           await context.close().catch(() => {});
         }
         throw openFailure("start", error);
+      } finally {
+        signal?.removeEventListener("abort", stopTracks);
       }
     },
   };
@@ -319,31 +329,50 @@ export class SpeechCaptureService extends Disposable {
    * flush, but the closing window is a transient, not another window's take.
    * Only a successful start records `presence`.
    */
-  async start(owner: symbol, presence: SpeechCapturePresence): Promise<SpeechCaptureOutcome> {
+  async start(
+    owner: symbol,
+    presence: SpeechCapturePresence,
+    signal?: AbortSignal,
+  ): Promise<SpeechCaptureOutcome> {
     if (this.phase === "recording" && this.currentOwner !== owner) {
       return failure("busy", new Error("speech capture is held by another owner"));
     }
-    if (this.disposed || this.phase !== "idle") {
+    if (this.disposed || this.phase !== "idle" || signal?.aborted) {
       return failure("start-failed", new Error("speech capture is already active"));
     }
     this.phase = "starting";
+    // A newer gesture can start immediately even if the browser has left
+    // the old permission prompt unanswered. Its eventual result is stale.
+    const cancel = (): void => {
+      this.phase = "idle";
+    };
+    signal?.addEventListener("abort", cancel);
+    let session: SpeechCaptureSession;
     try {
-      const session = await this.backend.open((chunk) => {
+      session = await this.backend.open((chunk) => {
+        if (signal?.aborted) {
+          return;
+        }
         this.audio.fire(chunk);
         this.level.fire(chunkLevel(chunk));
-      });
-      if (this.disposed) {
-        session.dispose();
-        return failure("start-failed", new Error("speech capture was disposed while starting"));
-      }
-      this.session = session;
-      this.phase = "recording";
-      this.setOwner(owner, presence);
-      return { ok: true, kind: "started" };
+      }, signal);
     } catch (error) {
-      this.phase = "idle";
+      if (!signal?.aborted) {
+        this.phase = "idle";
+      }
       return startFailure(error);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
     }
+    if (this.disposed || signal?.aborted) {
+      session.dispose();
+      const reason = this.disposed ? "disposed" : "canceled";
+      return failure("start-failed", new Error(`speech capture was ${reason} while starting`));
+    }
+    this.session = session;
+    this.phase = "recording";
+    this.setOwner(owner, presence);
+    return { ok: true, kind: "started" };
   }
 
   /**

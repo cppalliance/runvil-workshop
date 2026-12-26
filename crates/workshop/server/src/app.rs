@@ -29,7 +29,7 @@ use crate::agents::{self, AgentSessions};
 use crate::direct::Direct;
 use crate::websocket::SocketState;
 use crate::workshop_socket;
-use crate::{assets, cross_site, prompts};
+use crate::{assets, cross_site, prompts, speech};
 
 /// Shared subsystem registry and its registration guards.
 #[derive(Debug, Clone)]
@@ -259,6 +259,9 @@ pub(crate) fn compose(
     }
 
     registrations.hold(workshop_socket::register(&registry, &socket_state));
+    for guard in speech::register(&registry, &socket_state, state_dir.join("speech")) {
+        registrations.hold(guard);
+    }
 
     // The boot contract: every subsystem's handle set is present before
     // state is shared, so a missing contribution fails here, naming the
@@ -298,7 +301,7 @@ async fn health() -> impl IntoResponse {
     )
 }
 
-/// Compose the local HTTP API, the two sockets, UI assets, and readiness probe.
+/// Compose the local HTTP API, sockets, UI assets, and readiness probe.
 pub fn router(state: AppState) -> Router {
     let registrars = state.registry().routes();
     let mut api = with_deadline(prompts::routes(), DEFAULT_DEADLINE);

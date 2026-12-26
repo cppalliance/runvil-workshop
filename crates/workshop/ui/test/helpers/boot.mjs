@@ -19,7 +19,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
-import { attachSeams, distDir } from "./bundle-seams.mjs";
+import { attachSeams, distDir as defaultDistDir } from "./bundle-seams.mjs";
 import { assertNoLeaks } from "./leak-check.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,14 +78,18 @@ function uiStateOptions(uiState = {}) {
  * `options.dockSize` ({ width, height }) gives #dock that client size
  * before the entry evaluates; without it jsdom reports zero and the dock
  * boots unsized.
+ * The server's speech test supplies a private bundle copy (`distDir`) and
+ * `realtimeOrigin` to open a real same-origin socket for dictation only.
  * This function never returns: it prints the verdict and exits the process,
  * because pending app timers (the status-bar LED pulse, reconnect backoffs)
  * outlive the assertions.
  */
 export async function bootWorkbench(name, run, options = {}) {
   const uiState = uiStateOptions(options.uiState);
+  const distDir = options.distDir ?? defaultDistDir;
   const html = await readFile(path.join(distDir, "index.html"), "utf8");
-  const dom = new JSDOM(html, { url: "http://127.0.0.1:7910/", pretendToBeVisual: true });
+  const url = options.realtimeOrigin ?? "http://127.0.0.1:7910/";
+  const dom = new JSDOM(html, { url, pretendToBeVisual: true });
   const { window } = dom;
 
   // jsdom lacks layout APIs the panels touch; no-op stubs are enough because
@@ -153,11 +157,17 @@ export async function bootWorkbench(name, run, options = {}) {
     static CLOSING = 2;
     static CLOSED = 3;
     constructor(url) {
+      if (options.realtimeOrigin && url.endsWith("/v1/realtime")) {
+        const socket = new window.WebSocket(url);
+        sockets.push(socket);
+        return socket;
+      }
       this.url = url;
       this.readyState = FakeWebSocket.CONNECTING;
       this.sent = [];
       sockets.push(this);
       setTimeout(() => {
+        if (this.readyState === FakeWebSocket.CLOSED) return;
         this.readyState = FakeWebSocket.OPEN;
         this.onopen?.();
         if (this.url.endsWith("/v1/realtime")) {
@@ -225,6 +235,7 @@ export async function bootWorkbench(name, run, options = {}) {
       return Promise.resolve();
     }
   }
+  let microphonePort;
   class FakeAudioWorkletNode {
     constructor() {
       this.port = {
@@ -235,6 +246,7 @@ export async function bootWorkbench(name, run, options = {}) {
           }
         },
       };
+      microphonePort = this.port;
     }
     connect() {}
     disconnect() {}
@@ -314,7 +326,9 @@ export async function bootWorkbench(name, run, options = {}) {
   // them - but events the bundle dispatches into the jsdom document must be
   // jsdom-realm instances: jsdom's dispatchEvent rejects Node's Event with
   // "parameter 1 is not of type 'Event'".
-  globalThis.Event = window.Event;
+  // jsdom's real WebSocket uses undici, whose EventTarget requires Node's
+  // own Event when it dispatches the opening handshake.
+  if (!options.realtimeOrigin) globalThis.Event = window.Event;
   globalThis.CustomEvent = window.CustomEvent;
   globalThis.window = window;
   globalThis.document = window.document;
@@ -322,7 +336,7 @@ export async function bootWorkbench(name, run, options = {}) {
   // The bundle's test-only seams (the disposable tracker, the service
   // observer) are tree-shaken out of the entry; bundle-seams.mjs reattaches
   // them as appended exports and answers the chunk path holding each.
-  const seams = await attachSeams();
+  const seams = await attachSeams(distDir);
   // The service observer must be live before the entry evaluates: the
   // resolutions it records happen during boot itself. Importing the seam's
   // chunk first evaluates only that shared chunk (the registry and its
@@ -476,6 +490,7 @@ export async function bootWorkbench(name, run, options = {}) {
     agentsSocket,
     sttSockets,
     mediaRequests,
+    emitPcm: (data) => microphonePort.onmessage({ data }),
     emitAgent,
     agentPanel,
     statusBar,

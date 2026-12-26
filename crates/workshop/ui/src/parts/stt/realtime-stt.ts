@@ -23,6 +23,11 @@ import {
 } from "../take/take-registry";
 
 const BUSY_LABEL = "Dictation is active in another window";
+const PREPARATION_FAILED = "Dictation could not start. Press the microphone to retry.";
+
+// One pending gesture per shared microphone. A newer gesture supersedes a
+// pending request, but a live recording belongs exclusively to its owner.
+const preparations = new WeakMap<SpeechCaptureService, () => void>();
 
 function captureFailureLabel(failure: SpeechCaptureFailure): string {
   if (failure.kind === "permission-denied") {
@@ -87,19 +92,21 @@ export function setupStt(
     }).state;
   }
   let pendingCaptureStop: Promise<SpeechCaptureOutcome> | null = null;
+  let pending: AbortController | null = null;
   let captureGeneration = realtime.generation;
   let disposed = false;
 
-  // Mic state is derived from two sources with fixed precedence: the
-  // registry's recording effect (this surface's take) wins over the capture
-  // service's ownership (another surface's take); otherwise idle.
   const stateChange = store.add(new Emitter<SttMicState>());
   let recording = false;
   const ownedElsewhere = (): boolean => capture.owner !== null && capture.owner !== owner;
   let state: SttMicState = ownedElsewhere() ? "blocked" : "idle";
 
   function publishState(): void {
-    const next: SttMicState = recording ? "recording" : ownedElsewhere() ? "blocked" : "idle";
+    const next: SttMicState = recording
+      ? "recording"
+      : ownedElsewhere()
+        ? "blocked"
+        : pending !== null ? "preparing" : "idle";
     if (next !== state) {
       state = next;
       stateChange.fire(next);
@@ -107,6 +114,10 @@ export function setupStt(
   }
 
   function setRecording(on: boolean): void {
+    // An idle panel losing its socket must not dim the shared LED.
+    if (recording === on) {
+      return;
+    }
     recording = on;
     status.setRecording(on);
     publishState();
@@ -246,6 +257,10 @@ export function setupStt(
 
   store.add(
     realtime.onEvent(({ event, generation }) => {
+      if (event.type === "error" && pending !== null && registry.takes.length === 0) {
+        preparationFailed();
+        return;
+      }
       dispatch({ type: "server.event", event, generation });
     }),
   );
@@ -253,12 +268,20 @@ export function setupStt(
     realtime.onState(({ state, generation }) => {
       if (state === "ready") {
         dispatch({ type: "connection.ready", generation });
+        if (pending !== null) {
+          void startCapture(pending, generation);
+        }
       }
     }),
   );
   store.add(
     realtime.onError((error) => {
+      if (pending !== null && error.generation === realtime.generation && registry.takes.length === 0) {
+        preparationFailed();
+        return;
+      }
       if (error.scope === "connection") {
+        cancelPreparation();
         dispatch({
           type: "connection.lost",
           generation: error.generation,
@@ -286,43 +309,71 @@ export function setupStt(
       });
     }),
   );
-  store.add(capture.onOwnerChange(() => publishState()));
+  store.add(
+    capture.onOwnerChange(() => {
+      if (ownedElsewhere()) {
+        cancelPreparation();
+      }
+      publishState();
+    }),
+  );
 
-  async function start(): Promise<void> {
-    // Ownership first: a microphone held by another window is the reason
-    // even when the owning part's own blocker would also refuse.
-    if (ownedElsewhere()) {
-      status.showLocal(BUSY_LABEL, "info");
+  function finishPreparation(): void {
+    pending = null;
+    preparations.delete(capture);
+  }
+
+  function cancelPreparation(): void {
+    if (pending === null) {
       return;
     }
-    const reason = blocked();
-    if (reason !== null) {
-      status.showLocal(reason, "info");
-      return;
+    const request = pending;
+    finishPreparation();
+    request.abort();
+    // Also close a newly negotiated socket while permission is pending.
+    // A reused socket can still owe a previous take its final transcript.
+    if (registry.takes.length === 0) {
+      realtime.disconnect();
     }
+    publishState();
+  }
+
+  function preparationFailed(): void {
+    cancelPreparation();
+    status.showLocal(PREPARATION_FAILED, "error");
+  }
+
+  async function startCapture(request: AbortController, generation: number): Promise<void> {
     if (pendingCaptureStop !== null) {
       await pendingCaptureStop;
-      if (
-        disposed ||
-        registry.activeTakeId !== null ||
-        registry.capture !== "idle"
-      ) {
-        return;
-      }
     }
-    if (realtime.state !== "ready") {
-      realtime.connect();
-      status.showLocal("Dictation is connecting. Try again in a moment.", "info");
+    if (pending !== request) {
       return;
     }
-    const generation = realtime.generation;
+    const reason = ownedElsewhere() ? BUSY_LABEL : blocked();
+    if (reason !== null || realtime.state !== "ready" || generation !== realtime.generation) {
+      cancelPreparation();
+      if (reason !== null) {
+        status.showLocal(reason, "info");
+      }
+      return;
+    }
     captureGeneration = generation;
-    const outcome = await capture.start(owner, presence);
+    const outcome = await capture.start(owner, presence, request.signal);
+    if (pending !== request) {
+      if (outcome.ok) {
+        void releaseCapture();
+      }
+      return;
+    }
+    finishPreparation();
     if (!outcome.ok) {
+      publishState();
       status.showLocal(captureFailureLabel(outcome), "error");
       return;
     }
-    if (disposed) {
+    if (capture.owner !== owner || realtime.state !== "ready" || generation !== realtime.generation) {
+      publishState();
       void releaseCapture();
       return;
     }
@@ -331,10 +382,8 @@ export function setupStt(
       generation,
       context: input.insertionContext(),
     });
-    if (
-      registry.activeTakeId === null ||
-      registry.capture !== "recording"
-    ) {
+    if (registry.activeTakeId === null || registry.capture !== "recording") {
+      publishState();
       void releaseCapture();
     }
   }
@@ -344,6 +393,7 @@ export function setupStt(
   }
 
   function discardIfRecording(): void {
+    cancelPreparation();
     dispatch({ type: "user.discard", generation: realtime.generation });
   }
 
@@ -351,10 +401,27 @@ export function setupStt(
     if (disposed) {
       return;
     }
+    if (pending !== null) {
+      cancelPreparation();
+      return;
+    }
     if (registry.activeTakeId !== null) {
       stop();
+      return;
+    }
+    const reason = ownedElsewhere() ? BUSY_LABEL : blocked();
+    if (reason !== null) {
+      status.showLocal(reason, "info");
+      return;
+    }
+    preparations.get(capture)?.();
+    pending = new AbortController();
+    preparations.set(capture, cancelPreparation);
+    publishState();
+    if (realtime.state === "ready") {
+      void startCapture(pending, realtime.generation);
     } else {
-      void start();
+      realtime.connect();
     }
   }
 

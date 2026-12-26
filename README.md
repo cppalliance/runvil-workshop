@@ -19,6 +19,14 @@ The [Runvil releases](https://github.com/cppalliance/runvil/releases) provide in
 
 Workshop uses the Runvil credentials for your account and sends inference requests directly to the selected provider. After changing providers or credentials with `runvil login`, refresh the model list again.
 
+## Dictate a message
+
+Click the microphone in an empty chat box, or press Ctrl+Shift+Space (Cmd+Shift+Space on Mac) to dictate at the cursor or replace a selection. The first use downloads and verifies the local Whisper runtime, English models and Silero detector. Workshop shows preparation in the status bar. Click again to cancel preparation. After the microphone starts, the red indicator and level meter show that you are recording.
+
+Dim words can still change. Click the microphone or press the shortcut again to finish and edit the transcript. Undo restores the previous selection in one step. Pressing Enter during dictation sends the visible draft immediately.
+
+Workshop processes audio locally and caches speech files in the `speech` folder of its state directory (normally `~/.runvil/speech`). Chat receives only the text you send.
+
 ## Build from source
 
 You need the Rust toolchain that `rust-toolchain.toml` names and Node.js 22. Linux also needs Tauri's system packages: `libwebkit2gtk-4.1-dev`, `libssl-dev`, and `librsvg2-dev`.
@@ -40,7 +48,7 @@ Workshop uses the following libraries and Plugins:
 
 | Code | Repository | Pinned by |
 |---|---|---|
-| Direct inference, credentials, Plugin loading, file access and prompt inspection | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
+| Local dictation, direct inference, credentials, Plugin loading, file access and prompt inspection | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
 | The mcp Plugin | [cppalliance/runvil-plugin-mcp](https://github.com/cppalliance/runvil-plugin-mcp) | commit, in the root `Cargo.toml` |
 | The C Plugin contract | [cppalliance/runvil-plugin-api](https://github.com/cppalliance/runvil-plugin-api) | commit, in the root `Cargo.toml` |
 | The std Plugin, which holds the file tools | [cppalliance/runvil-plugin-std](https://github.com/cppalliance/runvil-plugin-std) | commit, in the root `Cargo.toml` |

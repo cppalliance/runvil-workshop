@@ -83,7 +83,7 @@ globalThis.CustomEvent = window.CustomEvent;
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
-// The view gets session state from the wire.
+// Mounting a session needs only the chat wire.
 globalThis.fetch = (url) =>
   Promise.reject(new Error(`unexpected fetch in the agent-session-view test: ${url}`));
 
@@ -205,7 +205,8 @@ function makeWire() {
   };
 }
 
-const silentStatus = { showLocal() { } };
+// Dictation's status sink: this suite never records, so nothing lands here.
+const silentStatus = { showLocal() { }, setRecording() { } };
 
 function setup() {
   const wire = makeWire();
@@ -221,7 +222,8 @@ function setup() {
   const input = view.chatBox;
   const editorEl = view.element.querySelector(".ws-prompt-input__editor");
   const editable = () => editorEl.getAttribute("contenteditable") === "true";
-  // The action button shows Stop over an empty box while the agent generates.
+  // The one round action button: the mic over an empty box, the send arrow
+  // once there is text, Stop over an empty box while the agent generates.
   const send = view.element.querySelector(".ws-agent-session__action");
   // The operator's turn: the agent waits, the text goes, and the server
   // records it as a user message - which also leaves the agent generating.
@@ -1216,6 +1218,7 @@ await assertNoLeaks(lifecycle, async () => {
       showLocal(label, severity) {
         this.local.push({ label, severity });
       },
+      setRecording() { },
     };
     const modelService = new ModelService(() => true);
     const wire = makeWire();
@@ -1226,10 +1229,10 @@ await assertNoLeaks(lifecycle, async () => {
     const editorEl = view.element.querySelector(".ws-prompt-input__editor");
     const send = view.element.querySelector(".ws-agent-session__action");
     check(
-      "before the agent starts the empty box shows disabled Send",
+      "before the agent starts the action is idle whatever the model state, and the empty box's mic stays pressable",
       send.getAttribute("data-action") === "idle" &&
-      send.getAttribute("data-state") === "send" &&
-      send.disabled === true,
+      send.getAttribute("data-state") === "mic" &&
+      send.disabled === false,
     );
     wire.fire.awaiting();
     input.setText("keep this draft");
@@ -1446,8 +1449,8 @@ await assertNoLeaks(lifecycle, async () => {
       service.generating === false && send.getAttribute("data-state") !== "stop",
     );
     check(
-      "canceling restores disabled Send over the empty box",
-      send.getAttribute("data-action") === "send" && send.getAttribute("data-state") === "send" && send.disabled,
+      "with generating off the started agent's action is send again, the mic over the empty box",
+      send.getAttribute("data-action") === "send" && send.getAttribute("data-state") === "mic",
     );
     check("a turn that is not running cannot be stopped again", view.cancelTurn() === false && wire.cancels === 1);
     dispose();
@@ -1466,8 +1469,8 @@ await assertNoLeaks(lifecycle, async () => {
     );
     wire.fire.awaiting();
     check(
-      "the next wait ends the turn: Stop gives way to disabled Send",
-      service.generating === false && send.getAttribute("data-state") === "send" && send.disabled,
+      "the next wait ends the turn: Stop gives way to the mic over the empty box",
+      service.generating === false && send.getAttribute("data-state") === "mic" && send.getAttribute("data-action") === "send",
     );
     dispose();
   }

@@ -1,8 +1,3 @@
-import { test } from "node:test";
-
-test.skip("agent dictation integration awaits the speech port");
-
-/* Restore this suite when AgentSessionView mounts dictation again.
 // Dictation on the agent session's chat box (src/parts/agent/agent-session-view.ts
 // embedding src/parts/chatbox/chat-box.ts and mounting src/parts/stt/stt.ts),
 // driven through the real AgentSessionService over a scripted wire,
@@ -16,6 +11,7 @@ test.skip("agent dictation integration awaits the speech port");
 // undoing as one step that brings back a pill it replaced, disposal, and
 // - over one shared capture service with two views - microphone
 // exclusivity.
+import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -30,6 +26,7 @@ const fixtureDir = path.join(testDir, "fixtures", "realtime");
 const canonicalSequences = JSON.parse(
   await readFile(path.join(fixtureDir, "valid-sequences.json"), "utf8"),
 );
+const server = JSON.parse(await readFile(path.join(fixtureDir, "server-events.json"), "utf8"));
 
 function canonicalMessage(sequence, direction, type, occurrence = 0) {
   return structuredClone(
@@ -129,15 +126,20 @@ window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
 
 // Audio stubs: jsdom has no audio stack, so the getUserMedia/AudioContext
 // path is scripted to succeed.
-const fakeAudioStream = { getTracks: () => [{ stop() {} }] };
+let mediaRequests = 0;
+let stoppedTracks = 0;
+const fakeAudioStream = { getTracks: () => [{ stop() { stoppedTracks++; } }] };
 let delayedMediaStart = null;
 globalThis.navigator.mediaDevices = {
   getUserMedia: () => {
+    mediaRequests++;
     if (delayedMediaStart === null) {
       return Promise.resolve(fakeAudioStream);
     }
-    delayedMediaStart.markRequested();
-    return delayedMediaStart.stream;
+    const delayed = delayedMediaStart;
+    delayedMediaStart = null;
+    delayed.markRequested();
+    return delayed.stream;
   },
 };
 function delayNextMediaStart() {
@@ -222,6 +224,7 @@ class FakeWebSocket {
     this.listeners = new Map();
     sockets.push(this);
     setTimeout(() => {
+      if (this.closed) return;
       this.readyState = FakeWebSocket.OPEN;
       this.dispatch("open", {});
     }, 0);
@@ -332,7 +335,6 @@ async function waitFor(condition) {
 // about are driven (the agent's wait on its inbox, agent_session).
 function makeWire() {
   const emitters = {
-    agents: new Emitter(),
     resumable: new Emitter(),
     session: new Emitter(),
     event: new Emitter(),
@@ -344,7 +346,6 @@ function makeWire() {
     disconnect: new Emitter(),
   };
   return {
-    onAgents: emitters.agents.event,
     onResumable: emitters.resumable.event,
     onSession: emitters.session.event,
     onEvent: emitters.event.event,
@@ -378,19 +379,12 @@ function makeWire() {
   };
 }
 
-// Negotiates the newest Realtime socket the view opened.
-async function negotiateLatestRealtime() {
-  await waitFor(() =>
-    sockets.some(
-      (socket) =>
-        socket.url.endsWith("/v1/realtime") && socket.readyState === FakeWebSocket.OPEN,
-    ),
-  );
-  const realtime = sockets.filter((socket) => socket.url.endsWith("/v1/realtime")).at(-1);
+async function negotiate(realtime) {
+  assert.ok(await waitFor(() => realtime.readyState === FakeWebSocket.OPEN));
   realtime.message(
     canonicalMessage("first_event_readiness", "server", "session.created"),
   );
-  await waitFor(() => realtime.sent.some((event) => event.type === "session.update"));
+  assert.ok(realtime.sent.some((event) => event.type === "session.update"));
   realtime.message(
     canonicalMessage("hypothesis_negotiation", "server", "session.updated"),
   );
@@ -410,14 +404,18 @@ function makeStatus() {
   };
 }
 
-// Mounts a view over a fresh service and negotiated Realtime socket.
-async function setup(speechCapture, host) {
+// Mounting a view is independent of Realtime and browser permissions.
+async function setup(speechCapture, panel) {
   const status = makeStatus();
   const wire = makeWire();
   const service = new AgentSessionService(wire);
-  const view = new AgentSessionView(service, status, undefined, speechCapture, host);
+  const before = sockets.length;
+  const requests = mediaRequests;
+  const view = new AgentSessionView(service, status, undefined, speechCapture, panel);
   window.document.body.appendChild(view.element);
-  const realtime = await negotiateLatestRealtime();
+  assert.equal(sockets.length, before);
+  assert.equal(mediaRequests, requests);
+  let realtime;
   // The one round button is the mic over an empty box (or while a take records)
   // and the send arrow once there is text, so a take that starts over a draft
   // - a second take, a take after typing - presses the mic from the keyboard,
@@ -426,7 +424,12 @@ async function setup(speechCapture, host) {
   const button = view.element.querySelector(".ws-agent-session__action");
   const mic = {
     element: button,
-    click: () => (button.getAttribute("data-state") === "mic" ? button.click() : view.toggleVoiceInput()),
+    click() {
+      const count = sockets.length;
+      if (button.getAttribute("data-state") === "mic") button.click();
+      else view.toggleVoiceInput();
+      if (sockets.length > count) realtime = sockets.at(-1);
+    },
     getAttribute: (name) => button.getAttribute(name),
     get classList() {
       return button.classList;
@@ -452,14 +455,13 @@ async function setup(speechCapture, host) {
   const editable = () => editorEl.getAttribute("contenteditable") === "true";
   const recording = () => frame.classList.contains("ws-stt-input--recording");
   const send = button;
-  // Clicks the mic and waits for the take's Realtime socket to open and
-  // send "start"; null when no take began within the wait.
+  // Only the first gesture on a new socket negotiates a session.
   async function startTake() {
+    const previous = realtime;
     mic.click();
+    if (realtime !== previous) await negotiate(realtime);
     const started = await waitFor(() => status.recording);
-    return started
-      ? sockets.filter((socket) => socket.url.endsWith("/v1/realtime")).at(-1)
-      : null;
+    return started ? realtime : null;
   }
   const dispose = () => {
     view.dispose();
@@ -471,7 +473,7 @@ async function setup(speechCapture, host) {
     service,
     view,
     status,
-    realtime,
+    get realtime() { return realtime; },
     mic,
     input,
     editorEl,
@@ -484,6 +486,91 @@ async function setup(speechCapture, host) {
 }
 
 await assertNoLeaks(lifecycle, async () => {
+  // An open socket can spend minutes waiting for the server to prepare models.
+  {
+    const a = await setup();
+    a.wire.fire.session("s1");
+    const requests = mediaRequests;
+    a.mic.click();
+    const pending = a.realtime;
+    assert.equal(pending.url, "ws://127.0.0.1:7910/v1/realtime");
+    assert.ok(await waitFor(() => pending.readyState === FakeWebSocket.OPEN));
+    assert.equal(a.mic.getAttribute("data-mic"), "preparing");
+    assert.match(a.mic.title, /Cancel/);
+    assert.equal(a.editable(), true);
+    assert.equal(a.status.recording, false);
+    assert.equal(mediaRequests, requests);
+    a.mic.click();
+    assert.equal(pending.closed, true);
+    assert.equal(a.mic.getAttribute("data-mic"), "idle");
+    a.mic.click();
+    const next = a.realtime;
+    pending.message(server.session_created);
+    pending.message(server.session_updated);
+    assert.deepEqual(pending.sent, []);
+    assert.ok(await waitFor(() => next.readyState === FakeWebSocket.OPEN));
+    next.message(server.session_created);
+    assert.equal(mediaRequests, requests, "session.created alone cannot start capture");
+    a.wire.fire.session("s2");
+    assert.equal(next.closed, true);
+    next.message(server.session_updated);
+    assert.equal(mediaRequests, requests);
+    a.mic.click();
+    a.dispose();
+    assert.equal(a.realtime.closed, true);
+    a.realtime.message(server.session_updated);
+    assert.equal(mediaRequests, requests);
+  }
+
+  {
+    const a = await setup();
+    const requests = mediaRequests;
+    a.mic.click();
+    const failed = a.realtime;
+    assert.ok(await waitFor(() => failed.readyState === FakeWebSocket.OPEN));
+    failed.message(server.error_minimal);
+    assert.equal(failed.closed, true);
+    assert.equal(a.mic.getAttribute("data-mic"), "idle");
+    assert.equal(a.status.local.at(-1).severity, "error");
+    assert.match(a.status.local.at(-1).label, /retry/);
+    a.mic.click();
+    a.realtime.close();
+    assert.equal(a.mic.getAttribute("data-mic"), "idle");
+    assert.equal(mediaRequests, requests);
+    assert.ok(await a.startTake(), "a new gesture retries after server and transport failures");
+    assert.equal(mediaRequests, requests + 1);
+    assert.equal(a.status.local.at(-1).label, "Listening...");
+    a.dispose();
+  }
+
+  {
+    const capture = new SpeechCaptureService();
+    const a = await setup(capture);
+    const b = await setup(capture);
+    const requests = mediaRequests;
+    a.mic.click();
+    const obsolete = a.realtime;
+    b.mic.click();
+    assert.equal(obsolete.closed, true, "the newer panel supersedes the old preparation");
+    obsolete.message(server.session_created);
+    obsolete.message(server.session_updated);
+    assert.equal(mediaRequests, requests);
+    const delayed = delayNextMediaStart();
+    await negotiate(b.realtime);
+    await delayed.requested;
+    assert.ok(await a.startTake(), "a pending permission prompt can also be superseded");
+    assert.equal(b.realtime.closed, true);
+    const tracks = stoppedTracks;
+    delayed.release();
+    assert.ok(await waitFor(() => stoppedTracks > tracks), "a late grant releases its tracks");
+    assert.equal(a.status.recording, true);
+    assert.equal(b.status.recording, false);
+    assert.equal(b.mic.getAttribute("data-mic"), "blocked");
+    a.dispose();
+    b.dispose();
+    capture.dispose();
+  }
+
   // The shared canonical sequence drives fake media through UI replacement,
   // completion, second-take clear, local status, and capture cleanup.
 
@@ -1040,6 +1127,7 @@ await assertNoLeaks(lifecycle, async () => {
     input.setSelection(5, 11);
     const delayed = delayNextMediaStart();
     mic.click();
+    await negotiate(sockets.at(-1));
     await delayed.requested;
     check("the prompt remains editable during microphone startup", editable() && !recording());
 
@@ -1611,25 +1699,8 @@ await assertNoLeaks(lifecycle, async () => {
     first.close();
     check("closing the first socket keeps its finalized text", input.getText() === "old socket words");
 
-    await sleep(1_050);
-    const secondCreated = await waitFor(
-      () =>
-        sockets.filter((socket) => socket.url.endsWith("/v1/realtime")).length >= 2 &&
-        sockets.at(-1) !== first,
-    );
-    const second = sockets.at(-1);
-    check("the reconnect creates a distinct second socket", secondCreated && second !== first);
-    await waitFor(() => second.readyState === FakeWebSocket.OPEN);
-    second.message(
-      canonicalMessage("first_event_readiness", "server", "session.created"),
-    );
-    await waitFor(() => second.sent.some((event) => event.type === "session.update"));
-    second.message(
-      canonicalMessage("hypothesis_negotiation", "server", "session.updated"),
-    );
-
-    const active = await startTake();
-    check("the fresh take uses the second socket", active === second);
+    const second = await startTake();
+    check("the next gesture creates a distinct second socket", second !== first && second === sockets.at(-1));
     second.message(producerHypothesis("reused_item", "fresh socket words"));
     check(
       "the second socket immediately reuses the same item ID",
@@ -1676,10 +1747,8 @@ await assertNoLeaks(lifecycle, async () => {
       a.mic.getAttribute("data-mic") === "idle" && b.mic.getAttribute("data-mic") === "idle",
     );
 
-    // startTake returns the newest Realtime socket, which is b's here;
-    // each view's own negotiated socket is what its take speaks on.
-    const socketA = a.realtime;
-    if ((await a.startTake()) === null) {
+    const socketA = await a.startTake();
+    if (socketA === null) {
       failures.push("two views: the first view's take did not start");
       a.dispose();
       b.dispose();
@@ -1727,8 +1796,8 @@ await assertNoLeaks(lifecycle, async () => {
       socketA.sent.some((event) => event.type === "input_audio_buffer.append"),
     );
     check(
-      "the blocked view processed none of the owner's audio",
-      !b.realtime.sent.some((event) => event.type === "input_audio_buffer.append"),
+      "the blocked view opened no socket to receive the owner's audio",
+      b.realtime === undefined,
     );
 
     // The owner stops: capture is released and the other mic reopens.
@@ -1852,4 +1921,3 @@ if (failures.length > 0) {
 }
 console.log("agent-stt: all assertions passed");
 process.exit(0);
-*/

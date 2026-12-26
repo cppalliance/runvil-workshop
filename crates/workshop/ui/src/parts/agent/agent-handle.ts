@@ -22,7 +22,8 @@ export interface AgentPanelHandle {
   isEmpty(): boolean;
   /** Cancels the running turn; false when none runs or the socket is down. */
   cancelTurn(): boolean;
-  // toggleVoiceInput(): void;
+  /** Starts or ends a dictation take, as the mic button does over an empty box. */
+  toggleVoiceInput(): void;
   /** Opens the mode menu, or cycles to the next mode while it is open. */
   openModeMenu(): void;
   /** Opens the model menu. */
@@ -52,7 +53,7 @@ const HANDLE_METHODS = [
   "hasFocus",
   "isEmpty",
   "cancelTurn",
-  // "toggleVoiceInput",
+  "toggleVoiceInput",
   "openModeMenu",
   "openModelMenu",
   "sessionId",

@@ -28,6 +28,7 @@
 //   header's clock, while the pane shows.
 // - Ctrl+Shift+Backspace while a chat is active: composer.cancelComposerStep,
 //   the stop behavior. Escape is never bound to stop.
+// - Ctrl+Shift+Space while a chat is active: Voice Input, the mic's press.
 // - Ctrl+W closes the chat tab; closing the last one hides the right zone.
 // - Ctrl+[ and Ctrl+] cycle the chat tabs while a chat is active; with an
 //   editor active they stay Outdent and Indent (the editor's own rules).
@@ -63,7 +64,7 @@ import {
   renameChat,
   showChatHistory,
   stopTurn,
-  // toggleVoiceInput,
+  toggleVoiceInput,
 } from "./agent-commands";
 
 registerPanelType({
@@ -159,7 +160,6 @@ addAction({
   run: () => stopTurn(),
 });
 
-/* Dictation port: keep both the command and its shortcut out of the registries.
 // The mic's tooltip advertises this chord: the round button is the mic only
 // over an empty box, and a take over a draft starts from the keyboard.
 addAction({
@@ -173,7 +173,6 @@ addAction({
   },
   run: () => toggleVoiceInput(),
 });
-*/
 
 addAction({
   id: "composer.openModeMenu",
