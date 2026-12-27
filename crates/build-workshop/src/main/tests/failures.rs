@@ -129,7 +129,7 @@ fn an_unsupported_target_fails_before_building() {
     .expect_err("unsupported target");
 
     assert!(error.contains("x86_64-unknown-freebsd"), "{error}");
-    assert!(runner.commands.is_empty());
+    assert_eq!(runner.commands, []);
 }
 
 #[test]

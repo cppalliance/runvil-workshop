@@ -202,7 +202,6 @@ fn environment() -> TestEnvironment {
         environment: BuildEnvironment {
             workspace_root,
             target_root,
-            target_root_from_env: true,
             cargo: PathBuf::from("selected-cargo"),
             node: PathBuf::from("selected-node"),
             tauri_cli,
@@ -310,29 +309,69 @@ fn explicit_linux_release_target_builds_the_selected_profile() {
 }
 
 #[test]
-fn a_target_root_from_cargo_configuration_is_left_to_cargo() {
-    let mut test_environment = environment();
-    test_environment.environment.target_root_from_env = false;
-    let environment = &test_environment.environment;
-    let triple = "aarch64-unknown-linux-gnu";
-    test_environment.leave_plugins(triple);
-    let mut runner = FakeRunner::with_responses(vec![success("")]);
-
-    build_workshop(
-        &BuildRequest {
-            profile: Profile::Release,
-            target: Some(triple.to_owned()),
-        },
-        environment,
-        &mut runner,
-    )
-    .expect("Workshop build");
-
-    assert_eq!(runner.commands.len(), 1);
-    assert!(
-        runner
-            .commands
-            .iter()
-            .all(|command| command.envs.is_empty())
+fn the_target_root_is_the_folder_a_cargo_configuration_names() {
+    let temp = tempfile::tempdir().expect("temporary workspace");
+    let workspace = temp.path().join("workspace");
+    write_file(
+        &workspace.join("Cargo.toml"),
+        b"[package]\nname = \"configured\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
+    write_file(&workspace.join("src").join("lib.rs"), b"");
+    write_file(
+        &workspace.join(".cargo").join("config.toml"),
+        b"[build]\ntarget-dir = \"configured-target\"\n",
+    );
+    let cargo = PathBuf::from(env!("CARGO"));
+    let mut command = super::target_directory_command(&cargo, &workspace);
+    // The variables would outrank the configuration this test is about.
+    command
+        .current_dir(&workspace)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR");
+
+    let output = command.output().expect("run cargo metadata");
+
+    assert!(output.status.success(), "cargo metadata: {output:?}");
+    let target_root = super::target_directory(&output.stdout).expect("a target folder");
+    assert_eq!(
+        std::fs::canonicalize(target_root.parent().expect("a parent")).expect("parent exists"),
+        std::fs::canonicalize(&workspace).expect("workspace exists")
+    );
+    assert_eq!(
+        target_root.file_name(),
+        Some(std::ffi::OsStr::new("configured-target"))
+    );
+}
+
+#[test]
+fn the_target_root_follows_cargo_build_target_dir() {
+    let temp = tempfile::tempdir().expect("temporary workspace");
+    let workspace = temp.path().join("workspace");
+    let env_target = temp.path().join("env-target");
+    write_file(
+        &workspace.join("Cargo.toml"),
+        b"[package]\nname = \"configured\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write_file(&workspace.join("src").join("lib.rs"), b"");
+    let cargo = PathBuf::from(env!("CARGO"));
+    let mut command = super::target_directory_command(&cargo, &workspace);
+    command
+        .current_dir(&workspace)
+        .env_remove("CARGO_TARGET_DIR")
+        .env("CARGO_BUILD_TARGET_DIR", &env_target);
+
+    let output = command.output().expect("run cargo metadata");
+
+    assert!(output.status.success(), "cargo metadata: {output:?}");
+    let target_root = super::target_directory(&output.stdout).expect("a target folder");
+    assert_eq!(target_root, env_target);
+}
+
+#[test]
+fn metadata_without_a_target_folder_is_refused() {
+    assert_eq!(
+        super::target_directory(b"{}"),
+        Err("`cargo metadata` printed no `target_directory`".to_owned())
+    );
+    assert!(super::target_directory(b"not json").is_err());
 }

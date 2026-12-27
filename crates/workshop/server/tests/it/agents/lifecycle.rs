@@ -119,7 +119,7 @@ async fn a_close_frame_leaves_the_session_listed_and_reusable_on_the_same_socket
     let history = collect_turn(&mut socket).await;
     assert_eq!(history.waits, [opening]);
     assert_eq!(history.events, live.events);
-    assert!(history.deltas.is_empty());
+    assert_eq!(history.deltas, [] as [serde_json::Value; 0]);
     assert_eq!(next_wait(&mut socket).await, pending);
     answer(&mut socket, "pong").await;
     assert_eq!(delta_text(&collect_turn(&mut socket).await), "echo:pong");

@@ -59,7 +59,7 @@ async fn gate_a_model_picked_between_turns_serves_the_next_round() {
     assert_eq!(ack["session"], session);
     for model in ["model-a", "model-b"] {
         let history = collect_turn(&mut socket).await;
-        assert!(history.deltas.is_empty());
+        assert_eq!(history.deltas, [] as [serde_json::Value; 0]);
         assert_eq!(
             history.events.last().expect("previous reply")["event"]["model"],
             model

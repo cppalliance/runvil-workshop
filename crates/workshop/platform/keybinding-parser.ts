@@ -7,9 +7,10 @@
 // f1-f12, the named editing and navigation keys, numpad0-numpad9,
 // numpad_add and numpad_subtract, and punctuation by unshifted glyph.
 //
-// A KeyboardEvent maps through event.code, never event.key: the code
-// names the physical key, so Ctrl+Shift+= and Ctrl+= both read as "="
-// and Numpad0 stays distinct from Digit0.
+// For a KeyboardEvent, an ASCII letter in event.key takes precedence
+// over event.code so letter shortcuts follow the active keyboard layout.
+// Every other event falls back to event.code, so Ctrl+Shift+= and Ctrl+=
+// both read as "=" and Numpad0 stays distinct from Digit0.
 //
 // Parsing returns a Result - a malformed string is a value the registrar
 // reports once at registration, never an exception thrown at dispatch.
@@ -221,13 +222,16 @@ function keyFromCode(code: string): string | undefined {
 }
 
 /**
- * Maps a KeyboardEvent to a Chord through event.code, never event.key:
- * the code names the physical key, so Ctrl+Shift+= and Ctrl+= both read
- * as "=" and Numpad0 stays distinct from Digit0. Modifier-only presses
- * and unmapped codes answer undefined.
+ * Maps a KeyboardEvent to a Chord. An ASCII letter in event.key takes
+ * precedence over event.code so letter shortcuts follow the active
+ * keyboard layout (for example Colemak and Dvorak). Every other event
+ * falls back to event.code so Ctrl+Shift+= and Ctrl+= both read as "=",
+ * Numpad0 stays distinct from Digit0, and dead keys, non-Latin layouts,
+ * and Option/Alt symbols keep their physical-key mapping. Modifier-only
+ * presses and unmapped codes answer undefined.
  */
 export function chordFromKeyboardEvent(event: KeyboardEvent): Chord | undefined {
-  const key = keyFromCode(event.code);
+  const key = /^[A-Za-z]$/.test(event.key) ? event.key.toLowerCase() : keyFromCode(event.code);
   if (key === undefined) {
     return undefined;
   }

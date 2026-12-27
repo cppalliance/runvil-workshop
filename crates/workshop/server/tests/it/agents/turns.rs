@@ -217,7 +217,7 @@ async fn a_message_sent_during_a_tool_call_queues_a_turn_after_the_tool_exchange
     assert_eq!(first.events[0]["event"]["tool_call_id"], "call_1");
     assert_eq!(delta_text(&first), "echo:done");
     let queued = collect_turn(&mut socket).await;
-    assert!(queued.waits.is_empty());
+    assert_eq!(queued.waits, [] as [serde_json::Value; 0]);
     assert_eq!(queued.events[0]["event"]["kind"], "user_message");
     assert_eq!(queued.events[0]["event"]["content"], "also check the tests");
     assert!(queued.events[0].get("reply").is_none());

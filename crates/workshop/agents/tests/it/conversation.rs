@@ -47,7 +47,10 @@ async fn commands_are_ordered_across_stop_and_reconnecting_readers_get_the_live_
     assert_eq!(live.try_recv(), Err(TryRecvError::Closed));
     assert_eq!(chat.state(), SessionState::Closed);
     assert!(!chat.send_input("too late".into()));
-    assert!(table.list().is_empty());
+    assert_eq!(
+        table.list(),
+        [] as [(workshop_agents::Conversation, String); 0]
+    );
     assert!(table.get(chat.id()).is_none());
 }
 

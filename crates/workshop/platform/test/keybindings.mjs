@@ -1,9 +1,10 @@
 // Unit test for the keybinding parser, resolver, and registry
 // (keybinding-parser.ts, keybinding-resolver.ts,
 // keybinding-registry.ts): chord-string parsing with the
-// ctrlcmd token resolved per platform, KeyboardEvent mapping through
-// event.code (never event.key, so Ctrl+Shift+= reads as = and Numpad0 is
-// distinct from Digit0), the pure resolver's NoMatchingKb /
+// ctrlcmd token resolved per platform, KeyboardEvent mapping (ASCII
+// letters from event.key, everything else falling back to event.code so
+// Ctrl+Shift+= reads as = and Numpad0 is distinct from Digit0), the pure
+// resolver's NoMatchingKb /
 // MoreChordsNeeded / KbFound outcomes with when filtering and weight
 // tiers, and the registry's mac/linux overrides, disposable
 // unregistration, and per-platform lookupKeybinding labels, which a
@@ -69,6 +70,7 @@ function parseOk(text, platform) {
 function keyEvent(code, mods = {}) {
   return {
     code,
+    key: mods.key ?? "",
     ctrlKey: mods.ctrl === true,
     shiftKey: mods.shift === true,
     altKey: mods.alt === true,
@@ -139,26 +141,64 @@ check("a space inside a chord is a parse error", !parseKeybinding("ctrl + s", "w
   check("a parse error reports a message and offset", !result.ok && typeof result.error.message === "string" && typeof result.error.offset === "number");
 }
 
-// --- KeyboardEvent mapping through event.code ----------------------------------------
+// --- KeyboardEvent mapping ------------------------------------------------------------
 
 check("KeyS maps to s", sameChord(chordFromKeyboardEvent(keyEvent("KeyS", { ctrl: true })), chord(true, false, false, false, "s")));
 check(
-  "Equal with shift still reads as =",
-  sameChord(chordFromKeyboardEvent(keyEvent("Equal", { ctrl: true, shift: true })), chord(true, true, false, false, "=")),
+  "Colemak s at physical KeyD maps to s with meta",
+  sameChord(chordFromKeyboardEvent(keyEvent("KeyD", { key: "s", meta: true })), chord(false, false, false, true, "s")),
 );
-check("Numpad0 is distinct from Digit0", sameChord(chordFromKeyboardEvent(keyEvent("Numpad0", { ctrl: true })), chord(true, false, false, false, "numpad0")));
-check("Digit0 maps to 0", sameChord(chordFromKeyboardEvent(keyEvent("Digit0", { ctrl: true })), chord(true, false, false, false, "0")));
+check(
+  "Colemak r at physical KeyS maps to r, not s",
+  sameChord(chordFromKeyboardEvent(keyEvent("KeyS", { key: "r", meta: true })), chord(false, false, false, true, "r")),
+);
+check(
+  "an ASCII letter at a punctuation position maps by event.key",
+  sameChord(chordFromKeyboardEvent(keyEvent("Semicolon", { key: "s", ctrl: true })), chord(true, false, false, false, "s")),
+);
+check(
+  "an uppercase ASCII letter with shift lowercases and keeps modifiers",
+  sameChord(
+    chordFromKeyboardEvent(keyEvent("KeyD", { key: "S", ctrl: true, shift: true })),
+    chord(true, true, false, false, "s"),
+  ),
+);
+check(
+  "a non-Latin event.key falls back to event.code",
+  sameChord(chordFromKeyboardEvent(keyEvent("KeyS", { key: "ы", ctrl: true })), chord(true, false, false, false, "s")),
+);
+check(
+  "a Dead key falls back to event.code",
+  sameChord(chordFromKeyboardEvent(keyEvent("KeyE", { key: "Dead", alt: true })), chord(false, false, true, false, "e")),
+);
+check(
+  "an Unidentified key falls back to event.code",
+  sameChord(
+    chordFromKeyboardEvent(keyEvent("KeyS", { key: "Unidentified", ctrl: true })),
+    chord(true, false, false, false, "s"),
+  ),
+);
+check(
+  "an Option/Alt non-ASCII symbol falls back to event.code",
+  sameChord(chordFromKeyboardEvent(keyEvent("KeyS", { key: "ß", alt: true })), chord(false, false, true, false, "s")),
+);
+check(
+  "Equal with shift still reads as =",
+  sameChord(chordFromKeyboardEvent(keyEvent("Equal", { key: "+", ctrl: true, shift: true })), chord(true, true, false, false, "=")),
+);
+check("Numpad0 is distinct from Digit0", sameChord(chordFromKeyboardEvent(keyEvent("Numpad0", { key: "0", ctrl: true })), chord(true, false, false, false, "numpad0")));
+check("Digit0 maps to 0", sameChord(chordFromKeyboardEvent(keyEvent("Digit0", { key: "0", ctrl: true })), chord(true, false, false, false, "0")));
 check(
   "NumpadAdd maps to numpad_add, distinct from the shifted = key",
-  sameChord(chordFromKeyboardEvent(keyEvent("NumpadAdd", { ctrl: true })), chord(true, false, false, false, "numpad_add")),
+  sameChord(chordFromKeyboardEvent(keyEvent("NumpadAdd", { key: "+", ctrl: true })), chord(true, false, false, false, "numpad_add")),
 );
 check(
   "NumpadSubtract maps to numpad_subtract, distinct from the - key",
-  sameChord(chordFromKeyboardEvent(keyEvent("NumpadSubtract", { ctrl: true })), chord(true, false, false, false, "numpad_subtract")),
+  sameChord(chordFromKeyboardEvent(keyEvent("NumpadSubtract", { key: "-", ctrl: true })), chord(true, false, false, false, "numpad_subtract")),
 );
-check("NumpadMultiply is unmapped", chordFromKeyboardEvent(keyEvent("NumpadMultiply", { ctrl: true })) === undefined);
-check("ArrowDown maps to down", sameChord(chordFromKeyboardEvent(keyEvent("ArrowDown", { alt: true })), chord(false, false, true, false, "down")));
-check("a modifier-only event maps to undefined", chordFromKeyboardEvent(keyEvent("ControlLeft", { ctrl: true })) === undefined);
+check("NumpadMultiply is unmapped", chordFromKeyboardEvent(keyEvent("NumpadMultiply", { key: "*", ctrl: true })) === undefined);
+check("ArrowDown maps to down", sameChord(chordFromKeyboardEvent(keyEvent("ArrowDown", { key: "ArrowDown", alt: true })), chord(false, false, true, false, "down")));
+check("a modifier-only event maps to undefined", chordFromKeyboardEvent(keyEvent("ControlLeft", { key: "Control", ctrl: true })) === undefined);
 check("an unmapped code maps to undefined", chordFromKeyboardEvent(keyEvent("AudioVolumeUp")) === undefined);
 
 // --- Labels ---------------------------------------------------------------------------

@@ -149,7 +149,7 @@ fn a_drives_root_maps_read_only_like_any_directory() -> Outcome {
     }
     let access = mounted_all(&[(C_DRIVE_MOUNT, root)]).acquire(Origin::new("drive root test"))?;
     assert_eq!(access.stat(C_DRIVE_MOUNT)?.file_type, FileType::Directory);
-    assert!(!access.list(C_DRIVE_MOUNT)?.is_empty());
+    assert_ne!(access.list(C_DRIVE_MOUNT)?, []);
     assert_read_only(&access, &format!("{C_DRIVE_MOUNT}/runvil-test.tmp"), b"x");
     Ok(())
 }

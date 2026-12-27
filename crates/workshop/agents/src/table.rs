@@ -230,7 +230,7 @@ mod tests {
         let sessions = Conversations::new();
         let first = sessions.open();
         let second = sessions.open();
-        assert!(sessions.list().is_empty());
+        assert_eq!(sessions.list(), [] as [(Conversation, String); 0]);
         sessions.table.message(first.id(), "   ");
         assert_eq!(sessions.list()[0].1, "chat");
         sessions.table.message(second.id(), "two");

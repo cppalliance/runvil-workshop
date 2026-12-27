@@ -42,7 +42,7 @@ use anyhow::Context as _;
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
 use tauri::ipc::CapabilityBuilder;
-use tauri::{App, Manager as _, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{App, AppHandle, Manager as _, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
 #[cfg(not(target_os = "windows"))]
 use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
@@ -79,6 +79,7 @@ const WINDOW_PERMISSIONS: &[&str] = &[
     "updater:default",
     "process:allow-restart",
     "allow-desktop-update-supported",
+    "allow-desktop-relaunch",
     "allow-quit",
 ];
 
@@ -150,6 +151,7 @@ fn main() -> ExitCode {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             desktop_update_supported,
+            desktop_relaunch,
             quit::quit
         ])
         .on_menu_event(quit::handle_menu_event)
@@ -192,6 +194,29 @@ fn update_supported(os: &str, appimage: Option<&OsStr>) -> bool {
     os != "linux" || appimage.is_some_and(|value| !value.is_empty())
 }
 
+fn appimage_relaunch_path<'a>(os: &str, appimage: Option<&'a OsStr>) -> Option<&'a OsStr> {
+    (os == "linux")
+        .then_some(appimage)
+        .flatten()
+        .filter(|value| !value.is_empty())
+}
+
+fn appimage_relaunch_command<I, S>(appimage: &OsStr, args: I) -> process::Command
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let mut command = process::Command::new(appimage);
+    command.args(args);
+    // An AppImage's AppRun starts with `#!/usr/bin/env bash` and
+    // AppRun.wrapped points LD_LIBRARY_PATH at the running mount. Leaving it
+    // set makes Ubuntu 26.04's `/usr/bin/env` load the old AppImage's older
+    // libsystemd.so.0 before the new AppImage starts
+    // (https://github.com/cppalliance/runvil-workshop/issues/36).
+    command.env_remove("LD_LIBRARY_PATH");
+    command
+}
+
 fn parse_log_filter(value: Result<String, env::VarError>) -> EnvFilter {
     match value {
         Ok(value) => match EnvFilter::try_new(&value) {
@@ -222,6 +247,29 @@ fn log_filter() -> EnvFilter {
 #[tauri::command]
 fn desktop_update_supported() -> bool {
     update_supported(env::consts::OS, env::var_os("APPIMAGE").as_deref())
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a Tauri command handler receives the app handle by value"
+)]
+fn desktop_relaunch(app: AppHandle<Wry>) -> Result<(), String> {
+    if let Some(appimage) =
+        appimage_relaunch_path(env::consts::OS, env::var_os("APPIMAGE").as_deref())
+    {
+        appimage_relaunch_command(appimage, env::args_os().skip(1))
+            .spawn()
+            .map_err(|error| {
+                format!(
+                    "could not relaunch {}: {error}",
+                    std::path::Path::new(appimage).display()
+                )
+            })?;
+        app.exit(0);
+        return Ok(());
+    }
+    app.restart();
 }
 
 /// `spawn` returns once the listener is bound and the workspace restored.
@@ -396,6 +444,31 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    #[test]
+    fn appimage_relaunch_runs_only_on_linux_and_clears_ld_library_path() {
+        let appimage = OsStr::new("/tmp/Runvil.AppImage");
+        assert_eq!(
+            appimage_relaunch_path("linux", Some(appimage)),
+            Some(appimage)
+        );
+        assert_eq!(appimage_relaunch_path("linux", Some(OsStr::new(""))), None);
+        assert_eq!(appimage_relaunch_path("linux", None), None);
+        assert_eq!(appimage_relaunch_path("windows", Some(appimage)), None);
+        assert_eq!(appimage_relaunch_path("macos", Some(appimage)), None);
+
+        let command = appimage_relaunch_command(appimage, ["--flag"]);
+        assert_eq!(command.get_program(), appimage);
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec![OsStr::new("--flag")]
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| { key == OsStr::new("LD_LIBRARY_PATH") && value.is_none() })
+        );
     }
 
     #[test]

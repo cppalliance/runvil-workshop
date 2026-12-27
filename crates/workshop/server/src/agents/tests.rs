@@ -118,7 +118,7 @@ fn tools_for(test: &str, libraries: &[&str], files: VfsRef) -> (tempfile::TempDi
 #[tokio::test]
 async fn each_shipped_plugin_contributes_its_model_tools() {
     let bare = Tools::new(None, json!({}), run_vfs(&[]), None).expect("empty catalog");
-    assert!(names(&bare).await.is_empty());
+    assert_eq!(names(&bare).await, [] as [String; 0]);
     assert!(
         call(&bare, "Read", json!({"path": "/notes.md"}))
             .await
@@ -291,7 +291,7 @@ async fn a_missing_plugin_directory_leaves_chat_with_an_empty_catalog() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("absent");
     let tools = Tools::new(Some(&path), json!({}), run_vfs(&[]), None).expect("empty directory");
-    assert!(names(&tools).await.is_empty());
+    assert_eq!(names(&tools).await, [] as [String; 0]);
     assert!(!path.exists());
 }
 
@@ -301,7 +301,7 @@ fn a_plugin_directory_that_cannot_be_read_is_reported_and_refused() {
     let file = dir.path().join("plugins");
     std::fs::write(&file, "not a directory").expect("write fixture");
     let report = report_for(&file);
-    assert!(report.plugins().is_empty());
+    assert_eq!(report.plugins(), []);
     let [failure] = report.failures() else {
         panic!("the directory is the one failure: {:?}", report.failures());
     };

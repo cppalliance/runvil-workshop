@@ -105,7 +105,7 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
             );
         }
         let turn = collect_turn(&mut socket).await;
-        assert!(turn.waits.is_empty());
+        assert_eq!(turn.waits, [] as [serde_json::Value; 0]);
         let expected = format!("echo:{input}");
         assert_eq!(delta_text(&turn), expected, "the summary stays private");
         assert_eq!(

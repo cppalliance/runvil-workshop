@@ -486,6 +486,19 @@ await Commands.execute("composer.refreshModels");
 check("Refresh models works with the chat pane closed", refreshes === 1);
 models.setModels([{ id: "local/chat" }]);
 
+// With no chat open, toggling the Secondary Side Bar opens a chat instead of revealing a blank pane.
+await Commands.execute("workbench.action.toggleAuxiliaryBar");
+await flush();
+const toggledOpen = dock.panels.filter((panel) => panel.api.component === "agent");
+check(
+  "toggling the right zone visible when it is empty opens a chat instead of a blank pane",
+  toggledOpen.length === 1 &&
+    groupOfZone("right")?.api.isVisible === true &&
+    contextKeys.getValue("auxiliaryBarVisible") === true,
+);
+await Commands.execute("workbench.action.chat.closeAllTabs", { panelId: toggledOpen[0].id });
+await flush();
+
 // With no chat open, Open Chat opens one, reveals the zone, and focuses its composer.
 await Commands.execute("workbench.action.chat.open");
 await flush();

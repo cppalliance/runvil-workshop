@@ -136,7 +136,7 @@ fn the_workshop_desktop_app_without_the_marker_passes() {
 fn an_unmarked_crate_outside_the_workshop_family_is_left_alone() {
     let root = tempfile::TempDir::new().expect("tempdir");
     write_crate(root.path(), "build-ui", "build-ui", UNMARKED);
-    assert!(marker_violations(root.path()).is_empty());
+    assert_eq!(marker_violations(root.path()), [] as [String; 0]);
 }
 
 /// Writes a workspace root manifest that sets `unreachable_pub`, the one

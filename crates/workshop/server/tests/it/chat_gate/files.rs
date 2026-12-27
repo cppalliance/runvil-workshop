@@ -203,7 +203,7 @@ async fn gate_the_models_file_tool_calls_change_a_file_of_the_run() {
     assert_eq!(ack["session"], session);
     let history = collect_turn(&mut socket).await;
     assert_eq!(history.events, turn.events);
-    assert!(history.deltas.is_empty());
+    assert_eq!(history.deltas, [] as [serde_json::Value; 0]);
     next_wait(&mut socket).await;
     assert_eq!(
         server.captured.lock().expect("request lock").len(),

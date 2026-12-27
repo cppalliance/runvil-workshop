@@ -19,6 +19,7 @@
 
 import type { IDisposable } from "@workshop/platform/lifecycle";
 import { registerAction, type ActionDescriptor } from "@workshop/platform/action-registry";
+import { Commands } from "@workshop/platform/command-registry";
 import { CONTEXT_KEY_SERVICE } from "@workshop/platform/context-key-service";
 import type { ParseError } from "@workshop/platform/context-key-expr";
 import type { Result } from "../../services/error-catalog";
@@ -28,7 +29,7 @@ import { MenuId, Menus } from "@workshop/platform/menu-registry";
 import { panelTypeEntry } from "@workshop/platform/panel-registry";
 import { getService } from "@workshop/platform/service-registry";
 import { closeActiveEditor, closeOtherEditors } from "./panel-close";
-import { openInZone, toggleZoneVisibility } from "./zones";
+import { groupOfZone, openInZone, toggleZoneVisibility } from "./zones";
 
 /** The Appearance flyout's id; the menubar contribution declares the submenu. */
 const APPEARANCE_MENU: MenuId = "menubar/view/appearance";
@@ -57,7 +58,14 @@ addAction({
     // A hidden group stays live, so the toggle always finds it, and it
     // writes the auxiliaryBarVisible key itself; a zone whose group was
     // never built opens the layout policy's right-zone anchors instead.
-    if (toggleZoneVisibility("right") !== undefined) {
+    // Closing the last agent tab hides an empty right group, so revealing
+    // an empty group opens a chat instead of leaving a blank pane.
+    const visible = toggleZoneVisibility("right");
+    if (visible !== undefined) {
+      const panels: readonly unknown[] | undefined = groupOfZone("right")?.panels;
+      if (visible && panels !== undefined && panels.length === 0) {
+        return Commands.execute("workbench.action.chat.open").then(() => undefined);
+      }
       return;
     }
     for (const anchor of getService(LAYOUT_POLICY).anchors) {

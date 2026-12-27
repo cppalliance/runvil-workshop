@@ -396,5 +396,5 @@ fn preflight_failures_run_no_command() {
     std::fs::remove_file(&test_environment.environment.tauri_cli).expect("remove CLI");
     let error = refusal(&test_environment.environment, "no CLI");
     assert!(error.contains("npm ci --prefix crates/workshop"), "{error}");
-    assert!(runner.commands.is_empty());
+    assert_eq!(runner.commands, []);
 }

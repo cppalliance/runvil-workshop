@@ -3,7 +3,6 @@
 
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 
 import { Emitter, type Event } from "@workshop/platform/event";
@@ -59,7 +58,7 @@ function defaultBackend(): UpdateBackend {
     supported: async (): Promise<boolean> => invoke<boolean>("desktop_update_supported"),
     currentVersion: getVersion,
     check: async (): Promise<Update | null> => check({ timeout: 30_000 }),
-    relaunch,
+    relaunch: async (): Promise<void> => invoke<void>("desktop_relaunch"),
   };
 }
 

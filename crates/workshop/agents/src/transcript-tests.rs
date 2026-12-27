@@ -57,5 +57,5 @@ fn each_event_has_one_index_and_only_model_events_settle_previews() {
     }
     assert_eq!(transcript.since(0), sent);
     assert_eq!(transcript.since(2), sent[2..]);
-    assert!(transcript.since(u64::MAX).is_empty());
+    assert_eq!(transcript.since(u64::MAX), []);
 }
