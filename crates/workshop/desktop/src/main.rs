@@ -208,6 +208,13 @@ app="$2"
 shift 2
 attempts=0
 while kill -0 "$pid" 2>/dev/null; do
+    if [ -r "/proc/$pid/stat" ]; then
+        stat=""
+        IFS= read -r stat < "/proc/$pid/stat" || break
+        case "${stat##*) }" in
+            Z*) break ;;
+        esac
+    fi
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 600 ]; then
         exit 1
