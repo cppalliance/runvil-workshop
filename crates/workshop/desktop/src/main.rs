@@ -35,6 +35,8 @@ use std::env;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::io;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt as _;
 use std::process::{self, ExitCode};
 use std::sync::{Mutex, PoisonError};
 
@@ -201,19 +203,47 @@ fn appimage_relaunch_path<'a>(os: &str, appimage: Option<&'a OsStr>) -> Option<&
         .filter(|value| !value.is_empty())
 }
 
-fn appimage_relaunch_command<I, S>(appimage: &OsStr, args: I) -> process::Command
+const APPIMAGE_RELAUNCH_SCRIPT: &str = r#"pid="$1"
+app="$2"
+shift 2
+attempts=0
+while kill -0 "$pid" 2>/dev/null; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 600 ]; then
+        exit 1
+    fi
+    sleep 0.1 || sleep 1
+done
+exec -- "$app" "$@""#;
+
+fn appimage_relaunch_command<I, S>(pid: u32, appimage: &OsStr, args: I) -> process::Command
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut command = process::Command::new(appimage);
-    command.args(args);
+    let mut command = process::Command::new("/bin/sh");
+    command
+        .arg("-c")
+        .arg(APPIMAGE_RELAUNCH_SCRIPT)
+        .arg("runvil-relaunch")
+        .arg(pid.to_string())
+        .arg(appimage)
+        .args(args)
+        .stdin(process::Stdio::null())
+        .stdout(process::Stdio::null())
+        .stderr(process::Stdio::null());
     // An AppImage's AppRun starts with `#!/usr/bin/env bash` and
     // AppRun.wrapped points LD_LIBRARY_PATH at the running mount. Leaving it
     // set makes Ubuntu 26.04's `/usr/bin/env` load the old AppImage's older
     // libsystemd.so.0 before the new AppImage starts
     // (https://github.com/cppalliance/runvil-workshop/issues/36).
+    // Clear it on the waiting shell so neither `/bin/sh` nor the exec'd
+    // AppImage inherits the old mount's library path.
     command.env_remove("LD_LIBRARY_PATH");
+    // Detach from the exiting process's group so signals aimed at that
+    // group cannot kill the relaunch helper before it execs.
+    #[cfg(unix)]
+    command.process_group(0);
     command
 }
 
@@ -258,7 +288,11 @@ fn desktop_relaunch(app: AppHandle<Wry>) -> Result<(), String> {
     if let Some(appimage) =
         appimage_relaunch_path(env::consts::OS, env::var_os("APPIMAGE").as_deref())
     {
-        appimage_relaunch_command(appimage, env::args_os().skip(1))
+        // Spawn a detached shell that waits for this PID to exit before
+        // exec'ing the AppImage, so the new instance cannot collide with
+        // `tauri-plugin-single-instance` or the server/state directory while
+        // `RunEvent::Exit` drains.
+        appimage_relaunch_command(process::id(), appimage, env::args_os().skip(1))
             .spawn()
             .map_err(|error| {
                 format!(
@@ -448,7 +482,8 @@ mod tests {
 
     #[test]
     fn appimage_relaunch_runs_only_on_linux_and_clears_ld_library_path() {
-        let appimage = OsStr::new("/tmp/Runvil.AppImage");
+        let appimage = OsStr::new("/tmp/My Runvil $(id).AppImage");
+        let args = ["--flag", "value with spaces", "$(echo injected)"];
         assert_eq!(
             appimage_relaunch_path("linux", Some(appimage)),
             Some(appimage)
@@ -458,11 +493,41 @@ mod tests {
         assert_eq!(appimage_relaunch_path("windows", Some(appimage)), None);
         assert_eq!(appimage_relaunch_path("macos", Some(appimage)), None);
 
-        let command = appimage_relaunch_command(appimage, ["--flag"]);
-        assert_eq!(command.get_program(), appimage);
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            vec![OsStr::new("--flag")]
+        let command = appimage_relaunch_command(4242, appimage, args);
+        assert_eq!(command.get_program(), OsStr::new("/bin/sh"));
+        let actual = command.get_args().collect::<Vec<_>>();
+        let mut expected = vec![
+            OsStr::new("-c"),
+            OsStr::new(APPIMAGE_RELAUNCH_SCRIPT),
+            OsStr::new("runvil-relaunch"),
+            OsStr::new("4242"),
+            appimage,
+        ];
+        expected.extend(args.into_iter().map(OsStr::new));
+        assert_eq!(actual, expected);
+
+        assert!(
+            !APPIMAGE_RELAUNCH_SCRIPT.contains("4242"),
+            "the PID is passed as a positional argument, never interpolated"
+        );
+        assert!(
+            !APPIMAGE_RELAUNCH_SCRIPT.contains("Runvil"),
+            "the AppImage path is passed as a positional argument, never interpolated"
+        );
+        assert!(
+            !APPIMAGE_RELAUNCH_SCRIPT.contains("injected"),
+            "the original argv is passed as positional arguments, never interpolated"
+        );
+        assert!(APPIMAGE_RELAUNCH_SCRIPT.contains(r#"while kill -0 "$pid" 2>/dev/null; do"#));
+        let exit_idx = APPIMAGE_RELAUNCH_SCRIPT
+            .find("exit 1")
+            .expect("the wait loop exits on timeout");
+        let exec_idx = APPIMAGE_RELAUNCH_SCRIPT
+            .find(r#"exec -- "$app" "$@""#)
+            .expect("the helper execs the AppImage after the PID exits");
+        assert!(
+            exit_idx < exec_idx,
+            "timeout must exit without exec'ing the AppImage"
         );
         assert!(
             command
