@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   fmt:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -20,7 +20,7 @@ jobs:
         run: cargo fmt --all --check
 
   clippy:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -42,7 +42,7 @@ jobs:
         run: cargo clippy --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-targets --all-features
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -76,7 +76,7 @@ jobs:
           fi
 
   docs:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
@@ -98,7 +98,7 @@ jobs:
         run: cargo doc --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api
 
   check-workshop:
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -207,7 +207,7 @@ jobs:
   # jobs drive the same bundle through the crates' build scripts, hence
   # their npm ci.
   ui:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -234,7 +234,7 @@ jobs:
         run: npm test --workspaces --if-present
 
   supply-chain:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     steps:
       - uses: actions/checkout@v4
 
@@ -278,7 +278,7 @@ jobs:
   # check-workshop-linux's 22.04: the prebuilt cargo-dylint and
   # dylint-link binaries need glibc 2.38 or later, and 22.04 ships 2.35.
   dylint:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, runvil]
     env:
       # The Tauri system packages, named once for the two steps that hand
       # them to apt-get.
@@ -549,7 +549,7 @@ jobs:
   # needs: is a static list, so every newly added job must be added to it
   # or that job bypasses this gate.
   ci-green:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, runvil]
     needs: [fmt, clippy, test, docs, check-workshop, check-workshop-linux, ui, supply-chain, dylint, live]
     if: always()
     steps:
