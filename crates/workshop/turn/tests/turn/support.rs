@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::{StreamExt, stream};
-use runvil_client::{BaseUrl, Broker, BrokerConfig, Endpoint, provider_by_name};
+use runvil_host::client::{BaseUrl, Broker, BrokerConfig, Endpoint, provider_by_name};
 use runvil_types::{ModelDescriptor, ModelId};
 use runvil_vfs::{MemoryBackend, VfsRef};
 use serde_json::{Value, json};

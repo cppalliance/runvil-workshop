@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::{StreamExt, stream};
-use runvil_client::{Broker, BrokerConfig, BrokerPool, Model, WebSearchResource};
-use runvil_keys::{KeyStore, ModelSourceState, ResolvedSecrets};
+use runvil_host::client::{Broker, BrokerConfig, BrokerPool, Model, WebSearchResource};
+use runvil_host::keys::{KeyStore, ModelSourceState, ResolvedSecrets};
 use runvil_types::{Error, ModelDescriptor, ModelId, ModelRole, ModelWorkload};
 use serde_json::{Value, json};
 use workshop_protocol::Activity;
@@ -64,7 +64,7 @@ impl Direct {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) fn fixture(base_url: &str, key: &str) -> Result<Self, String> {
-        if !runvil_client::BaseUrl::new(base_url).is_ok_and(|url| url.is_loopback()) {
+        if !runvil_host::client::BaseUrl::new(base_url).is_ok_and(|url| url.is_loopback()) {
             return Err("Direct fixture requires a loopback API root.".into());
         }
         let store = KeyStore::in_memory();

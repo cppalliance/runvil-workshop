@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use runvil_client::WebSearchResource;
+use runvil_host::client::WebSearchResource;
 use runvil_types::{
     ModelDescriptor, ModelId, SecretString, ToolCall, ToolExecutor, ToolReply, ToolReplyPart,
 };

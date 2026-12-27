@@ -23,11 +23,9 @@ const AGENT_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
 /// The native client, speech facade, Plugin loader, prompt parser and shared types.
 /// The linked MCP Plugin comes from its own repository.
-const AGENT_PUBLIC: [&str; 9] = [
-    "harness-plugin-loader",
-    "runvil-client",
+const AGENT_PUBLIC: [&str; 7] = [
     "runvil-engine-types",
-    "runvil-keys",
+    "runvil-host",
     "runvil-plugin",
     "runvil-prompt",
     "runvil-speech",

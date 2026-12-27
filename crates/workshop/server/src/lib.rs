@@ -25,7 +25,7 @@
 //!   the service crates (`workshop-menu`, `workshop-status`), and the
 //!   feature crates (`workshop-agents`, `workshop-tools`, `workshop-turn`,
 //!   `workshop-user-state`, `workshop-workspace`). Direct chat selects
-//!   providers through `runvil-client` and `runvil-keys`. The server
+//!   providers through `runvil-host`. The server
 //!   loads the std, bashkit and web Plugins from the Plugin directory.
 //!   `cargo test -p build-xtask` enforces the product and container
 //!   boundaries. Read `crates/workshop/server/AGENTS.md` before adding an

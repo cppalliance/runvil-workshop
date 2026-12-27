@@ -7,7 +7,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-runvil-client.workspace = true
+runvil-host.workspace = true
 runvil-types.workspace = true
 workshop-tools.workspace = true
 

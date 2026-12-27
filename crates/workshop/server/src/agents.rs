@@ -27,7 +27,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use harness_plugin_loader::{HostResources, insert_plugin_dir};
+use runvil_host::HostResources;
+use runvil_host::plugins::insert_plugin_dir;
 use runvil_plugin::PackRegistry;
 use runvil_types::ErrorFact;
 use runvil_vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use runvil_client::Dialect;
+use runvil_host::client::Dialect;
 use runvil_types::{InferenceBroker, InferenceRequest};
 use workshop_menu::{CatalogBus, MenuBus};
 

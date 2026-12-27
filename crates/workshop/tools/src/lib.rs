@@ -17,13 +17,14 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use harness_plugin_loader::{HostResources, Plugin, PluginSource, load_plugin_dir, load_with};
-use runvil_client::{WEB_SEARCH_RESOURCE, WebSearchResource};
-use runvil_engine_types::packs::is_reserved;
-use runvil_plugin::{Pack, RenderContext, ToolCallOrigin, ToolContext, ToolFiles, detail::pack_id};
+use runvil_host::client::{WEB_SEARCH_RESOURCE, WebSearchResource};
+use runvil_host::plugins::{load_plugin_dir, load_with};
+use runvil_host::{HostResources, Plugin, PluginSource};
+use runvil_plugin::{Pack, RenderContext, ToolContext, ToolFiles, detail::pack_id};
 use runvil_types::{
-    BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCaller, ToolDescriptor, ToolExecutor, ToolId,
-    ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, validate_tool_schema,
+    BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCallOrigin, ToolCaller, ToolDescriptor,
+    ToolExecutor, ToolId, ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, is_reserved_pack_id,
+    validate_tool_schema,
 };
 use runvil_vfs::{Access, Origin, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
@@ -123,7 +124,7 @@ impl Tools {
         for descriptor in plugin.packs() {
             let fqn = descriptor.fqn.as_ref();
             let id = pack_id(fqn).ok_or_else(|| format!("Invalid Pack name: {fqn}"))?;
-            if is_reserved(&id) || self.packs.contains_key(&id) {
+            if is_reserved_pack_id(&id) || self.packs.contains_key(&id) {
                 return Err(format!("Reserved or duplicate Pack id: {id}"));
             }
             let pack = run.new_pack(fqn).map_err(|error| error.to_string())?;
@@ -436,7 +437,7 @@ mod tests {
     fn fixture() -> Tools {
         let files = VfsRef::new(MemoryBackend::new());
         let mut tools = Tools::new(None, json!({}), files, None).unwrap();
-        let plugin = harness_plugin_loader::load_plugin(sdk::entry::<Dual>).unwrap();
+        let plugin = runvil_host::plugins::load_plugin(sdk::entry::<Dual>).unwrap();
         let search = WebSearchResource::brave(runvil_types::SecretString::new("fixture").unwrap());
         tools
             .attach(&plugin, &mut Some(Box::new(move || Some(search.clone()))))

@@ -41,10 +41,8 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
         "[workspace.dependencies]\n\
          base64 = \"0.22\"\n\
          workshop-protocol = {{ path = \"crates/workshop/protocol\" }}\n\
-         harness-plugin-loader = {{ {GIT}, rev = \"{REV}\" }}\n\
-         runvil-client = {{ version = \"0.3.0\", {GIT}, rev = \"{REV}\" }}\n\
          runvil-engine-types = {{ {GIT}, rev = \"{REV}\" }}\n\
-         runvil-keys = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-host = {{ version = \"0.3.0\", {GIT}, rev = \"{REV}\" }}\n\
          runvil-plugin = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-prompt = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-speech = {{ {GIT}, rev = \"{REV}\" }}\n\
@@ -57,7 +55,7 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
         root.path(),
         "workshop/tools",
         "workshop-tools",
-        "[dependencies]\nrunvil-client.workspace = true\nplugin-mcp = { workspace = true }\n\
+        "[dependencies]\nrunvil-host.workspace = true\nplugin-mcp = { workspace = true }\n\
          [dev-dependencies]\nworkshop-protocol.workspace = true\n",
     );
     let violations = harness_pin_violations(root.path());
@@ -66,10 +64,19 @@ fn the_native_crates_share_one_rev_and_mcp_has_its_own() {
 
 #[test]
 fn the_old_facade_client_and_bundled_mcp_are_rejected() {
-    for package in ["runvil", "harness-client", "plugin-mcp", "speech-engine"] {
+    for package in [
+        "runvil",
+        "runvil-harness",
+        "harness-client",
+        "harness-plugin-loader",
+        "runvil-client",
+        "runvil-keys",
+        "plugin-mcp",
+        "speech-engine",
+    ] {
         let root = workspace(&format!(
             "[workspace.dependencies]\n\
-             runvil-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+             runvil-host = {{ {GIT}, rev = \"{REV}\" }}\n\
              {package} = {{ {GIT}, rev = \"{REV}\" }}\n"
         ));
         let violations = harness_pin_violations(root.path());
@@ -77,9 +84,8 @@ fn the_old_facade_client_and_bundled_mcp_are_rejected() {
             violations,
             [format!(
                 "[workspace.dependencies] {package}: {package} comes from runvil-core; \
-                 crates here may take only harness-plugin-loader, runvil-client, \
-                 runvil-engine-types, runvil-keys, runvil-plugin, runvil-prompt, runvil-speech, runvil-types, \
-                 and runvil-vfs from it"
+                 crates here may take only runvil-engine-types, runvil-host, runvil-plugin, \
+                 runvil-prompt, runvil-speech, runvil-types, and runvil-vfs from it"
             )]
         );
     }
@@ -90,7 +96,7 @@ fn a_renamed_entry_is_reported_by_its_package_name() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          engine = {{ package = \"runvil-engine\", {GIT}, rev = \"{REV}\" }}\n\
-         client = {{ package = \"runvil-client\", {GIT}, rev = \"{REV}\" }}\n"
+         host = {{ package = \"runvil-host\", {GIT}, rev = \"{REV}\" }}\n"
     ));
     let violations = harness_pin_violations(root.path());
     assert_eq!(violations.len(), 1, "{violations:?}");
@@ -106,14 +112,14 @@ fn an_entry_with_a_branch_and_no_rev_is_reported() {
     for pin in ["branch = \"main\"", "tag = \"v0.3.0\""] {
         let root = workspace(&format!(
             "[workspace.dependencies]\n\
-             runvil-client = {{ {GIT}, {pin} }}\n\
+             runvil-host = {{ {GIT}, {pin} }}\n\
              runvil-vfs = {{ {GIT}, rev = \"{REV}\" }}\n"
         ));
         let violations = harness_pin_violations(root.path());
         assert_eq!(
             violations,
             [
-                "[workspace.dependencies] runvil-client: comes from runvil-core with no rev; \
+                "[workspace.dependencies] runvil-host: comes from runvil-core with no rev; \
                  required one pinned commit"
             ],
             "{pin}"
@@ -125,9 +131,9 @@ fn an_entry_with_a_branch_and_no_rev_is_reported() {
 fn two_different_revs_are_reported_once() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
-         runvil-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-host = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-types = {{ {GIT}, rev = \"{REV}\" }}\n\
-         harness-plugin-loader = {{ {GIT}, rev = \"{OTHER_REV}\" }}\n"
+         runvil-plugin = {{ {GIT}, rev = \"{OTHER_REV}\" }}\n"
     ));
     let violations = harness_pin_violations(root.path());
     assert_eq!(
@@ -143,14 +149,14 @@ fn two_different_revs_are_reported_once() {
 #[test]
 fn a_member_naming_the_repository_directly_is_reported() {
     let root = workspace(&format!(
-        "[workspace.dependencies]\nrunvil-client = {{ {GIT}, rev = \"{REV}\" }}\n"
+        "[workspace.dependencies]\nrunvil-host = {{ {GIT}, rev = \"{REV}\" }}\n"
     ));
     write_crate(
         root.path(),
         "workshop/server",
         "workshop-server",
         &format!(
-            "[dependencies]\nrunvil-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+            "[dependencies]\nrunvil-host = {{ {GIT}, rev = \"{REV}\" }}\n\
              [dev-dependencies]\nrunvil-types.workspace = true\n"
         ),
     );
@@ -159,7 +165,7 @@ fn a_member_naming_the_repository_directly_is_reported() {
         "workshop/desktop",
         "workshop",
         &format!(
-            "[target.'cfg(windows)'.dependencies]\nrunvil-keys = {{ {GIT}, rev = \"{REV}\" }}\n"
+            "[target.'cfg(windows)'.dependencies]\nrunvil-vfs = {{ {GIT}, rev = \"{REV}\" }}\n"
         ),
     );
     let mut violations = harness_pin_violations(root.path());
@@ -167,10 +173,10 @@ fn a_member_naming_the_repository_directly_is_reported() {
     assert_eq!(
         violations,
         [
-            "workshop-server: runvil-client names runvil-core directly; required \
-             runvil-client.workspace = true",
-            "workshop: runvil-keys names runvil-core directly; required \
-             runvil-keys.workspace = true",
+            "workshop-server: runvil-host names runvil-core directly; required \
+             runvil-host.workspace = true",
+            "workshop: runvil-vfs names runvil-core directly; required \
+             runvil-vfs.workspace = true",
         ]
     );
 }
@@ -191,13 +197,13 @@ fn the_git_suffix_and_a_trailing_slash_still_match() {
             root.path(),
             "workshop/server",
             "workshop-server",
-            &format!("[dependencies]\nrunvil-client = {{ git = \"{url}\", rev = \"{REV}\" }}\n"),
+            &format!("[dependencies]\nrunvil-host = {{ git = \"{url}\", rev = \"{REV}\" }}\n"),
         );
         let violations = harness_pin_violations(root.path());
         assert_eq!(violations.len(), 2, "{url}: {violations:?}");
         assert!(
             violations[0].starts_with("[workspace.dependencies] harness-runner: harness-runner")
-                && violations[1].starts_with("workshop-server: runvil-client names runvil-core"),
+                && violations[1].starts_with("workshop-server: runvil-host names runvil-core"),
             "{url} names the repository in the root manifest and in a member: {violations:?}"
         );
     }
@@ -209,7 +215,7 @@ fn a_git_dependency_on_another_repository_is_ignored() {
     let near = "git = \"https://github.com/cppalliance/runvil-core-tools\"";
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
-         runvil-client = {{ {GIT}, rev = \"{REV}\" }}\n\
+         runvil-host = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-plugin-sdk = {{ {other}, branch = \"main\" }}\n\
          harness-runner = {{ {near}, rev = \"{OTHER_REV}\" }}\n"
     ));

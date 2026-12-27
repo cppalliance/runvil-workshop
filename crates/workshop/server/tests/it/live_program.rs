@@ -110,7 +110,10 @@ pub(crate) fn own_session(folder: &Path, provider: &str, command: &[&str]) -> Ow
         )
         .env("HOME", folder)
         .env("LANG", "C.UTF-8")
-        .env(runvil_keys::CREDENTIALS_DIR_ENV, folder.join("credentials"))
+        .env(
+            runvil_host::keys::CREDENTIALS_DIR_ENV,
+            folder.join("credentials"),
+        )
         .env("OPENAI_BASE_URL", provider)
         .env("OPENAI_API_KEY", PROVIDER_KEY)
         .env("GDK_BACKEND", "x11")

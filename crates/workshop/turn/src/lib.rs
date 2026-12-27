@@ -12,7 +12,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use runvil_client::Broker;
+use runvil_host::client::Broker;
 use runvil_types::{
     BlockContent, Error, ErrorCode, InferenceBroker, InferenceOptions, InferenceRequest,
     InferenceResponse, Message, MessageRole, ModelDescriptor, StreamDelta, StreamEventSink,
