@@ -54,7 +54,7 @@ bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https:/
 # `workshop-plugin-web` makes instead. The key is `web-plugin` for the
 # reason std's is `std-plugin`: the crate's own library has the name of
 # the file Workshop ships, `plugin_web`.
-web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "052c5b6be5121e8262c9bd61f16faa6338c690e2", default-features = false }
+web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "e699d4709f5ef9e71ee2d0dd5c8d7f96a0f61865", default-features = false }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
 workshop-menu = { path = "crates/workshop/menu" }
