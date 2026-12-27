@@ -98,7 +98,7 @@ jobs:
         run: cargo doc --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api
 
   check-workshop:
-    runs-on: [self-hosted, Windows, X64, runvil]
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
