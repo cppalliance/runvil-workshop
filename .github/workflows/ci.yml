@@ -26,6 +26,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -51,6 +53,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -84,6 +88,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -107,6 +113,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -163,6 +171,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       # A mirror that does not answer makes apt-get wait for a long time, so
       # the step fails after 20 minutes. It normally takes under one.
@@ -294,6 +304,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       # On this image apt can get the archives of the Tauri packages at
       # about 60 kB/s, which is 20 minutes for 70 MB. It stays on that
@@ -498,6 +510,8 @@ jobs:
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - name: Install Tauri and window-test packages
         timeout-minutes: 20

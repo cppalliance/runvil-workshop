@@ -155,6 +155,7 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           key: ${{ matrix.triple }}
+          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v4
         with:
