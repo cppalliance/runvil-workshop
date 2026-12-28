@@ -102,6 +102,48 @@ async fn run_turn(server: &GateServer, socket: &mut JsonSocket, text: &str) -> (
 }
 
 #[tokio::test]
+async fn grep_streams_progress_for_its_call_but_only_matches_reach_history() {
+    let root = tempfile::tempdir().unwrap();
+    for i in 0..65 {
+        let body = if i == 0 { "TODO" } else { "done" };
+        std::fs::write(root.path().join(format!("{i}.rs")), body).unwrap();
+    }
+    let server = spawn_scripted_server(
+        vec![(
+            "Grep",
+            json!({"path":"/src","glob":"*.rs","pattern":"TODO"}),
+        )],
+        vec![MountConfig {
+            source: root.path().to_owned(),
+            at: "/src".into(),
+        }],
+    )
+    .await;
+    let mut socket = connect_chat(&server.ws_base).await;
+    let (session, turn) = run_turn(&server, &mut socket, "find TODO").await;
+    let batch = turn
+        .events
+        .iter()
+        .find(|f| f["event"]["kind"] == "tool_call")
+        .unwrap();
+    let progress = turn.deltas.iter().find(|f| f["kind"] == "tool").unwrap();
+    assert_eq!(progress["reply"], batch["reply"]);
+    assert_eq!(progress["tool_call_id"], "call_0");
+    assert_eq!(progress["content"], "32 files searched\n");
+    assert_eq!(tool_results(&turn), ["/src/0.rs\n  1:TODO"]);
+    next_wait(&mut socket).await;
+    socket.send_json(&json!({"type":"close"})).await;
+    socket
+        .send_json(&json!({"type":"resume","session":session}))
+        .await;
+    let history = collect_turn(&mut socket).await;
+    assert_eq!(history.events, turn.events);
+    assert_eq!(history.deltas, [] as [serde_json::Value; 0]);
+    assert_eq!(server.captured.lock().unwrap().len(), 2);
+    socket.close().await;
+}
+
+#[tokio::test]
 async fn web_tools_return_local_refusals_to_the_model() {
     let server = spawn_scripted_server(
         vec![

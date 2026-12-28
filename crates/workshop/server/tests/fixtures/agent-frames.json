@@ -81,6 +81,13 @@
     "content": "hmm",
     "reply": 2
   },
+  "agent_delta_tool": {
+    "type": "agent_delta",
+    "kind": "tool",
+    "tool_call_id": "call_0",
+    "content": "32 files searched\n",
+    "reply": 2
+  },
   "input_response": { "type": "input_response", "text": "two words" },
   "launch": { "type": "launch", "agent": "chat" },
   "attach": { "type": "attach", "session": "a1b2" },

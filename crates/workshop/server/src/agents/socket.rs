@@ -388,6 +388,14 @@ async fn run_socket(mut socket: WebSocket, state: SocketState) {
                 }
             },
             received = recv_or_pending(&mut deltas_rx) => {
+                // Tool previews follow their durable batch, unlike model
+                // previews. The client ignores calls that already finished.
+                if let Ok(Delta { kind: DeltaKind::Tool(_), reply, .. }) = &received
+                    && let Some(current) = attached.as_mut()
+                    && !send_through_batch(current, *reply, &mut socket).await
+                {
+                    break;
+                }
                 forward_broadcast(received, &mut deltas_rx, &mut socket, "agent delta", |delta| {
                     delta_frame(delta).and_then(|frame| encode_frame(&frame))
                 })
@@ -463,10 +471,26 @@ fn delta_frame(delta: Delta) -> Option<AgentDeltaFrame> {
     let channel = match delta.kind {
         DeltaKind::Text => AgentDeltaKind::Text,
         DeltaKind::Reasoning => AgentDeltaKind::Reasoning,
+        DeltaKind::Tool(tool_call_id) => AgentDeltaKind::Tool { tool_call_id },
         // The conversation's `DeltaKind` is `#[non_exhaustive]`.
         _ => return None,
     };
     Some(AgentDeltaFrame::new(channel, delta.content, delta.reply))
+}
+
+/// Flush only through the batch, leaving results and later rounds queued.
+async fn send_through_batch(attached: &mut Attached, reply: u64, socket: &mut WebSocket) -> bool {
+    let queued = attached.conversation.transcript(attached.cursor);
+    if let Some(last) = queued.iter().position(|entry| {
+        matches!(&entry.event, workshop_agents::ChatEvent::ToolCalls { reply: id, .. } if *id == reply)
+    }) {
+        for entry in &queued[..=last] {
+            if !frame_entry(attached, entry, socket).await {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Sends every transcript entry past the client's cursor as a durable

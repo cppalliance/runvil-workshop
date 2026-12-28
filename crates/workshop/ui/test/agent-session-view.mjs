@@ -191,6 +191,8 @@ function makeWire() {
       },
       delta: (kind, content, reply) =>
         emitters.delta.fire({ type: "agent_delta", kind, content, reply }),
+      progress: (reply, tool_call_id, content) =>
+        emitters.delta.fire({ type: "agent_delta", kind: "tool", reply, tool_call_id, content }),
       // The agent parks on its empty inbox, as the durable log says.
       awaiting: () =>
         emitters.event.fire({
@@ -255,6 +257,41 @@ const flushMicrotasks = async () => {
 };
 
 await assertNoLeaks(lifecycle, async () => {
+  {
+    const { wire, service, tail, ask, dispose } = setup();
+    wire.fire.session("search");
+    ask("find TODO");
+    const calls = JSON.stringify([{ id: "a", name: "Grep" }, { id: "b", name: "Read" }]);
+    wire.fire.event("tool_call", calls, { reply: 1 });
+    const before = JSON.stringify(service.items);
+    wire.fire.progress(1, "a", "<b>32 files searched</b>");
+    check("progress names the emitting tool and shows literal markup",
+      tail()?.textContent.includes("Grep") && tail().textContent.includes("<b>32 files searched</b>") &&
+      tail().querySelector("b") === null);
+    wire.fire.disconnect();
+    wire.fire.session("search");
+    check("reconnecting drops old progress", service.toolProgress === null);
+    wire.fire.progress(1, "a", "64 files searched\n");
+    wire.fire.progress(1, "unknown", "wrong call");
+    check("progress replaces the previous update outside history",
+      tail()?.textContent.includes("64 files searched") && !tail().textContent.includes("32") &&
+      JSON.stringify(service.items) === before);
+    wire.fire.event("tool_call_update", "matches", { tool_call_id: "a" });
+    wire.fire.progress(1, "a", "late");
+    check("the result retires its progress", service.toolProgress === null);
+    wire.fire.progress(1, "b", "reading");
+    check("the next call owns the tail", tail()?.textContent.includes("Read") && tail().textContent.includes("reading"));
+    wire.fire.event("tool_call_update", "contents", { tool_call_id: "b" });
+    wire.fire.event("tool_call", calls, { reply: 2 });
+    wire.fire.progress(1, "a", "stale");
+    check("a reused id cannot revive a prior update", service.toolProgress === null);
+    wire.fire.progress(2, "a", "new");
+    service.cancelTurn();
+    wire.fire.progress(2, "a", "late");
+    check("Stop clears progress and drops stragglers", service.toolProgress === null && tail() === null);
+    dispose();
+  }
+
   // --- Durable events paint turns of keyed rows ---------------------------------
 
   {

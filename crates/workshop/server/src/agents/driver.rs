@@ -94,6 +94,9 @@ fn display(chat: &Conversation, turn: u32, reply: u64, event: Event) {
         Event::Reasoning(text) => chat.publish_delta(reply, DeltaKind::Reasoning, text),
         Event::Compacting(reason) => chat.report(FailureKind::ModelTurnFailed, reason),
         Event::Reply(response) => display_reply(chat, turn, reply, &response),
+        Event::ToolOutput { call_id, text } => {
+            chat.publish_delta(reply, DeltaKind::Tool(call_id), text);
+        }
         Event::ToolResult(result) => {
             let content = result
                 .content

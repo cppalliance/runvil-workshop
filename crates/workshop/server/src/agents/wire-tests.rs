@@ -229,6 +229,7 @@ fn the_shared_fixture_pins_exactly_the_agreed_case_list() {
         [
             "agent_delta_reasoning",
             "agent_delta_text",
+            "agent_delta_tool",
             "agent_event_awaiting",
             "agent_event_minimal",
             "agent_event_run_ended",
@@ -315,6 +316,16 @@ fn server_to_client_agent_frames_match_the_shared_fixture() {
             2
         )),
         fixture["agent_delta_reasoning"]
+    );
+    assert_eq!(
+        wire(&AgentDeltaFrame::new(
+            AgentDeltaKind::Tool {
+                tool_call_id: "call_0".into()
+            },
+            "32 files searched\n".into(),
+            2
+        )),
+        fixture["agent_delta_tool"]
     );
 }
 

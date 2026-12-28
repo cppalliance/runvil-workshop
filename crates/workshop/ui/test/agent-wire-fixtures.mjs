@@ -67,6 +67,7 @@ function check(name, condition) {
 const CASES = [
   "agent_delta_reasoning",
   "agent_delta_text",
+  "agent_delta_tool",
   "agent_event_awaiting",
   "agent_event_minimal",
   "agent_event_run_ended",
@@ -136,6 +137,7 @@ const INBOUND = {
   agent_event_stamped: ["reply"],
   agent_delta_text: [],
   agent_delta_reasoning: [],
+  agent_delta_tool: [],
   discarded: [],
   discard_refused: [],
   session_ended: [],
@@ -193,6 +195,7 @@ await assertNoLeaks(lifecycle, async () => {
   wire.message(fixture.agent_event_run_ended);
   wire.message(fixture.agent_delta_text);
   wire.message(fixture.agent_delta_reasoning);
+  wire.message(fixture.agent_delta_tool);
 
   check(
     "the agents fixture frame delivers its resumable conversations verbatim",
@@ -227,8 +230,8 @@ await assertNoLeaks(lifecycle, async () => {
     events[2].reply === fixture.agent_event_stamped.reply,
   );
   check(
-    "both agent_delta fixture frames deliver verbatim with their superseding reply id",
-    isDeepStrictEqual(deltas, [fixture.agent_delta_text, fixture.agent_delta_reasoning]),
+    "agent_delta frames deliver verbatim with their reply and tool call ids",
+    isDeepStrictEqual(deltas, [fixture.agent_delta_text, fixture.agent_delta_reasoning, fixture.agent_delta_tool]),
   );
   wire.message(fixture.session_ended);
   check(

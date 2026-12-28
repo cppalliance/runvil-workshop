@@ -32,6 +32,13 @@ pub enum Event {
     Reasoning(String),
     /// The complete reply for this round, before dispatching its calls.
     Reply(Arc<InferenceResponse>),
+    /// Untrusted progress for one call. Only the result enters history.
+    ToolOutput {
+        /// The request id in this round's reply.
+        call_id: String,
+        /// Plain text for the live display.
+        text: String,
+    },
     /// The result, including tool errors, to send to the model.
     ToolResult(ToolReply),
     /// The failed round's diagnostic before a private summary and retry.
@@ -107,7 +114,14 @@ pub async fn turn(
         emit(Event::Reply(Arc::clone(&reply)));
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
-            let result = tools.call(&model, call).await;
+            let result = tools
+                .call_with_output(&model, call, |text| {
+                    emit(Event::ToolOutput {
+                        call_id: call.id.clone(),
+                        text: text.to_owned(),
+                    });
+                })
+                .await;
             emit(Event::ToolResult(result.clone()));
             results.push(result);
         }

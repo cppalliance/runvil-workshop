@@ -24,7 +24,7 @@
 //
 // Item text is untrusted model-era data; the model only carries it.
 
-import type { ReasoningItem, ToolCallRow, TranscriptItem } from "../../../services/agent-session";
+import type { ReasoningItem, ToolCallRow, ToolProgress, TranscriptItem } from "../../../services/agent-session";
 import {
   groupSummary,
   isToolLoading,
@@ -571,6 +571,7 @@ function tailStatus(
   turns: readonly TranscriptTurn[],
   generating: boolean,
   reconnecting: boolean,
+  progress: ToolProgress | null,
 ): TailStatus | null {
   const turn = turns[turns.length - 1];
   if (!generating || turn === undefined) {
@@ -584,6 +585,9 @@ function tailStatus(
   const inGroup = lastRow?.kind === "group";
   if (reconnecting) {
     return makeTail("reconnecting", "Reconnecting...", inGroup);
+  }
+  if (progress !== null) {
+    return makeTail("tool", progress.call.name, inGroup, { details: progress.text });
   }
   for (let index = rows.length - 1; index >= 0; index--) {
     const row = rows[index];
@@ -624,6 +628,7 @@ export function buildTranscript(
   items: readonly TranscriptItem[],
   generating: boolean,
   reconnecting: boolean,
+  progress: ToolProgress | null = null,
 ): TranscriptModel {
   const split = splitTurns(items);
   const openBatch = openBatchIndex(items);
@@ -635,5 +640,5 @@ export function buildTranscript(
       rows: finishTurn(draftTurn(number, entries, openBatch), state),
     };
   });
-  return { turns, tail: tailStatus(turns, generating, reconnecting) };
+  return { turns, tail: tailStatus(turns, generating, reconnecting, progress) };
 }

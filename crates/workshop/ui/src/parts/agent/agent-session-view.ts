@@ -247,7 +247,7 @@ export class AgentSessionView extends Disposable {
   private renderFeed(): void {
     const generating = this.service.generating;
     this.transcript.render(
-      buildTranscript(this.service.items, generating, this.service.reconnecting),
+      buildTranscript(this.service.items, generating, this.service.reconnecting, this.service.toolProgress),
       generating,
     );
   }

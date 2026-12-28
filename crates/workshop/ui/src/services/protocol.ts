@@ -220,7 +220,7 @@ export interface AgentEventFrame {
 }
 
 /** Which streaming side channel one agent delta belongs to. */
-export type AgentDeltaKind = "text" | "reasoning";
+export type AgentDeltaKind = "text" | "reasoning" | "tool";
 
 /**
  * One live streaming chunk of an agent's model round. Ephemeral: deltas
@@ -231,12 +231,15 @@ export type AgentDeltaKind = "text" | "reasoning";
  * (the ACP messageId chunk-vs-upsert rule). A withdrawn round ends with no
  * superseding event; the `user_message` that withdrew it drops its chunks.
  */
-export interface AgentDeltaFrame {
+interface ModelDelta {
   type: "agent_delta";
-  kind: AgentDeltaKind;
+  kind: "text" | "reasoning";
   content: string;
   reply: number;
 }
+
+type ToolDelta = Omit<ModelDelta, "kind"> & { kind: "tool"; tool_call_id: string };
+export type AgentDeltaFrame = ModelDelta | ToolDelta;
 
 /** The only session Workshop launches is its built-in chat. */
 export interface LaunchFrame {
@@ -442,6 +445,18 @@ const isResumableConversation = shape<ResumableConversation>({
   title: isString,
 });
 
+const modelDelta = frame<ModelDelta>("agent_delta", {
+  kind: oneOf("text", "reasoning"),
+  content: isString,
+  reply: isNumber,
+});
+const toolDelta = frame<ToolDelta>("agent_delta", {
+  kind: oneOf("tool"),
+  tool_call_id: isString,
+  content: isString,
+  reply: isNumber,
+});
+
 /** Guards for the frames /agents/ws delivers, keyed by `type`. */
 export const AGENT_FRAME_GUARDS = {
   agents: frame<AgentsFrame>("agents", {
@@ -453,11 +468,7 @@ export const AGENT_FRAME_GUARDS = {
     reply: optional(isNumber),
     event: isAgentEvent,
   }),
-  agent_delta: frame<AgentDeltaFrame>("agent_delta", {
-    kind: oneOf("text", "reasoning"),
-    content: isString,
-    reply: isNumber,
-  }),
+  agent_delta: (value: unknown): value is AgentDeltaFrame => modelDelta(value) || toolDelta(value),
   error: isErrorFrame,
   discarded: frame<DiscardedFrame>("discarded", { session: isString }),
   discard_refused: frame<DiscardRefusedFrame>("discard_refused", {

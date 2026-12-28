@@ -173,7 +173,7 @@ pub struct SessionEvent {
 }
 
 /// Which streaming side channel one delta belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum DeltaKind {
@@ -181,6 +181,8 @@ pub enum DeltaKind {
     Text,
     /// Reasoning content, superseded by the round's thinking event.
     Reasoning,
+    /// Untrusted progress for the named call in this round.
+    Tool(String),
 }
 
 /// One live streaming chunk of a model round.

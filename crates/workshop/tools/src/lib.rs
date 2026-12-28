@@ -189,7 +189,18 @@ impl Tools {
     /// Dropping this future cancels a pending Plugin call and releases its file
     /// access. The loader sends the cancellation to the Plugin synchronously.
     pub async fn call(&self, model: &ModelDescriptor, call: &ToolCall) -> ToolReply {
-        match self.dispatch(model, call).await {
+        self.call_with_output(model, call, |_| {}).await
+    }
+
+    /// Like [`Self::call`], with a per-call preview of untrusted plain text.
+    /// The callback runs inline and must return promptly.
+    pub async fn call_with_output(
+        &self,
+        model: &ModelDescriptor,
+        call: &ToolCall,
+        output: impl Fn(&str) + Send + Sync,
+    ) -> ToolReply {
+        match self.dispatch(model, call, &output).await {
             Ok(output) if output.trust() == ToolOutputTrust::Trusted => {
                 ToolReply::text(call, output.text())
             }
@@ -207,6 +218,7 @@ impl Tools {
         &self,
         model: &ModelDescriptor,
         call: &ToolCall,
+        output: &(dyn Fn(&str) + Send + Sync),
     ) -> Result<ToolOutput, String> {
         if call.executor != ToolExecutor::Client {
             return Err("The provider executes this tool.".into());
@@ -237,6 +249,7 @@ impl Tools {
             .with_model(model.id().name())
             .map_err(|error| error.prose)?;
         let context = ToolContext::new(&route.id, &origin, &files)
+            .with_output(output)
             .with_model(model)
             .map_err(|error| error.prose)?;
         route
@@ -436,6 +449,9 @@ mod tests {
                 assert_eq!(call.caller(), sdk::Caller::Model);
                 assert_eq!(call.tool(), "echo");
                 assert_eq!(call.resources(), "{}");
+                call.request_permission(|| panic!("Workshop must skip interactive review"))
+                    .await?;
+                call.emit("preview");
                 assert!(call.write("/unexpected", b"bad").await.is_err());
                 Ok(sdk::ToolOutput::trusted(format!(
                     "{}:{}",
@@ -469,10 +485,16 @@ mod tests {
     async fn dual_prelude_pack_calls_directly_under_its_model_alias() {
         let tools = fixture();
         let call = ToolCall::from_parts("a", "first", json!({"value":17})).unwrap();
+        let (send, mut receive) = tokio::sync::mpsc::channel(1);
         assert_eq!(
-            tools.call(&model("first"), &call).await,
+            tools
+                .call_with_output(&model("first"), &call, |text| {
+                    send.try_send(text.to_owned()).unwrap();
+                })
+                .await,
             ToolReply::text(&call, r#""first":{"value":17}"#)
         );
+        assert_eq!(receive.try_recv().unwrap(), "preview");
         assert!(!OPENED.load(Ordering::SeqCst));
         assert!(tools.call(&model("second"), &call).await.is_error);
         let second = model("second");

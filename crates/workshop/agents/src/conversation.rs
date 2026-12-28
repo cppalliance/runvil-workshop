@@ -256,7 +256,18 @@ impl Conversation {
 
     /// Send an ephemeral preview. Its final display event uses the same `reply`.
     pub fn publish_delta(&self, reply: u64, kind: DeltaKind, content: String) {
-        if let Some(channels) = lock(&self.core.channels).as_ref() {
+        // A Plugin produces progress inline. Drop a busy update rather than
+        // waiting for an attachment or a closing conversation.
+        let channels = match kind {
+            DeltaKind::Tool(_) => {
+                let Ok(channels) = self.core.channels.try_lock() else {
+                    return;
+                };
+                channels
+            }
+            _ => lock(&self.core.channels),
+        };
+        if let Some(channels) = channels.as_ref() {
             // No receiver means no client is attached; deltas are
             // ephemeral and the completed-reply event is the repair.
             let _ = channels.deltas.send(Delta {

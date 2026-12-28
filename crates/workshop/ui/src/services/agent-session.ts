@@ -68,6 +68,12 @@ export interface AgentSessionWire {
   forget(): void;
 }
 
+/** The latest live update, separate from the session's transcript. */
+export interface ToolProgress {
+  readonly call: ToolCallRow;
+  readonly text: string;
+}
+
 /** One call of a tool-call batch: its id, name, rendered arguments, bound tool, and vendor. */
 export interface ToolCallRow {
   readonly id: string;
@@ -227,6 +233,15 @@ export class AgentSessionService extends Disposable {
   private resumableList: readonly ResumableConversation[] = [];
   private acknowledged: AgentSessionFrame | null = null;
   private transcript: TranscriptItem[] = [];
+  private liveBatch: {
+    reply: number;
+    pending: Map<string, ToolCallRow>;
+    progress: ToolProgress | null;
+  } | null = null;
+
+  get toolProgress(): ToolProgress | null {
+    return this.liveBatch?.progress ?? null;
+  }
   /**
    * The highest reply id settled: by its durable `agent_message` or
    * `tool_call` event, or by the operator's message, which withdraws the
@@ -535,6 +550,7 @@ export class AgentSessionService extends Disposable {
     this.acknowledged = frame;
     this.stopped = false;
     if (changedSession) {
+      this.liveBatch = null;
       this.sessionGeneration += 1;
       this.transcript = [];
       this.settled = -1;
@@ -545,6 +561,9 @@ export class AgentSessionService extends Disposable {
       this.setStarted(false);
       this._onDidChangeTranscript.fire();
     } else {
+      // On reattach the socket skips batches already seen. Keep their
+      // pending ids for new updates, but never replay the old preview.
+      if (this.liveBatch !== null) this.liveBatch.progress = null;
       if (this.dropAllPending()) {
         this._onDidChangeTranscript.fire();
       }
@@ -638,9 +657,15 @@ export class AgentSessionService extends Disposable {
       case "tool_call": {
         this.noteRound(reply);
         this.settle(reply);
+        const calls = parseToolCalls(event.content);
+        this.liveBatch = reply === null || this.stopped ? null : {
+          reply,
+          pending: new Map(calls.map((call) => [call.id, call])),
+          progress: null,
+        };
         this.transcript.push({
           kind: "tool-call",
-          calls: parseToolCalls(event.content),
+          calls,
           text: event.content,
           model: event.model ?? null,
           ended: false,
@@ -652,6 +677,12 @@ export class AgentSessionService extends Disposable {
         // working again. Checked before the result lands, so only earlier
         // results count as a call's answer.
         const toolCallId = event.tool_call_id ?? null;
+        if (toolCallId !== null && this.liveBatch !== null) {
+          this.liveBatch.pending.delete(toolCallId);
+          if (this.liveBatch.progress?.call.id === toolCallId) {
+            this.liveBatch.progress = null;
+          }
+        }
         if (toolCallId !== null && this.answersModelCall(toolCallId)) {
           this.setLogWorking(true);
         }
@@ -679,6 +710,17 @@ export class AgentSessionService extends Disposable {
    * round's clock; a text chunk ends the same round's thinking.
    */
   private foldDelta(frame: AgentDeltaFrame): void {
+    // A tool runs after its model round has settled. Its id is only
+    // meaningful within that round, and a result retires it immediately.
+    if (frame.kind === "tool") {
+      const batch = this.liveBatch;
+      if (batch?.reply !== frame.reply || this.stopped) return;
+      const call = batch.pending.get(frame.tool_call_id);
+      if (call === undefined) return;
+      batch.progress = { call, text: frame.content.trim() };
+      this._onDidChangeTranscript.fire();
+      return;
+    }
     // A live chunk is the session's run reporting, so it has begun.
     this.setStarted(true);
     if (frame.reply <= this.settled) {
@@ -936,6 +978,7 @@ export class AgentSessionService extends Disposable {
 
   /** Sets `generating`, firing only on a real change. */
   private setGenerating(value: boolean): void {
+    if (!value) this.liveBatch = null;
     if (this.working === value) {
       return;
     }

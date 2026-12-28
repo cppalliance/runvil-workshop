@@ -393,8 +393,8 @@ impl<'a> AgentEventFrame<'a> {
 }
 
 /// Which streaming side channel one agent delta belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
 pub(super) enum AgentDeltaKind {
     /// Answer content, superseded by the round's `agent_message` event.
@@ -402,6 +402,8 @@ pub(super) enum AgentDeltaKind {
     /// Reasoning content, superseded by the round's `agent_thought`
     /// event.
     Reasoning,
+    /// Live progress, superseded by this call's result.
+    Tool { tool_call_id: String },
 }
 
 /// One live streaming chunk of an agent's model round:
@@ -423,7 +425,7 @@ pub(super) struct AgentDeltaFrame {
     #[serde(rename = "type")]
     kind: &'static str,
     /// Which side channel the chunk belongs to.
-    #[serde(rename = "kind")]
+    #[serde(flatten)]
     channel: AgentDeltaKind,
     /// The chunk's text.
     content: String,
