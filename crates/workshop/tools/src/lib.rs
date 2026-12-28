@@ -18,7 +18,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use runvil_host::client::{WEB_SEARCH_RESOURCE, WebSearchResource};
-use runvil_host::plugins::{load_plugin_dir, load_with};
+use runvil_host::plugins::{load_plugin_dir, load_plugin_with};
 use runvil_host::{HostResources, Plugin, PluginSource};
 use runvil_plugin::{Pack, RenderContext, ToolContext, ToolFiles, detail::pack_id};
 use runvil_types::{
@@ -92,22 +92,30 @@ impl Tools {
             return Err("mcpServers must be an object".into());
         };
         if !servers.is_empty() {
-            let config = json!({"mcpServers": servers}).to_string();
-            let mcp = load_with(runvil_plugin_sdk::entry::<plugin_mcp::Mcp>, &config)
+            let mut mcp_resources = HostResources::new();
+            mcp_resources
+                .provide("runvil/mcp", move || Some(json!({"servers": servers})))
                 .map_err(|error| error.to_string())?;
-            tools.attach(&mcp, &mut None)?;
+            let mcp = load_plugin_with(runvil_plugin_sdk::entry::<plugin_mcp::Mcp>, &mcp_resources)
+                .map_err(|error| error.to_string())?;
+            tools.attach(&mcp, &mut None, Some(mcp_resources))?;
         }
         if let Some(dir) = plugin_dir.filter(|dir| dir.try_exists().unwrap_or(true)) {
             for loaded in load_plugin_dir(dir) {
                 let plugin = loaded.map_err(|error| error.to_string())?;
-                tools.attach(&plugin, &mut web_search)?;
+                tools.attach(&plugin, &mut web_search, None)?;
             }
         }
         Ok(tools)
     }
 
-    fn attach(&mut self, plugin: &Arc<Plugin>, search: &mut Option<Search>) -> Result<(), String> {
-        let mut resources = HostResources::new();
+    fn attach(
+        &mut self,
+        plugin: &Arc<Plugin>,
+        search: &mut Option<Search>,
+        base_resources: Option<HostResources>,
+    ) -> Result<(), String> {
+        let mut resources = base_resources.unwrap_or_default();
         if shipped_web(plugin)
             && let Some(search) = search.take()
         {
@@ -118,7 +126,7 @@ impl Tools {
                 .map_err(|error| error.to_string())?;
         }
         let run = plugin
-            .attach()
+            .attach_with(&resources)
             .and_then(|host| host.begin_run(resources))
             .map_err(|error| error.to_string())?;
         for descriptor in plugin.packs() {
@@ -142,14 +150,21 @@ impl Tools {
     }
 
     async fn catalog(&self, model: &ModelDescriptor) -> Result<Arc<Catalog>, String> {
+        let pack_ids: Vec<(PackId, usize)> = self
+            .packs
+            .iter()
+            .map(|(id, pack)| (id.clone(), Arc::as_ptr(pack).cast::<()>() as usize))
+            .collect();
         let mut current = self.catalog.lock().await;
         if let Some(catalog) = current.as_ref()
             && catalog.model == *model
+            && catalog.pack_ids == pack_ids
         {
             return Ok(Arc::clone(catalog));
         }
         let mut catalog = Catalog {
             model: model.clone(),
+            pack_ids,
             definitions: Vec::new(),
             routes: BTreeMap::new(),
         };
@@ -243,6 +258,7 @@ fn shipped_web(plugin: &Plugin) -> bool {
 
 struct Catalog {
     model: ModelDescriptor,
+    pack_ids: Vec<(PackId, usize)>,
     definitions: Vec<ToolOffer>,
     routes: BTreeMap<String, Route>,
 }
@@ -357,11 +373,11 @@ mod tests {
         const PACKS: &'static [sdk::PackInfo] =
             &[sdk::PackInfo::new("test/dual").lua_prelude("error('the script prelude ran')")];
 
-        fn load() -> Result<Self, sdk::Refusal> {
+        fn load(_resources: &str) -> Result<Self, sdk::Refusal> {
             Ok(Self)
         }
 
-        fn new_pack(&self, _: &str) -> Result<Box<dyn sdk::Pack>, sdk::Refusal> {
+        fn new_pack(&self, _: &str, _resources: &str) -> Result<Box<dyn sdk::Pack>, sdk::Refusal> {
             Ok(Box::new(Self))
         }
     }
@@ -440,7 +456,11 @@ mod tests {
         let plugin = runvil_host::plugins::load_plugin(sdk::entry::<Dual>).unwrap();
         let search = WebSearchResource::brave(runvil_types::SecretString::new("fixture").unwrap());
         tools
-            .attach(&plugin, &mut Some(Box::new(move || Some(search.clone()))))
+            .attach(
+                &plugin,
+                &mut Some(Box::new(move || Some(search.clone()))),
+                None,
+            )
             .unwrap();
         tools
     }
