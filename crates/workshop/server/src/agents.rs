@@ -27,9 +27,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use runvil_host::HostResources;
-use runvil_host::plugins::insert_plugin_dir;
-use runvil_plugin::PackRegistry;
+use runvil_host::PluginSet;
 use runvil_types::ErrorFact;
 use runvil_vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
 use serde_json::{Map, Value};
@@ -451,10 +449,11 @@ pub struct PluginListing {
 /// not exist.
 pub fn list_plugin_dir(directory: &Path) -> io::Result<PluginListing> {
     let _ = fs::read_dir(directory)?;
-    let mut packs = PackRegistry::new();
-    // A listing only loads and unloads the Plugins, so it offers them
-    // empty resources.
-    let report = insert_plugin_dir(&mut packs, directory, &HostResources::new());
+    // Listing uses empty load resources and never attaches a Host.
+    let (_, reports) = PluginSet::builder().with_plugin_dir(directory).build();
+    let [report] = reports.as_slice() else {
+        return Err(io::Error::other("Expected one Plugin directory report"));
+    };
     if let Some(failure) = report.failures().iter().find(|failure| {
         failure
             .facts

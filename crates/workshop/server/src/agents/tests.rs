@@ -9,9 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use runvil_host::plugins::insert_plugin_dir;
-use runvil_host::{HostResources, PluginReport, PluginSource};
-use runvil_plugin::PackRegistry;
+use runvil_host::{PluginReport, PluginSet, PluginSource};
 use runvil_types::{ErrorCode, ErrorFact, ModelDescriptor, ModelId, ToolCall, ToolReplyPart};
 use runvil_vfs::{Origin, VfsError, VfsRef};
 use serde_json::{Value, json};
@@ -76,7 +74,9 @@ async fn names(tools: &Tools) -> Vec<String> {
 }
 
 fn report_for(dir: &Path) -> PluginReport {
-    insert_plugin_dir(&mut PackRegistry::new(), dir, &HostResources::new())
+    let (_, reports) = PluginSet::builder().with_plugin_dir(dir).build();
+    let [report] = reports.try_into().expect("one directory report");
+    report
 }
 
 fn mcp_file(text: &str) -> (tempfile::TempDir, PathBuf) {
@@ -257,6 +257,21 @@ fn a_file_that_is_no_library_is_reported_and_the_std_plugin_still_loads() {
         failure.facts.get(&ErrorFact::Path),
         Some(&json!(expected.display().to_string()))
     );
+}
+
+#[test]
+fn a_listing_reports_the_later_duplicate_in_filename_order() {
+    let dir = plugin_dir_with("duplicate-std", &[STD_LIBRARY]);
+    let original = dir.path().join(library_file(STD_LIBRARY));
+    let earlier = dir.path().join(format!("a-first.{DLL_EXTENSION}"));
+    std::fs::copy(&original, earlier).expect("copy the same Plugin under an earlier name");
+    let listing = list_plugin_dir(dir.path()).expect("directory is read");
+    assert_eq!(listing.loaded, ["std 0.1.0"]);
+    let [failure] = listing.failed.as_slice() else {
+        panic!("expected one duplicate: {:?}", listing.failed);
+    };
+    assert!(failure.contains(&library_file(STD_LIBRARY)), "{failure}");
+    assert!(failure.contains("already loaded"), "{failure}");
 }
 
 #[test]

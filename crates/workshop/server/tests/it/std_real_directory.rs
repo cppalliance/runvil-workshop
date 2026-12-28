@@ -17,9 +17,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use runvil_host::HostResources;
-use runvil_host::plugins::insert_plugin_dir;
-use runvil_plugin::{Pack, PackRegistry, ToolContext, ToolFiles};
+use runvil_host::{HostResources, PluginSet};
+use runvil_plugin::{Pack, ToolContext, ToolFiles};
 use runvil_types::{BoxFuture, ToolCallOrigin, ToolCaller, ToolId, ToolOutput, ToolOutputTrust};
 use runvil_vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
@@ -82,19 +81,13 @@ fn seeded_directory() -> tempfile::TempDir {
     reason = "test helpers fail by panicking with the invariant named"
 )]
 fn std_pack() -> Arc<dyn Pack> {
-    let mut packs = PackRegistry::new();
-    // The file tools work on the run's files alone, so the Plugins of the
-    // directory get empty resources.
-    let report = insert_plugin_dir(&mut packs, &plugin_dir(), &HostResources::new());
+    let (set, reports) = PluginSet::builder().with_plugin_dir(plugin_dir()).build();
+    let [report] = reports.as_slice() else {
+        panic!("expected one directory report");
+    };
     assert!(report.failures().is_empty(), "{:?}", report.failures());
-    let (_info, id, factory) = packs
-        .into_entries()
-        .find(|(info, _, _)| info.fqn.as_ref() == "runvil/std")
-        .expect("the std Plugin inserts its Pack");
-    factory
-        .expect("the Pack is usable")
-        .new_pack(&id)
-        .expect("the Pack instance is made")
+    let mut run = set.attach().begin_run(HostResources::new());
+    block_on(run.pack("runvil/std")).expect("the std Pack is ready")
 }
 
 /// Drives a future to its output, polling again after each `Pending`.

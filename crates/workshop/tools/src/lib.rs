@@ -20,7 +20,7 @@ use std::sync::Arc;
 use runvil_host::client::{WEB_SEARCH_RESOURCE, WebSearchResource};
 use runvil_host::plugins::{load_plugin_dir, load_plugin_with};
 use runvil_host::{HostResources, Plugin, PluginSource};
-use runvil_plugin::{Pack, RenderContext, ToolContext, ToolFiles, detail::pack_id};
+use runvil_plugin::{Pack, RenderContext, ToolContext, ToolFiles};
 use runvil_types::{
     BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCallOrigin, ToolCaller, ToolDescriptor,
     ToolExecutor, ToolId, ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, is_reserved_pack_id,
@@ -131,7 +131,9 @@ impl Tools {
             .map_err(|error| error.to_string())?;
         for descriptor in plugin.packs() {
             let fqn = descriptor.fqn.as_ref();
-            let id = pack_id(fqn).ok_or_else(|| format!("Invalid Pack name: {fqn}"))?;
+            let id = descriptor
+                .pack_id()
+                .ok_or_else(|| format!("Invalid Pack name: {fqn}"))?;
             if is_reserved_pack_id(&id) || self.packs.contains_key(&id) {
                 return Err(format!("Reserved or duplicate Pack id: {id}"));
             }
