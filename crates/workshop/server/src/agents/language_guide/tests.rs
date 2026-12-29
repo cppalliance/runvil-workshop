@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use runvil_vfs::{Access, FileType, Origin, VfsError, VfsRef};
+use runvil_host::vfs::{Access, FileType, Origin, VfsError, VfsRef};
 use serde_json::json;
 use workshop_support::MountConfig;
 

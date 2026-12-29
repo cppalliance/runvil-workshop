@@ -12,8 +12,8 @@ use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::{StreamExt, stream};
 use runvil_host::client::{BaseUrl, Broker, BrokerConfig, Endpoint, provider_by_name};
+use runvil_host::vfs::{MemoryBackend, VfsRef};
 use runvil_types::{ModelDescriptor, ModelId};
-use runvil_vfs::{MemoryBackend, VfsRef};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use workshop_tools::Tools;
@@ -102,7 +102,16 @@ impl Fixture {
     }
 
     pub(crate) fn model(&self, name: &str) -> (Arc<Broker>, ModelDescriptor) {
-        let info = ModelDescriptor::new(ModelId::new("local", name).unwrap(), "Chat", None, None);
+        self.model_with_context(name, None)
+    }
+
+    pub(crate) fn model_with_context(
+        &self,
+        name: &str,
+        context: Option<std::num::NonZeroU32>,
+    ) -> (Arc<Broker>, ModelDescriptor) {
+        let info =
+            ModelDescriptor::new(ModelId::new("local", name).unwrap(), "Chat", context, None);
         let config = BrokerConfig::new(vec![self.endpoint.clone()])
             .with_model(format!("local/{name}"))
             .with_model_info(info.clone());

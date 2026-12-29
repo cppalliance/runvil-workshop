@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use runvil_types::{Message, MessageRole};
+use runvil_context::{Conversation, Record, SharedItem};
+use runvil_types::MessageRole;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -37,7 +38,7 @@ async fn spawned_turn_dispatches_real_tools_in_order_and_reselects_for_followup(
     let events = Arc::new(Mutex::new(Vec::new()));
     let observed = events.clone();
     let job = tokio::spawn(async move {
-        let mut history = Vec::new();
+        let mut history = Conversation::default();
         let mut selected = [server.model("first"), server.model("second")].into_iter();
         let result = turn(
             &mut history,
@@ -64,11 +65,12 @@ async fn spawned_turn_dispatches_real_tools_in_order_and_reselects_for_followup(
         history
     });
     let history = timeout(DEADLINE, job).await.unwrap().unwrap();
+    let projected = history.project().unwrap();
     assert_eq!(
-        history.iter().map(Message::role).collect::<Vec<_>>(),
+        projected.iter().map(SharedItem::role).collect::<Vec<_>>(),
         [User, Assistant, Tool, Tool, Assistant, User, Assistant]
     );
-    assert_eq!(history[4].visible_text(), "answer");
+    assert_eq!(projected[4].visible_text(), "answer");
     let dispatched = dispatched.lock().unwrap();
     assert_eq!(dispatched.len(), 2);
     let requests = requests.lock().unwrap();
@@ -132,14 +134,17 @@ async fn dropping_a_live_stream_retains_only_the_input_for_recovery() {
     })
     .await;
     let model = server.model("test");
-    let mut history = Vec::new();
+    let mut history = Conversation::default();
     let (send, mut recv) = mpsc::unbounded_channel();
     tokio::select! {
         result = turn(&mut history, "hang", || Ok(model.clone()), &server.tools,
             move |event| send.send(event).unwrap()) => panic!("unexpected completion: {result:?}"),
         event = timeout(DEADLINE, recv.recv()) => assert_eq!(event.unwrap(), Some(Event::Text("nev".into()))),
     }
-    assert_eq!(history, [Message::user("hang")]);
+    assert_eq!(
+        history.project().unwrap().as_ref(),
+        [SharedItem::user("hang")]
+    );
     assert_eq!(recv.recv().await, None);
     let text = turn(
         &mut history,
@@ -151,9 +156,10 @@ async fn dropping_a_live_stream_retains_only_the_input_for_recovery() {
     .await
     .unwrap();
     assert_eq!(text, "echo:hang\n\nafter cancel");
-    assert_eq!(history[0], Message::user("hang"));
-    assert_eq!(history[1], Message::user("after cancel"));
-    assert_eq!(history.len(), 3);
+    let projected = history.project().unwrap();
+    assert_eq!(projected[0], SharedItem::user("hang"));
+    assert_eq!(projected[1], SharedItem::user("after cancel"));
+    assert_eq!(projected.len(), 3);
 }
 
 #[tokio::test]
@@ -167,18 +173,22 @@ async fn dropping_the_second_tool_never_commits_an_incomplete_exchange() {
     })
     .await;
     let model = server.model("test");
-    let mut history = vec![Message::user("old"), Message::assistant("old answer")];
+    let mut history = Conversation::default();
+    history.push(Record::user("old")).unwrap();
+    history
+        .push(Record::exact(SharedItem::assistant("old answer")).unwrap())
+        .unwrap();
     tokio::select! {
         result = turn(&mut history, "wait", || Ok(model.clone()), &server.tools, |_| {}) => panic!("unexpected completion: {result:?}"),
         ready = timeout(DEADLINE, server.blocked.notified()) => ready.unwrap(),
     }
     assert_eq!(server.calls.lock().unwrap().len(), 2);
     assert_eq!(
-        history,
+        history.project().unwrap().as_ref(),
         [
-            Message::user("old"),
-            Message::assistant("old answer"),
-            Message::user("wait")
+            SharedItem::user("old"),
+            SharedItem::assistant("old answer"),
+            SharedItem::user("wait")
         ]
     );
     let next = turn(
@@ -202,7 +212,7 @@ async fn model_failure_preserves_input_and_excludes_server_detail() {
     })
     .await;
     let model = server.model("test");
-    let mut history = Vec::new();
+    let mut history = Conversation::default();
     let failure = turn(
         &mut history,
         "fail",

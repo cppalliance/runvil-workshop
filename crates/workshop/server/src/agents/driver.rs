@@ -5,7 +5,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use runvil_types::{InferenceResponse, ToolReplyPart};
+use runvil_context::{Conversation as History, InferenceResponse};
+use runvil_types::ToolReplyPart;
 use tokio::sync::mpsc::UnboundedReceiver;
 use workshop_agents::{ChatCommand, ChatEvent, Conversation, DeltaKind, FailureKind, ToolCall};
 use workshop_tools::Tools;
@@ -35,7 +36,7 @@ pub(super) async fn drive(
     })
     .await
     .map_err(|_| "Could not prepare chat tools.")??;
-    let mut history = Vec::new();
+    let mut history = History::default();
     let mut queued = VecDeque::new();
     let mut turn = 0_u32;
     let reply = Arc::new(AtomicU64::new(0));

@@ -2,12 +2,11 @@
 //! ships in its Plugin directory: `plugin_std.dll` on Windows,
 //! `libplugin_std.so` on Linux, and `libplugin_std.dylib` on macOS.
 //!
-//! The Plugin's code lives in its own repository,
-//! `cppalliance/runvil-plugin-std`, which the root `Cargo.toml` pins by
-//! commit. Cargo gives a git dependency's own library a file name with a
-//! hash in it, which no test and no installer could find, so this crate
-//! links the Plugin in and exports its entry point under a file name the
-//! workspace fixes. Cargo writes that file to `deps` in the profile's
+//! The Plugin's code lives in `cppalliance/runvil-core`, which the root
+//! `Cargo.toml` pins by commit. Cargo gives a git dependency's own library a
+//! file name with a hash in it, which no test and no installer could find, so
+//! this crate links the Plugin in and exports its entry point under a file
+//! name the workspace fixes. Cargo writes that file to `deps` in the profile's
 //! directory whenever it builds the server, and `cargo workshop` copies
 //! it from there into the Plugin directory.
 //!

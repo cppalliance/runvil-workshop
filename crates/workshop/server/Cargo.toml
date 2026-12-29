@@ -12,12 +12,11 @@ base64.workspace = true
 futures-util.workspace = true
 # The server owns model selection, credentials, mounts and prompt parsing.
 # The turn loop delegates Plugin loading and calls to workshop-tools.
-runvil-engine-types.workspace = true
+runvil-context.workspace = true
 runvil-host.workspace = true
 runvil-prompt.workspace = true
 runvil-speech.workspace = true
 runvil-types.workspace = true
-runvil-vfs.workspace = true
 workshop-tools.workspace = true
 workshop-turn.workspace = true
 # The std Plugin's dynamic library, which holds the file-tool Pack
@@ -58,7 +57,6 @@ test-fixtures = [
 ]
 
 [dev-dependencies]
-runvil-plugin.workspace = true
 runvil-speech = { workspace = true, features = ["test-fixtures"] }
 workshop-server = { path = ".", features = ["test-fixtures"] }
 reqwest.workspace = true

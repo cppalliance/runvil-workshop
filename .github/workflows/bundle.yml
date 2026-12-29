@@ -104,7 +104,7 @@ jobs:
         # signature.
         include:
           - platform: windows
-            runner: windows-latest
+            runner: [self-hosted, Windows, X64, runvil]
             triple: x86_64-pc-windows-msvc
             bundle: nsis
             files: Runvil_*-setup.exe*

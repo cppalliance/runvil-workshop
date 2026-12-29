@@ -14,7 +14,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use runvil_engine_types::packs::PackRef;
 use runvil_prompt::{Prompt, RoleRequirements};
 use runvil_types::{ModelRole, PackId, ToolDescriptor};
 use serde::{Deserialize, Serialize};
@@ -62,12 +61,6 @@ struct PackDto<'a> {
     id: &'a PackId,
 }
 
-impl<'a> From<&'a PackRef> for PackDto<'a> {
-    fn from(entry: &'a PackRef) -> Self {
-        Self { id: entry.id() }
-    }
-}
-
 /// The requirements a prompt declares for one model role.
 #[derive(Debug, Serialize)]
 struct ModelDto {
@@ -97,7 +90,11 @@ impl<'a> From<&'a Prompt> for ContractResponse<'a> {
             tool: prompt.tool_info().as_ref(),
             runvil: frontmatter.runvil(),
             max_tool_iterations: frontmatter.max_tool_iterations().map(NonZeroU32::get),
-            uses: frontmatter.uses().iter().map(PackDto::from).collect(),
+            uses: frontmatter
+                .uses()
+                .iter()
+                .map(|entry| PackDto { id: entry.id() })
+                .collect(),
             models: ModelRole::ALL
                 .into_iter()
                 .filter_map(|role| {

@@ -48,12 +48,7 @@ Workshop uses the following libraries and Plugins:
 
 | Code | Repository | Pinned by |
 |---|---|---|
-| Local dictation, direct inference, credentials, Plugin loading, file access and prompt inspection | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
-| The mcp Plugin | [cppalliance/runvil-plugin-mcp](https://github.com/cppalliance/runvil-plugin-mcp) | commit, in the root `Cargo.toml` |
-| The C Plugin contract | [cppalliance/runvil-plugin-api](https://github.com/cppalliance/runvil-plugin-api) | commit, in the root `Cargo.toml` |
-| The std Plugin, which holds the file tools | [cppalliance/runvil-plugin-std](https://github.com/cppalliance/runvil-plugin-std) | commit, in the root `Cargo.toml` |
-| The bashkit Plugin, which holds the shell | [cppalliance/runvil-plugin-bashkit](https://github.com/cppalliance/runvil-plugin-bashkit) | commit, in the root `Cargo.toml` |
-| The web Plugin, which holds the web tools | [cppalliance/runvil-plugin-web](https://github.com/cppalliance/runvil-plugin-web) | commit, in the root `Cargo.toml` |
+| Local dictation, direct inference, conversation context, credentials, Plugin loading, file access, prompt inspection, C Plugin contract, the statically linked mcp, rag, terminal, urls, and lexical Plugins, and the std, bashkit, and web library Plugins | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
 
 ## Contributing
 

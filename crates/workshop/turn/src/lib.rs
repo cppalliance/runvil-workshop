@@ -6,17 +6,19 @@
 //! - Each model round selects its broker and model, then renders that model's tools.
 //! - Only a completed reply authorizes calls. A batch runs in reply order and
 //!   enters history with all its results, even when a tool returns an error.
-//! - On overflow, compaction preserves leading instructions and the latest two
-//!   turns. The shorter history replaces the original on a successful retry.
+//! - Compaction delegates planning, pruning, and summary prompts to
+//!   `runvil-context`. The shorter history replaces the original on a
+//!   successful retry.
 
-use std::ops::Range;
 use std::sync::Arc;
 
+use runvil_context::{
+    Compaction, ContextAdmission, Conversation, InferenceBroker, InferenceRequest,
+    InferenceResponse, OverflowReason, Projection, Record, TokenBudget, UsageAnchor,
+};
 use runvil_host::client::Broker;
 use runvil_types::{
-    BlockContent, Error, ErrorCode, InferenceBroker, InferenceOptions, InferenceRequest,
-    InferenceResponse, Message, MessageRole, ModelDescriptor, StreamDelta, StreamEventSink,
-    ToolReply,
+    Error, ErrorCode, InferenceOptions, ModelDescriptor, StreamDelta, StreamEventSink, ToolReply,
 };
 use workshop_tools::Tools;
 
@@ -56,13 +58,15 @@ pub enum Event {
 /// Returns a selection, rendering, inference, compaction or limit failure.
 /// Tool failures are results for the next round, not turn failures.
 pub async fn turn(
-    history: &mut Vec<Message>,
+    history: &mut Conversation,
     input: &str,
     mut select: impl FnMut() -> Result<(Arc<Broker>, ModelDescriptor), String> + Send,
     tools: &Tools,
     emit: impl Fn(Event) + Send + Sync + 'static,
 ) -> Result<String, String> {
-    history.push(Message::user(input));
+    history
+        .push(Record::user(input))
+        .map_err(|error| failed(&error))?;
     let emit = Arc::new(emit);
     let preview = emit.clone();
     let sink: StreamEventSink = Arc::new(move |event| match event.into_delta() {
@@ -72,13 +76,45 @@ pub async fn turn(
     });
 
     let mut remaining = MAX_CALLS;
-    let mut compacted: Option<Vec<Message>> = None;
+    let mut compacted: Option<Conversation> = None;
+    let mut anchor: Option<UsageAnchor> = None;
     for round in 1..=MAX_ROUNDS {
         let (broker, model) = select()?;
         let definitions = tools.render(&model).await?;
+        let budget = TokenBudget::new(&model, None);
+        let active = compacted.as_ref().unwrap_or(history);
+        let sent = active.project().map_err(|error| failed(&error))?;
+        match sent.admission(model.id(), budget, anchor.as_ref()) {
+            ContextAdmission::Soft if compacted.is_none() && round < MAX_ROUNDS => {
+                if let Some(shorter) =
+                    compact(active, &sent, sent.compact(budget), &broker, &model).await?
+                {
+                    compacted = Some(shorter);
+                    continue;
+                }
+            }
+            ContextAdmission::Fit | ContextAdmission::Soft => {}
+            ContextAdmission::Hard => {
+                let reason = format!("Model turn failed: {}", OverflowReason::Precheck);
+                if compacted.is_some() || round == MAX_ROUNDS {
+                    return Err(reason);
+                }
+                let plan = sent.compact(budget);
+                if matches!(plan, Compaction::Unchanged) {
+                    return Err(reason);
+                }
+                emit(Event::Compacting(reason.clone()));
+                compacted = Some(
+                    compact(active, &sent, plan, &broker, &model)
+                        .await?
+                        .ok_or(reason)?,
+                );
+                continue;
+            }
+        }
         let request = InferenceRequest::new(
             model.id().clone(),
-            compacted.as_ref().unwrap_or(history).clone(),
+            sent.clone(),
             definitions,
             InferenceOptions::default(),
         )
@@ -93,12 +129,17 @@ pub async fn turn(
                 {
                     return Err(reason);
                 }
-                let Some(range) = older_turns(history) else {
+                let plan = sent.compact(budget);
+                if matches!(plan, Compaction::Unchanged) {
                     return Err(reason);
-                };
-                emit(Event::Compacting(reason));
+                }
+                emit(Event::Compacting(reason.clone()));
                 let (broker, model) = select()?;
-                compacted = Some(compact(history, range, &broker, model).await?);
+                compacted = Some(
+                    compact(active, &sent, plan, &broker, &model)
+                        .await?
+                        .ok_or(reason)?,
+                );
                 continue;
             }
         };
@@ -126,12 +167,18 @@ pub async fn turn(
             results.push(result);
         }
         let finished = results.is_empty();
-        let exchange = reply.exchange(results).map_err(|error| failed(&error))?;
         // Commit the retry and its whole exchange together, with no await.
-        if let Some(shorter) = compacted.take() {
+        if let Some(mut shorter) = compacted.take() {
+            shorter
+                .append_exchange(&reply, results)
+                .map_err(|error| failed(&error))?;
             *history = shorter;
+        } else {
+            history
+                .append_exchange(&reply, results)
+                .map_err(|error| failed(&error))?;
         }
-        history.extend(exchange);
+        anchor = sent.anchor(model.id(), &reply);
         if finished {
             return Ok(reply.visible_text());
         }
@@ -143,70 +190,36 @@ fn failed(error: &Error) -> String {
     format!("Model turn failed: {}", error.prose)
 }
 
-// Cut only at a user boundary, keeping the leading instructions and the last
-// two turns, including all their assistant and tool messages.
-fn older_turns(history: &[Message]) -> Option<Range<usize>> {
-    let start = history.iter().position(|m| m.role != MessageRole::System)?;
-    let (end, _) = history
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, m)| m.role == MessageRole::User)
-        .nth(1)?;
-    (start < end).then_some(start..end)
-}
-
 async fn compact(
-    history: &[Message],
-    range: Range<usize>,
+    source: &Conversation,
+    sent: &Projection,
+    plan: Compaction,
     broker: &Broker,
-    model: ModelDescriptor,
-) -> Result<Vec<Message>, String> {
-    let prompt = summary_prompt(&history[range.clone()]);
-    let summary = broker
-        .infer(InferenceRequest::prompt(model.id, prompt), None)
-        .await
-        .map_err(|error| failed(&error))?;
-    let text = summary.visible_text();
-    if text.trim().is_empty() || !summary.pending_calls().is_empty() {
-        return Err("Model turn failed: expected a conversation summary.".into());
-    }
-    let mut shorter = history[..range.start].to_vec();
-    shorter.push(Message::user(format!(
-        "Summary of the earlier conversation: {text}"
-    )));
-    shorter.extend_from_slice(&history[range.end..]);
-    Ok(shorter)
-}
-
-fn summary_prompt(older: &[Message]) -> String {
-    const HEADER: &str = "Summarize this conversation:";
-    const EXCERPT: usize = 1_500;
-    let mut room = 48_000 - HEADER.len();
-    let mut lines = Vec::new();
-    for message in older.iter().rev() {
-        let mut line = format!("\n{}: ", message.role);
-        let limit = line.len() + EXCERPT;
-        for block in &message.blocks {
-            let part = match &block.kind {
-                BlockContent::Text { text, .. } | BlockContent::Refusal { text } => text.as_str(),
-                BlockContent::ToolCall(call) => call.name(),
-                BlockContent::ToolReply(_) => message.content(),
-                _ => continue,
-            };
-            let end = part.floor_char_boundary(limit - line.len());
-            line.push_str(&part[..end]);
-            if end < part.len() {
-                break;
+    model: &ModelDescriptor,
+) -> Result<Option<Conversation>, String> {
+    let rewrite = match plan {
+        Compaction::Unchanged => return Ok(None),
+        Compaction::Rewrite(rewrite) => rewrite,
+        Compaction::Summarize(summary_plan) => {
+            let summary = broker
+                .infer(
+                    InferenceRequest::prompt(model.id().clone(), summary_plan.prompt()),
+                    None,
+                )
+                .await
+                .map_err(|error| failed(&error))?;
+            if !summary.pending_calls().is_empty() {
+                return Err("Model turn failed: expected a conversation summary.".into());
             }
+            summary_plan
+                .finish(&summary.visible_text())
+                .map_err(|_| "Model turn failed: expected a conversation summary.".to_owned())?
         }
-        if line.len() > room {
-            break;
-        }
-        room -= line.len();
-        lines.push(line);
-    }
-    let mut prompt = String::from(HEADER);
-    prompt.extend(lines.into_iter().rev());
-    prompt
+    };
+    let mut shorter = source.clone();
+    shorter
+        .apply(rewrite)
+        .map_err(|_| "Model turn failed: conversation changed during compaction.".to_owned())?;
+    let projected = shorter.project().map_err(|error| failed(&error))?;
+    Ok((projected.estimate_tokens() < sent.estimate_tokens()).then_some(shorter))
 }

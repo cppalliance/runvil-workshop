@@ -17,16 +17,16 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use runvil_host::client::{WEB_SEARCH_RESOURCE, WebSearchResource};
-use runvil_host::plugins::{load_plugin_dir, load_plugin_with};
-use runvil_host::{HostResources, Plugin, PluginSource};
-use runvil_plugin::{Pack, RenderContext, ToolContext, ToolFiles};
+use runvil_host::client::WebSearchResource;
+use runvil_host::plugin::{Pack, RenderContext, ToolContext, ToolFiles};
+use runvil_host::plugins::{load_plugin, load_plugin_dir, load_plugin_with};
+use runvil_host::vfs::{Access, Origin, VfsError, VfsOp, VfsOutcome, VfsRef};
+use runvil_host::{HostResources, Plugin, PluginSource, provide_web_search};
 use runvil_types::{
     BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCallOrigin, ToolCaller, ToolDescriptor,
     ToolExecutor, ToolId, ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, is_reserved_pack_id,
     validate_tool_schema,
 };
-use runvil_vfs::{Access, Origin, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock};
 
@@ -52,8 +52,9 @@ impl fmt::Debug for Tools {
 }
 
 impl Tools {
-    /// Loads the linked MCP Plugin for the supplied `mcpServers` object and
-    /// the libraries in `plugin_dir`. A missing directory is an empty set.
+    /// Loads the statically linked Plugins (lexical, rag, terminal, urls, and
+    /// MCP when `mcp_servers` is non-empty) plus the libraries in `plugin_dir`.
+    /// A missing directory adds no library Plugins.
     ///
     /// The directory must be trusted: opening a library executes native code.
     /// Only the shipped web library receives the optional search resource.
@@ -91,6 +92,15 @@ impl Tools {
         let Value::Object(servers) = mcp_servers else {
             return Err("mcpServers must be an object".into());
         };
+        for entry in [
+            runvil_plugin_sdk::entry::<lexical_plugin::Lexical>,
+            runvil_plugin_sdk::entry::<rag_plugin::Rag>,
+            runvil_plugin_sdk::entry::<terminal_plugin::Terminal>,
+            runvil_plugin_sdk::entry::<urls_plugin::Urls>,
+        ] {
+            let plugin = load_plugin(entry).map_err(|error| error.to_string())?;
+            tools.attach(&plugin, &mut None, None)?;
+        }
         if !servers.is_empty() {
             let mut mcp_resources = HostResources::new();
             mcp_resources
@@ -119,11 +129,7 @@ impl Tools {
         if shipped_web(plugin)
             && let Some(search) = search.take()
         {
-            resources
-                .provide(WEB_SEARCH_RESOURCE, move || {
-                    serde_json::to_value(search()?).ok()
-                })
-                .map_err(|error| error.to_string())?;
+            provide_web_search(&mut resources, search).map_err(|error| error.to_string())?;
         }
         let run = plugin
             .attach_with(&resources)
@@ -371,9 +377,9 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Waker};
 
+    use runvil_host::vfs::MemoryBackend;
     use runvil_plugin_sdk as sdk;
     use runvil_types::ModelId;
-    use runvil_vfs::MemoryBackend;
 
     use super::*;
 
@@ -510,6 +516,7 @@ mod tests {
     async fn dropping_a_pending_writer_cancels_it_and_releases_the_call_lock() {
         let tools = fixture();
         let model = model("first");
+        tools.render(&model).await.unwrap();
         let call = ToolCall::from_parts("b", "dual_wait", json!({})).unwrap();
         let mut future = Box::pin(tools.call(&model, &call));
         let mut cx = Context::from_waker(Waker::noop());

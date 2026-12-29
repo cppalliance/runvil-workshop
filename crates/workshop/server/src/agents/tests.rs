@@ -9,9 +9,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use runvil_host::vfs::{Origin, VfsError, VfsRef};
 use runvil_host::{PluginReport, PluginSet, PluginSource};
 use runvil_types::{ErrorCode, ErrorFact, ModelDescriptor, ModelId, ToolCall, ToolReplyPart};
-use runvil_vfs::{Origin, VfsError, VfsRef};
 use serde_json::{Value, json};
 use workshop_agents::{ChatEvent, Conversation, ConversationId, SessionState};
 use workshop_registry::Registry;
@@ -118,8 +118,22 @@ fn tools_for(test: &str, libraries: &[&str], files: VfsRef) -> (tempfile::TempDi
 
 #[tokio::test]
 async fn each_shipped_plugin_contributes_its_model_tools() {
-    let bare = Tools::new(None, json!({}), run_vfs(&[]), None).expect("empty catalog");
-    assert_eq!(names(&bare).await, [] as [String; 0]);
+    let bare = Tools::new(None, json!({}), run_vfs(&[]), None).expect("linked Plugins load");
+    let linked = names(&bare).await;
+    for expected in [
+        "rag_create",
+        "rag_add",
+        "rag_query",
+        "rag_remove",
+        "rag_clear",
+        "exec_command",
+        "write_stdin",
+    ] {
+        assert!(
+            linked.iter().any(|wire| wire == expected),
+            "linked Plugins: {linked:?}"
+        );
+    }
     assert!(
         call(&bare, "Read", json!({"path": "/notes.md"}))
             .await
@@ -195,7 +209,11 @@ async fn the_server_snapshots_mcp_settings_and_each_namespace_reaches_the_model(
         None,
     )
     .expect("linked MCP Plugin loads");
-    let mut rendered = names(&tools).await;
+    let mut rendered: Vec<String> = names(&tools)
+        .await
+        .into_iter()
+        .filter(|name| name.starts_with("mcp_"))
+        .collect();
     rendered.sort();
     assert_eq!(rendered, ["mcp_docs__lookup", "mcp_search__lookup"]);
     let text = call(&tools, &rendered[0], json!({}))
@@ -303,11 +321,12 @@ fn a_listing_names_each_plugin_that_loads_and_each_library_that_does_not() {
 }
 
 #[tokio::test]
-async fn a_missing_plugin_directory_leaves_chat_with_an_empty_catalog() {
+async fn a_missing_plugin_directory_loads_only_linked_plugins() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("absent");
-    let tools = Tools::new(Some(&path), json!({}), run_vfs(&[]), None).expect("empty directory");
-    assert_eq!(names(&tools).await, [] as [String; 0]);
+    let tools = Tools::new(Some(&path), json!({}), run_vfs(&[]), None).expect("missing directory");
+    let linked = Tools::new(None, json!({}), run_vfs(&[]), None).expect("linked Plugins");
+    assert_eq!(names(&tools).await, names(&linked).await);
     assert!(!path.exists());
 }
 

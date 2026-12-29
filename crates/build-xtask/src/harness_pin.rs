@@ -21,16 +21,23 @@ use std::path::Path;
 /// The Agent repository.
 const AGENT_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
-/// The native client, speech facade, Plugin loader, prompt parser and shared types.
-/// The linked MCP Plugin comes from its own repository.
-const AGENT_PUBLIC: [&str; 7] = [
-    "runvil-engine-types",
+/// The native client, conversation context, speech facade, Plugin loader,
+/// prompt parser, shared types, Plugin SDK, and first-party Plugins.
+const AGENT_PUBLIC: [&str; 14] = [
+    "plugin-bashkit",
+    "plugin-lexical",
+    "plugin-mcp-client",
+    "plugin-rag",
+    "plugin-std",
+    "plugin-terminal",
+    "plugin-urls",
+    "plugin-web",
+    "runvil-context",
     "runvil-host",
-    "runvil-plugin",
+    "runvil-plugin-sdk",
     "runvil-prompt",
     "runvil-speech",
     "runvil-types",
-    "runvil-vfs",
 ];
 
 /// Runs the four rules over the root manifest's `[workspace.dependencies]`

@@ -17,10 +17,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
+use runvil_host::plugin::{Pack, ToolContext, ToolFiles};
+use runvil_host::vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
 use runvil_host::{HostResources, PluginSet};
-use runvil_plugin::{Pack, ToolContext, ToolFiles};
 use runvil_types::{BoxFuture, ToolCallOrigin, ToolCaller, ToolId, ToolOutput, ToolOutputTrust};
-use runvil_vfs::{Access, Origin, RealBackend, VfsError, VfsOp, VfsOutcome, VfsRef};
 use serde_json::{Value, json};
 
 use crate::common::plugin_dir;

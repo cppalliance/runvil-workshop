@@ -11,11 +11,11 @@ This crate is `cargo workshop`, the one build path for Workshop. It builds Works
 
 ## The Plugins Workshop ships
 
-Three library Plugins ship with Workshop, each a dynamic library whose code is in a repository of its own, pinned by commit in the root `Cargo.toml`:
+Three library Plugins ship with Workshop, built from [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) and pinned by commit in the root `Cargo.toml`:
 
-- The std Plugin, from [cppalliance/runvil-plugin-std](https://github.com/cppalliance/runvil-plugin-std), holds the file tools. Its library is `plugin_std.dll`, `libplugin_std.so`, or `libplugin_std.dylib`.
-- The bashkit Plugin, from [cppalliance/runvil-plugin-bashkit](https://github.com/cppalliance/runvil-plugin-bashkit), holds the shell. Its library is `plugin_bashkit.dll`, `libplugin_bashkit.so`, or `libplugin_bashkit.dylib`.
-- The web Plugin, from [cppalliance/runvil-plugin-web](https://github.com/cppalliance/runvil-plugin-web), holds the web tools. Its library is `plugin_web.dll`, `libplugin_web.so`, or `libplugin_web.dylib`.
+- The std Plugin holds the file tools. Its library is `plugin_std.dll`, `libplugin_std.so`, or `libplugin_std.dylib`.
+- The bashkit Plugin holds the shell. Its library is `plugin_bashkit.dll`, `libplugin_bashkit.so`, or `libplugin_bashkit.dylib`.
+- The web Plugin holds the web tools. Its library is `plugin_web.dll`, `libplugin_web.so`, or `libplugin_web.dylib`.
 
 The Workshop server depends on `workshop-plugin-std`, `workshop-plugin-bashkit`, and `workshop-plugin-web`, so Cargo writes all three libraries to `deps` in the profile's directory. Both modes take the libraries from there. Plain `cargo run -p workshop` skips the copy step. Run `cargo workshop` before the first launch and after a library or contract change. Check the loaded libraries with `target/debug/runvil-workshop --plugins`.
 
