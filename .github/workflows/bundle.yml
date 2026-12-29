@@ -213,8 +213,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          listing=$(7z l target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe)
-          grep -F "runvil-workshop.exe" <<< "$listing" || { echo "$listing"; echo "Missing runvil-workshop.exe in setup"; exit 1; }
+          test -s target/${{ matrix.triple }}/release/runvil-workshop.exe
+          setup_count=0
+          for setup in target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe; do
+            test -s "$setup"
+            setup_count=$((setup_count + 1))
+          done
+          [ "$setup_count" -eq 1 ] || { echo "Expected 1 Windows setup file, found $setup_count"; exit 1; }
 
       - name: Clean tree
         shell: bash

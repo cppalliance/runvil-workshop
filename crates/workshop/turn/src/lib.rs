@@ -86,8 +86,10 @@ pub async fn turn(
         let sent = active.project().map_err(|error| failed(&error))?;
         match sent.admission(model.id(), budget, anchor.as_ref()) {
             ContextAdmission::Soft if compacted.is_none() && round < MAX_ROUNDS => {
-                if let Some(shorter) =
-                    compact(active, &sent, sent.compact(budget), &broker, &model).await?
+                // Soft admission still fits the model window, so skip optional
+                // compaction when planning or summarizing fails.
+                if let Ok(Some(shorter)) =
+                    compact(active, &sent, sent.compact(budget), &broker, &model).await
                 {
                     compacted = Some(shorter);
                     continue;

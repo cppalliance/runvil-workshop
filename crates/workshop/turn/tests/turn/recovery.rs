@@ -221,6 +221,57 @@ async fn precheck_compacts_before_dispatch_when_model_window_is_known() {
 }
 
 #[tokio::test]
+async fn failed_soft_compaction_falls_through_and_sends_original_request() {
+    let server = Fixture::serve(false, |req| {
+        if last(req).starts_with(PROMPT) {
+            (StatusCode::INTERNAL_SERVER_ERROR, "summary failed").into_response()
+        } else {
+            echo(req)
+        }
+    })
+    .await;
+    // With a 4096-token window, TokenBudget reserves 512 tokens for generation
+    // leaving 3584 usable input tokens (~14,336 chars). Soft threshold is 85%
+    // (~3046 tokens / ~12,184 chars). Keep total below 3584 and above 3046.
+    let model = server.model_with_context("chat", NonZeroU32::new(4_096));
+    let mut history = Conversation::default();
+    history
+        .push(Record::exact(SharedItem::system("instructions")).unwrap())
+        .unwrap();
+    history.push(Record::user("x".repeat(12_800))).unwrap();
+    history
+        .push(Record::exact(SharedItem::assistant("first reply")).unwrap())
+        .unwrap();
+    history.push(Record::user("second")).unwrap();
+    history
+        .push(Record::exact(SharedItem::assistant("second reply")).unwrap())
+        .unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let observed = events.clone();
+    let answer = turn(
+        &mut history,
+        "third",
+        || Ok(model.clone()),
+        &server.tools,
+        move |event| observed.lock().unwrap().push(event),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer, "echo:third");
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(last(&requests[0]).starts_with(PROMPT));
+    assert_eq!(last(&requests[1]), "third");
+    assert!(
+        !events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, Event::Compacting(_)))
+    );
+}
+
+#[tokio::test]
 async fn repeated_tool_errors_return_to_the_model_until_the_round_limit() {
     let server = Fixture::serve(false, |_| calls("two")).await;
     let mut history = Conversation::default();
