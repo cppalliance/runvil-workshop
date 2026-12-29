@@ -22,19 +22,19 @@ repository = "https://github.com/cppalliance/runvil-workshop"
 # Speech, the native client, Plugin loader and prompt types share one Core commit
 # so that Cargo resolves a single copy of their common types. The `version`
 # beside each `git` keeps cargo-deny's wildcard check quiet.
-runvil-engine-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-host = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-plugin = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-prompt = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-speech = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
-runvil-vfs = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "f70eda1d248bdf6a308b3b9d9560f7717e49c555" }
+runvil-engine-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-host = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-plugin = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-prompt = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-speech = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-types = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
+runvil-vfs = { version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "14cab95ba7c4f46762358d8236b8ef97d93fba45" }
 base64 = "0.22"
 # The library wrappers and the linked MCP Plugin use the same SDK as the
 # loader. Its `runvil-plugin-sys` sets `links`, so Cargo checks the pin.
 runvil-plugin-sdk = { version = "0.16.0", git = "https://github.com/cppalliance/runvil-plugin-api", rev = "d246100ddd6612fc9024a34bc935add78b7f8276" }
 # workshop-tools supplies the entry point for the linked MCP client.
-plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-mcp", rev = "c3c870d20dec82d52a3a3858aba497f432cfc63d", default-features = false }
+plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-mcp", rev = "6ed87d6c0b19b3afd5604907d062de6bcc1cb216", default-features = false }
 # The std Plugin, from its own repository, pinned by commit, which must be
 # built against the contract commit above. default-features off drops its
 # own export of `runvil_plugin`, which `workshop-plugin-std` makes instead.
@@ -54,7 +54,7 @@ bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https:/
 # `workshop-plugin-web` makes instead. The key is `web-plugin` for the
 # reason std's is `std-plugin`: the crate's own library has the name of
 # the file Workshop ships, `plugin_web`.
-web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "a2bfb0ac112ca14ad12a44183451596251c4944b", default-features = false }
+web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-plugin-web", rev = "094c4534d501cdbb5b23a1b335f6de802ff551f8", default-features = false }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
 workshop-menu = { path = "crates/workshop/menu" }
