@@ -40,69 +40,6 @@ pub(super) fn bundled(files: Vec<PathBuf>, response: FakeResponse) -> FakeRespon
     )
 }
 
-/// The library of each Plugin Workshop ships, inside the Workshop bundle
-/// a Tauri build leaves for a macOS or Linux `target`, where the build's
-/// configuration has Tauri copy them.
-pub(super) fn bundled_plugins(environment: &BuildEnvironment, target: &str) -> Vec<PathBuf> {
-    let (plugins, names) = if target.contains("apple") {
-        (
-            bundle_directory(environment, target, "macos")
-                .join("Runvil.app")
-                .join("Contents")
-                .join("Resources")
-                .join("plugins"),
-            [
-                "libplugin_std.dylib",
-                "libplugin_bashkit.dylib",
-                "libplugin_web.dylib",
-            ],
-        )
-    } else {
-        (
-            bundle_directory(environment, target, "appimage")
-                .join("Runvil.AppDir")
-                .join("usr")
-                .join("lib")
-                .join("runvil")
-                .join("plugins"),
-            [
-                "libplugin_std.so",
-                "libplugin_bashkit.so",
-                "libplugin_web.so",
-            ],
-        )
-    };
-    names.iter().map(|name| plugins.join(name)).collect()
-}
-
-/// The `--config` text that has Tauri copy the libraries of `target`'s
-/// release build into Workshop's bundle, or `None` for Windows.
-fn plugin_config(environment: &BuildEnvironment, target: &str) -> Option<String> {
-    let deps = release(environment, target).join("deps");
-    let config = if target.contains("apple") {
-        serde_json::json!({
-            "bundle": { "macOS": { "files": {
-                "Resources/plugins/libplugin_std.dylib": deps.join("libplugin_std.dylib"),
-                "Resources/plugins/libplugin_bashkit.dylib":
-                    deps.join("libplugin_bashkit.dylib"),
-                "Resources/plugins/libplugin_web.dylib": deps.join("libplugin_web.dylib"),
-            } } }
-        })
-    } else if target.contains("linux") {
-        serde_json::json!({
-            "bundle": { "linux": { "appimage": { "files": {
-                "/usr/lib/runvil/plugins/libplugin_std.so": deps.join("libplugin_std.so"),
-                "/usr/lib/runvil/plugins/libplugin_bashkit.so":
-                    deps.join("libplugin_bashkit.so"),
-                "/usr/lib/runvil/plugins/libplugin_web.so": deps.join("libplugin_web.so"),
-            } } } }
-        })
-    } else {
-        return None;
-    };
-    Some(config.to_string())
-}
-
 /// The commands a bundle build of `target` runs once the target is known:
 /// the `node` check and the Tauri build of the bundle format `format`.
 fn expected_commands(
@@ -111,7 +48,6 @@ fn expected_commands(
     format: &str,
     sign: bool,
 ) -> Vec<CommandSpec> {
-    let plugin_config = plugin_config(environment, target);
     let mut tauri = vec![
         environment.tauri_cli.to_str().expect("UTF-8 CLI"),
         "build",
@@ -123,11 +59,6 @@ fn expected_commands(
     ];
     if !sign {
         tauri.extend(["--config", "tauri.unsigned.conf.json"]);
-    }
-    // The libraries of this release build go into the bundle, so the
-    // updater replaces them with Workshop.
-    if let Some(config) = &plugin_config {
-        tauri.extend(["--config", config.as_str()]);
     }
     vec![
         command(
@@ -237,7 +168,7 @@ fn windows_signed_leaves_the_setup_and_its_signature_in_the_bundle_directory() {
 }
 
 #[test]
-fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configuration() {
+fn linux_unsigned_from_the_host_bundles_the_appimage() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-unknown-linux-gnu";
@@ -249,14 +180,10 @@ fn linux_unsigned_from_the_host_bundles_the_appimage_with_the_plugin_configurati
         success(&format!("cargo 1.89.0\nhost: {target}\n")),
         node_found(),
         bundled(
-            [
-                vec![
-                    appimage.clone(),
-                    directory.join("Runvil.AppDir").join("AppRun"),
-                ],
-                bundled_plugins(environment, target),
-            ]
-            .concat(),
+            vec![
+                appimage.clone(),
+                directory.join("Runvil.AppDir").join("AppRun"),
+            ],
             success(""),
         ),
     ]);
@@ -293,14 +220,7 @@ fn linux_signed_leaves_the_appimage_and_its_signature_in_the_bundle_directory() 
         .join(format!("Runvil_{VERSION}_aarch64.AppImage"));
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        bundled(
-            [
-                vec![signature(&appimage), appimage.clone()],
-                bundled_plugins(environment, target),
-            ]
-            .concat(),
-            success(""),
-        ),
+        bundled(vec![signature(&appimage), appimage.clone()], success("")),
     ]);
 
     build_bundle(&request(target, true), environment, &mut runner).expect("bundle");
@@ -314,7 +234,7 @@ fn linux_signed_leaves_the_appimage_and_its_signature_in_the_bundle_directory() 
 }
 
 #[test]
-fn macos_unsigned_bundles_the_app_with_the_plugin_configuration() {
+fn macos_unsigned_bundles_the_app() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-apple-darwin";
@@ -328,10 +248,7 @@ fn macos_unsigned_bundles_the_app_with_the_plugin_configuration() {
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        bundled(
-            [vec![workshop.clone()], bundled_plugins(environment, target)].concat(),
-            success(""),
-        ),
+        bundled(vec![workshop.clone()], success("")),
     ]);
 
     build_bundle(&request(target, false), environment, &mut runner).expect("bundle");
@@ -360,11 +277,7 @@ fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directo
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
         bundled(
-            [
-                vec![workshop.clone(), signature(&updater), updater.clone()],
-                bundled_plugins(environment, target),
-            ]
-            .concat(),
+            vec![workshop.clone(), signature(&updater), updater.clone()],
             success(""),
         ),
     ]);

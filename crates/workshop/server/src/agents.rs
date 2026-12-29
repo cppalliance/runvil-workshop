@@ -27,9 +27,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
-use runvil_host::PluginSet;
 use runvil_host::vfs::{MemoryBackend, RealBackend, VfsRef, VfsRefBuilder, Writability};
-use runvil_types::ErrorFact;
 use serde_json::{Map, Value};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
@@ -427,61 +425,7 @@ fn read_mcp_servers(setting: Option<&Path>) -> Value {
     }
 }
 
-/// What the library Plugins in one directory do when they are loaded.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct PluginListing {
-    /// Each Plugin that loads, as its name, a space, and its version, in
-    /// the order the directory loads them.
-    pub loaded: Vec<String>,
-    /// Each library that does not load, as its path and the reason.
-    pub failed: Vec<String>,
-}
-
-/// Loads every library Plugin in `directory`, lists what each did, and
-/// unloads them all again.
-///
-/// The desktop app prints the listing for `runvil-workshop --plugins`.
-/// Workshop keeps no log, so this is how a person, or an installer test,
-/// sees which Plugins an installation loads.
-///
-/// # Errors
-/// Returns the I/O error when `directory` cannot be read, as when it does
-/// not exist.
-pub fn list_plugin_dir(directory: &Path) -> io::Result<PluginListing> {
-    let _ = fs::read_dir(directory)?;
-    // Listing uses empty load resources and never attaches a Host.
-    let (_, reports) = PluginSet::builder().with_plugin_dir(directory).build();
-    let [report] = reports.as_slice() else {
-        return Err(io::Error::other("Expected one Plugin directory report"));
-    };
-    if let Some(failure) = report.failures().iter().find(|failure| {
-        failure
-            .facts
-            .get(&ErrorFact::Reason)
-            .and_then(Value::as_str)
-            == Some("directory")
-    }) {
-        return Err(io::Error::other(failure.to_string()));
-    }
-    let loaded = report
-        .plugins()
-        .iter()
-        .map(|plugin| format!("{} {}", plugin.name(), plugin.version()))
-        .collect();
-    let failed = report
-        .failures()
-        .iter()
-        .map(|failure| {
-            let path = failure
-                .facts
-                .get(&ErrorFact::Path)
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            format!("{path}: {failure}")
-        })
-        .collect();
-    Ok(PluginListing { loaded, failed })
-}
+pub use workshop_tools::{PluginListing, list_plugins};
 
 /// The running server's chat launcher and conversation registry.
 #[derive(Clone)]

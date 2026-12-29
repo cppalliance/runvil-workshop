@@ -1,8 +1,7 @@
-//! Real library loads, file mounts and loopback-only Plugin transports.
+//! Statically linked Plugins, file mounts and loopback-only Plugin transports.
 
 #![cfg(test)]
 
-use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,28 +20,13 @@ use runvil_types::{
     ModelDescriptor, ModelId, SecretString, ToolCall, ToolExecutor, ToolReply, ToolReplyPart,
 };
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tokio::time::timeout;
-use workshop_tools::Tools;
+use workshop_tools::{Tools, list_plugins};
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
 fn model() -> ModelDescriptor {
     ModelDescriptor::new(ModelId::new("test", "chat").unwrap(), "Chat", None, None)
-}
-
-// The workspace wrappers build the shipped file names beside this test.
-// Copy only the requested libraries so the loader sees an isolated directory.
-fn directory(libraries: &[&str]) -> TempDir {
-    let exe = std::env::current_exe().unwrap();
-    let deps = exe.parent().unwrap();
-    let dir = tempfile::tempdir_in(deps).unwrap();
-    for name in libraries {
-        let file = format!("{DLL_PREFIX}plugin_{name}{DLL_SUFFIX}");
-        fs::copy(deps.join(&file), dir.path().join(&file))
-            .unwrap_or_else(|error| panic!("copy {file}: {error}"));
-    }
-    dir
 }
 
 fn text(result: &ToolReply) -> &str {
@@ -64,8 +48,7 @@ async fn invoke(tools: &Tools, name: &str, args: Value) -> ToolReply {
 
 #[tokio::test]
 async fn std_and_bash_share_the_supplied_mounts_and_live_write_policy() {
-    let dir = directory(&["std", "bashkit"]);
-    let root = tempfile::tempdir_in(dir.path()).unwrap();
+    let root = tempfile::tempdir().unwrap();
     let note = root.path().join("note.txt");
     fs::write(&note, "mounted\n").unwrap();
     let policy = ModePolicy::new(Mode::Agent);
@@ -80,7 +63,7 @@ async fn std_and_bash_share_the_supplied_mounts_and_live_write_policy() {
         )
         .policy(policy)
         .build();
-    let tools = Tools::new(Some(dir.path()), json!({}), files, None).unwrap();
+    let tools = Tools::new(None, json!({}), files, None).unwrap();
     let read = invoke(&tools, "Read", json!({"path":"/docs/note.txt"})).await;
     assert_eq!(text(&read), "mounted\n");
     let write = invoke(
@@ -151,7 +134,6 @@ async fn grep_reads_only_matching_files_and_respects_read_denials() {
         }
     }
 
-    let dir = directory(&["std"]);
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("src/nested")).unwrap();
     fs::write(root.path().join("src/nested/lib.rs"), "TODO allowed\n").unwrap();
@@ -168,7 +150,7 @@ async fn grep_reads_only_matching_files_and_respects_read_denials() {
             }
         })
         .build();
-    let tools = Tools::new(Some(dir.path()), json!({}), files, None).unwrap();
+    let tools = Tools::new(None, json!({}), files, None).unwrap();
     let found = invoke(
         &tools,
         "Grep",
@@ -198,8 +180,7 @@ async fn serve(app: Router) -> String {
 }
 
 #[tokio::test]
-async fn only_the_shipped_web_library_gets_the_brave_resource() {
-    let dir = directory(&["web"]);
+async fn linked_web_plugin_receives_the_optional_brave_resource() {
     let app = Router::new().route("/res/v1/web/search", get(|headers: HeaderMap| async move {
         assert_eq!(headers["x-subscription-token"], "fixture");
         Json(json!({"web":{"results":[{"title":"Local hit","url":"https://example.org/","description":"From the fixture."}]}}))
@@ -208,29 +189,21 @@ async fn only_the_shipped_web_library_gets_the_brave_resource() {
     let search = WebSearchResource::brave(SecretString::new("fixture").unwrap())
         .with_base_url(&format!("{base}/res/v1"))
         .unwrap();
-    let load = || {
-        Tools::new(
-            Some(dir.path()),
-            json!({}),
-            VfsRef::new(MemoryBackend::new()),
-            Some(search.clone()),
-        )
-        .unwrap()
-    };
-    {
-        let tools = load();
-        let definitions = tools.render(&model()).await.unwrap();
-        assert!(definitions.iter().any(|d| d.name == "web_fetch"));
-        let result = invoke(&tools, "web_search", json!({"query":"rust"})).await;
-        assert!(text(&result).contains("Local hit"), "{result:?}");
-    }
-    fs::rename(
-        dir.path()
-            .join(format!("{DLL_PREFIX}plugin_web{DLL_SUFFIX}")),
-        dir.path().join(format!("{DLL_PREFIX}other{DLL_SUFFIX}")),
+    let configured = Tools::new(
+        None,
+        json!({}),
+        VfsRef::new(MemoryBackend::new()),
+        Some(search),
     )
     .unwrap();
-    let result = invoke(&load(), "web_search", json!({"query":"rust"})).await;
+    let definitions = configured.render(&model()).await.unwrap();
+    assert!(definitions.iter().any(|d| d.name == "web_fetch"));
+    let result = invoke(&configured, "web_search", json!({"query":"rust"})).await;
+    assert!(text(&result).contains("Local hit"), "{result:?}");
+
+    let unconfigured =
+        Tools::new(None, json!({}), VfsRef::new(MemoryBackend::new()), None).unwrap();
+    let result = invoke(&unconfigured, "web_search", json!({"query":"rust"})).await;
     assert!(
         text(&result).contains("host offers no web search"),
         "{result:?}"
@@ -294,7 +267,17 @@ async fn linked_mcp_discovers_then_calls_and_marks_external_text() {
 }
 
 #[tokio::test]
-async fn statically_linked_plugins_expose_rag_and_terminal_tools() {
+async fn all_five_plugins_are_statically_linked_and_loaded() {
+    let listing = list_plugins(None).unwrap();
+    assert!(listing.failed.is_empty(), "{:?}", listing.failed);
+    let mut plugin_names: Vec<&str> = listing
+        .loaded
+        .iter()
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect();
+    plugin_names.sort_unstable();
+    assert_eq!(plugin_names, ["bashkit", "mcp", "std", "terminal", "web"]);
+
     let tools = Tools::new(None, json!({}), VfsRef::new(MemoryBackend::new()), None).unwrap();
     let definitions = timeout(DEADLINE, tools.render(&model()))
         .await
@@ -302,35 +285,18 @@ async fn statically_linked_plugins_expose_rag_and_terminal_tools() {
         .unwrap();
     let names: Vec<&str> = definitions.iter().map(|tool| tool.name.as_str()).collect();
     for expected in [
-        "rag_create",
-        "rag_add",
-        "rag_query",
-        "rag_remove",
-        "rag_clear",
+        "Shell",
+        "Read",
+        "ListDir",
+        "Grep",
+        "Write",
+        "StrReplace",
+        "Delete",
         "exec_command",
         "write_stdin",
+        "web_fetch",
+        "web_search",
     ] {
         assert!(names.contains(&expected), "missing {expected} in {names:?}");
     }
-    let created = invoke(
-        &tools,
-        "rag_create",
-        json!({"index":"notes","method":"lexical"}),
-    )
-    .await;
-    assert!(!created.is_error, "{created:?}");
-    let added = invoke(
-        &tools,
-        "rag_add",
-        json!({"index":"notes","id":"doc-1","text":"Rust ownership prevents data races."}),
-    )
-    .await;
-    assert!(!added.is_error, "{added:?}");
-    let hits = invoke(
-        &tools,
-        "rag_query",
-        json!({"index":"notes","query":"races"}),
-    )
-    .await;
-    assert!(text(&hits).contains("data races"), "{hits:?}");
 }

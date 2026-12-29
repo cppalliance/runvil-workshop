@@ -1,8 +1,7 @@
 //! Chat Plugin loading, direct tool calls, MCP settings and session lifetime.
 
-use std::env::consts::{DLL_EXTENSION, DLL_PREFIX, DLL_SUFFIX};
+use std::env::consts::DLL_EXTENSION;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
@@ -10,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use runvil_host::vfs::{Origin, VfsError, VfsRef};
-use runvil_host::{PluginReport, PluginSet, PluginSource};
+use runvil_host::{PluginReport, PluginSet};
 use runvil_types::{ErrorCode, ErrorFact, ModelDescriptor, ModelId, ToolCall, ToolReplyPart};
 use serde_json::{Value, json};
 use workshop_agents::{ChatEvent, Conversation, ConversationId, SessionState};
@@ -18,10 +17,7 @@ use workshop_registry::Registry;
 use workshop_support::MountConfig;
 use workshop_tools::Tools;
 
-use super::{
-    AgentSessions, DiscardRefusal, PluginListing, list_plugin_dir, mounted, read_mcp_servers,
-    run_vfs,
-};
+use super::{AgentSessions, DiscardRefusal, list_plugins, mounted, read_mcp_servers, run_vfs};
 use crate::app::test_helpers::{config_for, state_for};
 
 #[path = "bindings-tests.rs"]
@@ -31,10 +27,6 @@ mod language_guide;
 #[path = "status-tests.rs"]
 mod status;
 
-static PLUGIN_DIRS: AtomicUsize = AtomicUsize::new(0);
-const STD_LIBRARY: &str = "plugin_std";
-const BASHKIT_LIBRARY: &str = "plugin_bashkit";
-const WEB_LIBRARY: &str = "plugin_web";
 const DEADLINE: Duration = Duration::from_secs(10);
 
 fn model() -> ModelDescriptor {
@@ -86,76 +78,31 @@ fn mcp_file(text: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, path)
 }
 
-fn library_file(library: &str) -> String {
-    format!("{DLL_PREFIX}{library}{DLL_SUFFIX}")
-}
-
-fn plugin_dir_with(test: &str, libraries: &[&str]) -> tempfile::TempDir {
-    let prefix = format!(
-        "{test}-{}-{}-",
-        std::process::id(),
-        PLUGIN_DIRS.fetch_add(1, Ordering::Relaxed)
-    );
-    let dir = tempfile::Builder::new()
-        .prefix(&prefix)
-        .tempdir()
-        .expect("a temporary directory is made");
-    let exe = std::env::current_exe().expect("the test executable has a path");
-    let built = exe.parent().expect("the test executable has a directory");
-    for library in libraries {
-        let file = library_file(library);
-        std::fs::copy(built.join(&file), dir.path().join(&file))
-            .expect("the Plugin's library is copied");
-    }
-    dir
-}
-
-fn tools_for(test: &str, libraries: &[&str], files: VfsRef) -> (tempfile::TempDir, Tools) {
-    let directory = plugin_dir_with(test, libraries);
-    let tools = Tools::new(Some(directory.path()), json!({}), files, None).expect("Plugins load");
-    (directory, tools)
+fn tools_for(files: VfsRef) -> Tools {
+    Tools::new(None, json!({}), files, None).expect("Plugins load")
 }
 
 #[tokio::test]
 async fn each_shipped_plugin_contributes_its_model_tools() {
-    let bare = Tools::new(None, json!({}), run_vfs(&[]), None).expect("linked Plugins load");
-    let linked = names(&bare).await;
+    let tools = tools_for(run_vfs(&[]));
+    let rendered = names(&tools).await;
     for expected in [
-        "rag_create",
-        "rag_add",
-        "rag_query",
-        "rag_remove",
-        "rag_clear",
+        "Shell",
+        "Read",
+        "ListDir",
+        "Grep",
+        "Write",
+        "StrReplace",
+        "Delete",
         "exec_command",
         "write_stdin",
+        "web_fetch",
+        "web_search",
     ] {
         assert!(
-            linked.iter().any(|wire| wire == expected),
-            "linked Plugins: {linked:?}"
+            rendered.iter().any(|wire| wire == expected),
+            "linked Plugins: {rendered:?}"
         );
-    }
-    assert!(
-        call(&bare, "Read", json!({"path": "/notes.md"}))
-            .await
-            .is_err()
-    );
-
-    for (library, expected) in [
-        (
-            STD_LIBRARY,
-            &["Read", "ListDir", "Grep", "Write", "StrReplace", "Delete"][..],
-        ),
-        (BASHKIT_LIBRARY, &["Shell"][..]),
-        (WEB_LIBRARY, &["web_fetch", "web_search"][..]),
-    ] {
-        let (_dir, tools) = tools_for("shipped", &[library], run_vfs(&[]));
-        let rendered = names(&tools).await;
-        for name in expected {
-            assert!(
-                rendered.iter().any(|wire| wire == name),
-                "{library}: {rendered:?}"
-            );
-        }
     }
 }
 
@@ -241,72 +188,22 @@ fn the_linked_mcp_plugin_requires_an_object_of_servers() {
 }
 
 #[test]
-fn a_plugin_directory_loads_the_std_plugin_from_its_library() {
-    let dir = plugin_dir_with("loads-std", &[STD_LIBRARY]);
-    let library = dir.path().join(library_file(STD_LIBRARY));
-    let report = report_for(dir.path());
-    assert!(report.failures().is_empty(), "{:?}", report.failures());
-    let [plugin] = report.plugins() else {
-        panic!("one library loads one Plugin: {:?}", report.plugins());
-    };
-    assert_eq!(plugin.name(), "std");
-    assert_eq!(plugin.version(), "0.1.0");
-    assert_eq!(
-        plugin.source(),
-        &PluginSource::Library(std::path::absolute(&library).expect("absolute path"))
-    );
-}
+fn a_listing_names_each_linked_plugin_and_each_library_that_does_not_load() {
+    let listing = list_plugins(None).expect("linked Plugins list");
+    assert!(listing.failed.is_empty(), "{:?}", listing.failed);
+    let mut loaded_names: Vec<&str> = listing
+        .loaded
+        .iter()
+        .map(|entry| entry.split_whitespace().next().expect("Plugin name"))
+        .collect();
+    loaded_names.sort_unstable();
+    assert_eq!(loaded_names, ["bashkit", "mcp", "std", "terminal", "web"]);
 
-#[test]
-fn a_file_that_is_no_library_is_reported_and_the_std_plugin_still_loads() {
-    let dir = plugin_dir_with("reports-a-bad-file", &[STD_LIBRARY]);
+    let dir = tempfile::tempdir().expect("tempdir");
     let bad = dir.path().join(format!("a-text-file.{DLL_EXTENSION}"));
     std::fs::write(&bad, "not a library").expect("write fixture");
-    let report = report_for(dir.path());
-
-    assert_eq!(report.plugins().len(), 1, "{:?}", report.plugins());
-    let [failure] = report.failures() else {
-        panic!("the text file is the one failure: {:?}", report.failures());
-    };
-    assert_eq!(failure.code, ErrorCode::PluginLoadFailed);
-    assert_eq!(failure.facts.get(&ErrorFact::Reason), Some(&json!("open")));
-    let expected = std::path::absolute(&bad).expect("absolute path");
-    assert_eq!(
-        failure.facts.get(&ErrorFact::Path),
-        Some(&json!(expected.display().to_string()))
-    );
-}
-
-#[test]
-fn a_listing_reports_the_later_duplicate_in_filename_order() {
-    let dir = plugin_dir_with("duplicate-std", &[STD_LIBRARY]);
-    let original = dir.path().join(library_file(STD_LIBRARY));
-    let earlier = dir.path().join(format!("a-first.{DLL_EXTENSION}"));
-    std::fs::copy(&original, earlier).expect("copy the same Plugin under an earlier name");
-    let listing = list_plugin_dir(dir.path()).expect("directory is read");
-    assert_eq!(listing.loaded, ["std 0.1.0"]);
-    let [failure] = listing.failed.as_slice() else {
-        panic!("expected one duplicate: {:?}", listing.failed);
-    };
-    assert!(failure.contains(&library_file(STD_LIBRARY)), "{failure}");
-    assert!(failure.contains("already loaded"), "{failure}");
-}
-
-#[test]
-fn a_listing_names_each_plugin_that_loads_and_each_library_that_does_not() {
-    let dir = plugin_dir_with("lists-std", &[STD_LIBRARY]);
-    assert_eq!(
-        list_plugin_dir(dir.path()).expect("directory is read"),
-        PluginListing {
-            loaded: vec!["std 0.1.0".to_owned()],
-            failed: Vec::new()
-        }
-    );
-
-    let bad = dir.path().join(format!("a-text-file.{DLL_EXTENSION}"));
-    std::fs::write(&bad, "not a library").expect("write fixture");
-    let listing = list_plugin_dir(dir.path()).expect("directory is read");
-    assert_eq!(listing.loaded, ["std 0.1.0"]);
+    let listing = list_plugins(Some(dir.path())).expect("directory is read");
+    assert_eq!(listing.loaded.len(), 5);
     let [failed] = listing.failed.as_slice() else {
         panic!("the text file is the one failure: {:?}", listing.failed);
     };
@@ -316,7 +213,7 @@ fn a_listing_names_each_plugin_that_loads_and_each_library_that_does_not() {
         "{failed}"
     );
 
-    let missing = list_plugin_dir(&dir.path().join("absent")).expect_err("no such directory");
+    let missing = list_plugins(Some(&dir.path().join("absent"))).expect_err("no such directory");
     assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
 }
 
@@ -349,7 +246,7 @@ fn a_plugin_directory_that_cannot_be_read_is_reported_and_refused() {
         failure.facts.get(&ErrorFact::Path),
         Some(&json!(file.display().to_string()))
     );
-    assert!(list_plugin_dir(&file).is_err());
+    assert!(list_plugins(Some(&file)).is_err());
     assert!(Tools::new(Some(&file), json!({}), run_vfs(&[]), None).is_err());
 }
 
@@ -359,7 +256,7 @@ async fn std_reads_writes_replaces_and_deletes_in_the_chats_memory_root() {
     let seed = files.acquire(Origin::new("seed")).expect("acquire");
     seed.write("/notes.md", b"hello\nworld\n").expect("seed");
     seed.write("/old.md", b"old\n").expect("seed");
-    let (_dir, tools) = tools_for("reads-and-changes", &[STD_LIBRARY], files.clone());
+    let tools = tools_for(files.clone());
     for (name, args, expected) in [
         ("Read", json!({"path": "/notes.md"}), "hello\nworld\n"),
         (
@@ -392,7 +289,7 @@ async fn std_reads_writes_replaces_and_deletes_in_the_chats_memory_root() {
 #[tokio::test]
 async fn shell_reads_and_changes_the_same_files_as_std_but_not_another_chat() {
     let files = run_vfs(&[]);
-    let (_dir, tools) = tools_for("shell", &[BASHKIT_LIBRARY, STD_LIBRARY], files.clone());
+    let tools = tools_for(files.clone());
     call(
         &tools,
         "Write",

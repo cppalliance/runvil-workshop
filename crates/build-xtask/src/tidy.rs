@@ -25,14 +25,6 @@ const VOCABULARY: &[Tiered] = &[
     ("workshop-registry", "registry"),
     ("workshop-support", "support"),
 ];
-/// Tier 0: library Plugins, each the dynamic library of a Plugin whose
-/// code lives in another repository. No internal `workshop-*`
-/// dependencies. The server ships them and workshop-tools tests load them.
-const PLUGINS: &[Tiered] = &[
-    ("workshop-plugin-std", "plugin-std"),
-    ("workshop-plugin-bashkit", "plugin-bashkit"),
-    ("workshop-plugin-web", "plugin-web"),
-];
 /// Tier 1: domain services. Depend on vocabulary crates only.
 const SERVICES: &[Tiered] = &[
     ("workshop-menu", "menu"),
@@ -46,8 +38,7 @@ const FEATURES: &[Tiered] = &[
     ("workshop-user-state", "user-state"),
     ("workshop-workspace", "workspace"),
 ];
-/// Tier 3: the server. May depend on every lower tier, the library
-/// Plugins included.
+/// Tier 3: the server. May depend on every lower tier.
 const SERVER: &[Tiered] = &[("workshop-server", "server")];
 
 /// Marker in a crate's `lib.rs` (or `main.rs`) crate docs. Mandatory for
@@ -77,14 +68,14 @@ fn allowed_dependencies(name: &str) -> Option<Vec<&'static str>> {
         // The proxy slots speak the wire types: the status push-channel
         // slot holds `workshop-protocol`'s `StatusBarUpdate`.
         vec!["workshop-protocol"]
-    } else if in_tier(VOCABULARY) || in_tier(PLUGINS) {
+    } else if in_tier(VOCABULARY) {
         Vec::new()
     } else if in_tier(SERVICES) {
         packages(&[VOCABULARY])
     } else if in_tier(FEATURES) {
         packages(&[VOCABULARY, SERVICES])
     } else if in_tier(SERVER) {
-        packages(&[VOCABULARY, SERVICES, FEATURES, PLUGINS])
+        packages(&[VOCABULARY, SERVICES, FEATURES])
     } else {
         return None;
     };
@@ -105,7 +96,7 @@ fn packages(tiers: &[&[Tiered]]) -> Vec<&'static str> {
 #[must_use]
 fn tier_dependency_violations(root: &Path) -> Vec<String> {
     let mut violations = Vec::new();
-    for (name, dir) in [VOCABULARY, PLUGINS, SERVICES, FEATURES, SERVER].concat() {
+    for (name, dir) in [VOCABULARY, SERVICES, FEATURES, SERVER].concat() {
         let Some(allowed) = allowed_dependencies(name) else {
             continue;
         };
@@ -131,7 +122,7 @@ fn tier_dependency_violations(root: &Path) -> Vec<String> {
                 continue;
             }
         };
-        for dep in tier_checked_dependencies(name, &manifest) {
+        for dep in tier_checked_dependencies(&manifest) {
             if dep == name {
                 continue; // self dev-dependency for test fixtures
             }
@@ -146,23 +137,15 @@ fn tier_dependency_violations(root: &Path) -> Vec<String> {
     violations
 }
 
-/// Collects the `workshop-*` dependencies subject to the tier table. Only
-/// the tools tests may use library Plugins outside the server. Check each
-/// declaration before deduplication so a dev entry cannot hide a normal one.
-fn tier_checked_dependencies(name: &str, manifest: &toml::Value) -> Vec<String> {
+/// Collects the `workshop-*` dependencies subject to the tier table.
+fn tier_checked_dependencies(manifest: &toml::Value) -> Vec<String> {
     let mut names = Vec::new();
-    for (section, table) in crate::manifest::dependency_tables(manifest, &crate::product::DEP_KINDS)
-    {
-        let tools_test =
-            name == "workshop-tools" && section.rsplit('.').next() == Some("dev-dependencies");
+    for (_, table) in crate::manifest::dependency_tables(manifest, &crate::product::DEP_KINDS) {
         for (key, value) in table {
             let package = value
                 .get("package")
                 .and_then(toml::Value::as_str)
                 .unwrap_or(key);
-            if tools_test && PLUGINS.iter().any(|&(plugin, _)| plugin == package) {
-                continue;
-            }
             if package.starts_with("workshop-") && !names.iter().any(|dep| dep == package) {
                 names.push(package.to_owned());
             }

@@ -13,7 +13,7 @@ use std::path::Path;
 
 use super::args::BundleRequest;
 use super::pipeline::{resolve_target, run_checked};
-use super::{BuildEnvironment, CommandRunner, CommandSpec, OutputMode, plugin};
+use super::{BuildEnvironment, CommandRunner, CommandSpec, OutputMode};
 
 /// Applied to unsigned builds: it turns off `createUpdaterArtifacts`, which
 /// would otherwise demand the release key.
@@ -84,24 +84,8 @@ pub(super) fn build_bundle(
     // A bundle left by an earlier build, possibly at another version, must
     // not sit beside this build's in the directory this mode prints.
     remove_directory(&bundle_directory)?;
-    // The Windows setup takes the Plugins' libraries from the build
-    // itself. On macOS and Linux Tauri copies them into Workshop's bundle,
-    // so the updater replaces them with Workshop.
-    let libraries = plugin::built_libraries(&release, &target);
-    let plugin_config = plugin::bundle_config(platform.system, &libraries)?;
-    let bundle = tauri_build_command(
-        environment,
-        &target,
-        platform,
-        request.sign,
-        plugin_config.as_deref(),
-    );
+    let bundle = tauri_build_command(environment, &target, platform, request.sign);
     run_checked(runner, &bundle, "Workshop bundle")?;
-    plugin::check_bundled(
-        platform.system,
-        &bundle_directory,
-        &plugin::library_names(&target),
-    )?;
     println!("bundle: {}", bundle_directory.display());
     Ok(())
 }
@@ -123,15 +107,12 @@ fn preflight(request: &BundleRequest, environment: &BuildEnvironment) -> Result<
     Ok(())
 }
 
-/// The Tauri build of Workshop's bundle for `target`. `plugin_config` is
-/// the configuration that copies the Plugins' libraries into the bundle,
-/// when the platform has one.
+/// The Tauri build of Workshop's bundle for `target`.
 fn tauri_build_command(
     environment: &BuildEnvironment,
     target: &str,
     platform: Platform,
     sign: bool,
-    plugin_config: Option<&str>,
 ) -> CommandSpec {
     let mut args = vec![environment.tauri_cli.clone().into_os_string()];
     args.extend(
@@ -147,9 +128,6 @@ fn tauri_build_command(
     );
     if !sign {
         args.extend(["--config", UNSIGNED_CONFIG].map(OsString::from));
-    }
-    if let Some(config) = plugin_config {
-        args.extend(["--config", config].map(OsString::from));
     }
     CommandSpec {
         program: environment.node.clone(),

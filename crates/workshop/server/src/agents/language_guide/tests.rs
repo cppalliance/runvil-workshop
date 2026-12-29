@@ -9,7 +9,7 @@ use serde_json::json;
 use workshop_support::MountConfig;
 
 use crate::agents::mounted as mount_configs;
-use crate::agents::tests::{BASHKIT_LIBRARY, STD_LIBRARY, call, tools_for};
+use crate::agents::tests::{call, tools_for};
 #[cfg(windows)]
 use crate::agents::{C_DRIVE_MOUNT, C_DRIVE_SOURCE};
 
@@ -157,11 +157,7 @@ fn a_drives_root_maps_read_only_like_any_directory() -> Outcome {
 #[tokio::test]
 async fn the_file_tools_list_and_read_the_mapped_directory() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
-    let (_plugins, tools) = tools_for(
-        "sees-the-mapping",
-        &[STD_LIBRARY],
-        mounted(directory.path()),
-    );
+    let tools = tools_for(mounted(directory.path()));
     let listing = call(&tools, "ListDir", json!({"target_directory": "/_runvil"})).await?;
     assert!(listing.contains("  - test/"), "{listing}");
     let page = call(&tools, "Read", json!({"path": format!("{MOUNT}/{PAGE}")})).await?;
@@ -172,11 +168,7 @@ async fn the_file_tools_list_and_read_the_mapped_directory() -> Outcome {
 #[tokio::test]
 async fn the_file_tools_change_nothing_under_the_mapping() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
-    let (_plugins, tools) = tools_for(
-        "changes-the-mapping",
-        &[STD_LIBRARY],
-        mounted(directory.path()),
-    );
+    let tools = tools_for(mounted(directory.path()));
     for (name, args) in [
         (
             "Write",
@@ -205,7 +197,7 @@ async fn the_file_tools_change_nothing_under_the_mapping() -> Outcome {
 async fn the_shell_changes_nothing_under_the_mapping_and_writes_beside_it() -> Outcome {
     let directory = dir_with_file(PAGE, TEXT)?;
     let vfs = mounted(directory.path());
-    let (_plugins, tools) = tools_for("shells-into-the-mapping", &[BASHKIT_LIBRARY], vfs.clone());
+    let tools = tools_for(vfs.clone());
     let text = call(&tools, "Shell", json!({
         "command": "echo new > /_runvil/test/new.md; echo \"write $?\"; rm /_runvil/test/hello.md; echo \"remove $?\"; echo kept > /scratch.txt; cat /scratch.txt"
     })).await?;
@@ -230,7 +222,7 @@ async fn the_shell_reads_two_directories_mapped_into_its_run() -> Outcome {
     let first = dir_with_file(PAGE, TEXT)?;
     let second = dir_with_file(OTHER_PAGE, OTHER_TEXT)?;
     let vfs = mounted_all(&[(MOUNT, first.path()), (OTHER_MOUNT, second.path())]);
-    let (_plugins, tools) = tools_for("shells-over-the-mappings", &[BASHKIT_LIBRARY], vfs);
+    let tools = tools_for(vfs);
     let text = call(
         &tools,
         "Shell",

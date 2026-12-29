@@ -1,6 +1,6 @@
-//! Builds Workshop or its Tauri bundle for one platform. Workshop loads
-//! the std, bashkit, and web Plugins from `plugins` beside the executable
-//! in development and on Windows, and inside the macOS or Linux bundle.
+//! Builds Workshop or its Tauri bundle for one platform. All five first-party
+//! Plugins (bashkit, mcp, std, terminal, and web) are statically linked into
+//! Workshop.
 
 use std::ffi::OsString;
 use std::io;
@@ -15,8 +15,6 @@ mod args;
 mod bundle;
 #[path = "main/pipeline.rs"]
 mod pipeline;
-#[path = "main/plugin.rs"]
-mod plugin;
 #[path = "main/runner.rs"]
 mod runner;
 
@@ -29,15 +27,6 @@ use runner::install_cancel_handler;
 enum Profile {
     Debug,
     Release,
-}
-
-impl Profile {
-    fn directory(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Release => "release",
-        }
-    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

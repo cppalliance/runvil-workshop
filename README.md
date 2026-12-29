@@ -37,8 +37,8 @@ cargo workshop
 ```
 
 - `npm ci` installs the UI's dependencies and the pinned Tauri CLI.
-- `cargo workshop` builds `target/debug/runvil-workshop` (`runvil-workshop.exe` on Windows) and places the std, bashkit, and web Plugin libraries in `target/debug/plugins`.
-- `target/debug/runvil-workshop --plugins` lists the libraries Workshop can load and their versions.
+- `cargo workshop` builds `target/debug/runvil-workshop` (`runvil-workshop.exe` on Windows) with the bashkit, mcp, std, terminal, and web Plugins linked statically.
+- `target/debug/runvil-workshop --plugins` lists the Plugins Workshop loads and their versions.
 
 `cargo workshop bundle` builds one platform's Tauri bundle in release. The installers in `cppalliance/runvil` are built from that bundle. [crates/build-workshop/README.md](crates/build-workshop/README.md) describes both commands.
 
@@ -48,7 +48,7 @@ Workshop uses the following libraries and Plugins:
 
 | Code | Repository | Pinned by |
 |---|---|---|
-| Local dictation, direct inference, conversation context, credentials, Plugin loading, file access, prompt inspection, C Plugin contract, the statically linked mcp, rag, terminal, urls, and lexical Plugins, and the std, bashkit, and web library Plugins | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
+| Local dictation, direct inference, conversation context, credentials, Plugin loading, file access, prompt inspection, C Plugin contract, and the statically linked bashkit, mcp, std, terminal, and web Plugins | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
 
 ## Contributing
 

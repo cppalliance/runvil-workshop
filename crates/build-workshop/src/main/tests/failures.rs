@@ -4,7 +4,7 @@ use super::bundle_tests::{node_found, request};
 use super::*;
 
 #[test]
-fn a_failed_or_canceled_build_stops_before_placing_libraries() {
+fn a_failed_or_canceled_build_reports_the_error() {
     let triple = "x86_64-pc-windows-msvc";
     for (response, expected) in [
         (
@@ -22,7 +22,6 @@ fn a_failed_or_canceled_build_stops_before_placing_libraries() {
         ),
     ] {
         let test = environment();
-        test.leave_plugins(triple);
         let mut runner = FakeRunner::with_responses(vec![response]);
         let error = build_workshop(
             &BuildRequest {
@@ -34,27 +33,19 @@ fn a_failed_or_canceled_build_stops_before_placing_libraries() {
         )
         .expect_err("failed build");
         assert!(error.contains(expected), "{error}");
-        assert!(
-            !test
-                .environment
-                .target_root
-                .join(triple)
-                .join("debug/plugins")
-                .exists()
-        );
     }
 }
 
 #[test]
-fn malformed_host_output_fails_before_building() {
+fn malformed_host_output_fails_before_bundling() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let mut runner = FakeRunner::with_responses(vec![success("cargo 1.89.0\n")]);
 
-    let error = build_workshop(
-        &BuildRequest {
-            profile: Profile::Debug,
+    let error = build_bundle(
+        &BundleRequest {
             target: None,
+            sign: false,
         },
         environment,
         &mut runner,

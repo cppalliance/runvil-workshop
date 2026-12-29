@@ -48,10 +48,7 @@ fn the_native_crates_and_plugins_share_one_rev() {
          runvil-speech = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-types = {{ {GIT}, rev = \"{REV}\" }}\n\
          plugin-mcp = {{ package = \"plugin-mcp-client\", {GIT}, rev = \"{REV}\" }}\n\
-         lexical-plugin = {{ package = \"plugin-lexical\", {GIT}, rev = \"{REV}\" }}\n\
-         rag-plugin = {{ package = \"plugin-rag\", {GIT}, rev = \"{REV}\" }}\n\
          terminal-plugin = {{ package = \"plugin-terminal\", {GIT}, rev = \"{REV}\" }}\n\
-         urls-plugin = {{ package = \"plugin-urls\", {GIT}, rev = \"{REV}\" }}\n\
          std-plugin = {{ package = \"plugin-std\", {GIT}, rev = \"{REV}\" }}\n\
          bashkit-plugin = {{ package = \"plugin-bashkit\", {GIT}, rev = \"{REV}\" }}\n\
          web-plugin = {{ package = \"plugin-web\", {GIT}, rev = \"{REV}\" }}\n"
@@ -89,10 +86,9 @@ fn the_old_facade_client_and_internal_crates_are_rejected() {
             violations,
             [format!(
                 "[workspace.dependencies] {package}: {package} comes from runvil-core; \
-                 crates here may take only plugin-bashkit, plugin-lexical, plugin-mcp-client, \
-                 plugin-rag, plugin-std, plugin-terminal, plugin-urls, plugin-web, \
-                 runvil-context, runvil-host, runvil-plugin-sdk, runvil-prompt, \
-                 runvil-speech, and runvil-types from it"
+                 crates here may take only plugin-bashkit, plugin-mcp-client, plugin-std, \
+                 plugin-terminal, plugin-web, runvil-context, runvil-host, runvil-plugin-sdk, \
+                 runvil-prompt, runvil-speech, and runvil-types from it"
             )]
         );
     }

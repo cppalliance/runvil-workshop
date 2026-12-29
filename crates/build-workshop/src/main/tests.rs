@@ -18,8 +18,6 @@ mod bundle_tests;
 mod config_tests;
 #[path = "tests/failures.rs"]
 mod failures;
-#[path = "tests/plugin.rs"]
-mod plugin_tests;
 
 enum FakeResponse {
     Completed(CommandResult),
@@ -133,18 +131,6 @@ fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// What the shipped library `library`, one of [`plugin::LIBRARIES`],
-/// holds in a test, as Cargo built it in `profile` for the named
-/// `target`, or for the host when no target is named. Each library's and
-/// each build's differs, so a test shows which one was placed.
-fn plugin_bytes(library: &str, target: Option<&str>, profile: &str) -> Vec<u8> {
-    format!(
-        "{library} for {} in {profile}",
-        target.unwrap_or("the host")
-    )
-    .into_bytes()
-}
-
 fn write_file(path: &Path, contents: &[u8]) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("parent directory");
     std::fs::write(path, contents).expect("write file");
@@ -153,41 +139,6 @@ fn write_file(path: &Path, contents: &[u8]) {
 struct TestEnvironment {
     _temp: TempDir,
     environment: BuildEnvironment,
-}
-
-impl TestEnvironment {
-    /// Writes each shipped Plugin's library where Cargo leaves it
-    /// whenever it builds Workshop for `target`, in either profile, with
-    /// the target named or left to the host. Each of the four builds'
-    /// libraries holds its own [`plugin_bytes`].
-    fn leave_plugins(&self, target: &str) {
-        let root = &self.environment.target_root;
-        for (base, named) in [(root.clone(), None), (root.join(target), Some(target))] {
-            for profile in ["debug", "release"] {
-                let built = plugin::built_libraries(&base.join(profile), target);
-                for (library, path) in plugin::LIBRARIES.iter().zip(built) {
-                    write_file(&path, &plugin_bytes(library, named, profile));
-                }
-            }
-        }
-    }
-
-    /// Removes the library `library`, one of [`plugin::LIBRARIES`], that
-    /// [`leave_plugins`](Self::leave_plugins) wrote, as a build that
-    /// never compiled it leaves things.
-    fn lose_plugin(&self, target: &str, library: &str) {
-        let root = &self.environment.target_root;
-        for base in [root.clone(), root.join(target)] {
-            for profile in ["debug", "release"] {
-                let built = plugin::built_libraries(&base.join(profile), target);
-                for (name, path) in plugin::LIBRARIES.iter().zip(built) {
-                    if *name == library {
-                        let _ = std::fs::remove_file(path);
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn environment() -> TestEnvironment {
@@ -252,15 +203,10 @@ fn set_signing_key(environment: &mut BuildEnvironment) {
 }
 
 #[test]
-fn default_build_derives_the_target_from_cargo() {
+fn default_build_runs_cargo_build_for_workshop() {
     let test_environment = environment();
     let environment = &test_environment.environment;
-    let triple = "x86_64-pc-windows-msvc";
-    test_environment.leave_plugins(triple);
-    let mut runner = FakeRunner::with_responses(vec![
-        success("cargo 1.89.0\nhost: x86_64-pc-windows-msvc\n"),
-        success(""),
-    ]);
+    let mut runner = FakeRunner::with_responses(vec![success("")]);
 
     build_workshop(
         &BuildRequest {
@@ -274,10 +220,7 @@ fn default_build_derives_the_target_from_cargo() {
 
     assert_eq!(
         runner.commands,
-        vec![
-            command(environment, "selected-cargo", &["-vV"], OutputMode::Capture),
-            cargo_build(environment, &["build", "-p", "workshop"]),
-        ]
+        vec![cargo_build(environment, &["build", "-p", "workshop"])]
     );
 }
 
@@ -286,7 +229,6 @@ fn explicit_linux_release_target_builds_the_selected_profile() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let triple = "aarch64-unknown-linux-gnu";
-    test_environment.leave_plugins(triple);
     let mut runner = FakeRunner::with_responses(vec![success("")]);
 
     build_workshop(

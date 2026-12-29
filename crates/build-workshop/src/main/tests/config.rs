@@ -37,7 +37,7 @@ fn each_platform_selects_its_installer_format_without_external_binaries() {
 }
 
 #[test]
-fn windows_installs_and_removes_exactly_the_shipped_libraries() {
+fn windows_installer_ships_no_separate_plugin_libraries() {
     let template = tauri_config("tauri.conf.json")["bundle"]["windows"]["nsis"]["template"]
         .as_str()
         .expect("NSIS template")
@@ -48,14 +48,12 @@ fn windows_installs_and_removes_exactly_the_shipped_libraries() {
             .join(template),
     )
     .expect("NSIS installer");
-    let libraries = plugin::library_names("x86_64-pc-windows-msvc");
     for prefix in [r#"File "/oname=plugins\"#, r#"Delete "$INSTDIR\plugins\"#] {
         let files: Vec<_> = installer
             .lines()
-            .filter_map(|line| line.trim().strip_prefix(prefix))
-            .map(|file| file.split_once('"').expect("quoted library path").0)
+            .filter(|line| line.trim().starts_with(prefix))
             .collect();
-        assert_eq!(files, libraries, "{prefix}");
+        assert!(files.is_empty(), "{prefix}: {files:?}");
     }
 }
 

@@ -25,10 +25,8 @@ on:
       - crates/workshop/desktop/*.plist
       - crates/workshop/desktop/tauri*.conf.json
       - crates/workshop/desktop/icons/**
-      - crates/workshop/plugin-std/**
-      - crates/workshop/plugin-bashkit/**
-      - crates/workshop/plugin-web/**
       - crates/workshop/server/Cargo.toml
+      - crates/workshop/tools/Cargo.toml
       - crates/workshop/package.json
       - crates/workshop/package-lock.json
 
@@ -147,8 +145,10 @@ jobs:
           echo "Execution SHA: $actual"
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        if: runner.environment == 'github-hosted'
 
       - name: Add the Rust target
+        if: runner.environment == 'github-hosted'
         run: rustup target add ${{ matrix.triple }}
 
       - name: Cache cargo
@@ -208,17 +208,13 @@ jobs:
           export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
           cargo workshop bundle --target ${{ matrix.triple }} --sign
 
-      # macOS and Linux expose their bundle trees to build-workshop.
-      # On Windows the Plugin libraries are inside the NSIS setup.
-      - name: Verify the Windows setup includes Workshop and its Plugins
+      - name: Verify the Windows setup includes Workshop
         if: matrix.platform == 'windows'
         shell: bash
         run: |
           set -euo pipefail
           listing=$(7z l target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe)
-          for file in runvil-workshop.exe plugin_std.dll plugin_bashkit.dll plugin_web.dll; do
-            grep -F "$file" <<< "$listing" || { echo "$listing"; echo "Missing $file in setup"; exit 1; }
-          done
+          grep -F "runvil-workshop.exe" <<< "$listing" || { echo "$listing"; echo "Missing runvil-workshop.exe in setup"; exit 1; }
 
       - name: Clean tree
         shell: bash

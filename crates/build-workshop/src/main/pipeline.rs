@@ -4,25 +4,16 @@ use std::ffi::OsString;
 use std::io;
 
 use super::args::valid_target_triple;
-use super::{
-    BuildEnvironment, BuildRequest, CommandRunner, CommandSpec, OutputMode, Profile, plugin,
-};
+use super::{BuildEnvironment, BuildRequest, CommandRunner, CommandSpec, OutputMode, Profile};
 
 pub(super) fn build_workshop(
     request: &BuildRequest,
     environment: &BuildEnvironment,
     runner: &mut impl CommandRunner,
 ) -> Result<(), String> {
-    let target = resolve_target(request.target.as_deref(), environment, runner)?;
     let build = cargo_build_command(environment, request);
     run_checked(runner, &build, "Workshop build")?;
-    let mut profile = environment.target_root.clone();
-    if request.target.is_some() {
-        profile.push(&target);
-    }
-    profile.push(request.profile.directory());
-    plugin::place(&plugin::built_libraries(&profile, &target), &profile)
-        .map_err(|reason| format!("cannot place Workshop's Plugins beside it: {reason}"))
+    Ok(())
 }
 
 pub(super) fn resolve_target(

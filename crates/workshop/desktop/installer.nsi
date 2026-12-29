@@ -57,18 +57,6 @@ ${StrLoc}
 !define UNINSTALLERHEADERIMAGE "{{uninstaller_header_image}}"
 !define MAINBINARYNAME "{{main_binary_name}}"
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
-; The libraries of the std, bashkit, and web Plugins.
-; Cargo writes each to `deps` beside the main executable whenever it
-; builds Workshop, so its path is the main executable's with the file
-; name replaced.
-!searchreplace STDPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_std.dll"
-!searchreplace BASHKITPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_bashkit.dll"
-!searchreplace WEBPLUGINSRCPATH "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" "deps\plugin_web.dll"
-; A main executable under another name would leave the path unchanged, and
-; the setup would install the executable as each Plugin.
-!if "${STDPLUGINSRCPATH}" == "${MAINBINARYSRCPATH}"
-  !error "cannot find the Plugins' libraries: ${MAINBINARYSRCPATH} does not end in ${MAINBINARYNAME}.exe"
-!endif
 !define BUNDLEID "{{bundle_id}}"
 !define COPYRIGHT "{{copyright}}"
 !define OUTFILE "{{out_file}}"
@@ -676,12 +664,6 @@ Section "Runvil Workshop"
  ; Copy main executable
  File "${MAINBINARYSRCPATH}"
 
- ; Workshop loads the three library Plugins beside its executable.
- CreateDirectory "$INSTDIR\plugins"
- File "/oname=plugins\plugin_std.dll" "${STDPLUGINSRCPATH}"
- File "/oname=plugins\plugin_bashkit.dll" "${BASHKITPLUGINSRCPATH}"
- File "/oname=plugins\plugin_web.dll" "${WEBPLUGINSRCPATH}"
-
  ; Copy resources
  {{#each resources_dirs}}
  CreateDirectory "$INSTDIR\\{{this}}"
@@ -814,13 +796,6 @@ Section Uninstall
 
  ; Delete the main executable
  Delete "$INSTDIR\${MAINBINARYNAME}.exe"
-
- ; Delete the Plugins' libraries, and the Plugin directory unless a
- ; library the installer did not put there is left in it
- Delete "$INSTDIR\plugins\plugin_std.dll"
- Delete "$INSTDIR\plugins\plugin_bashkit.dll"
- Delete "$INSTDIR\plugins\plugin_web.dll"
- RMDir "$INSTDIR\plugins"
 
  ; Delete resources
  {{#each resources}}

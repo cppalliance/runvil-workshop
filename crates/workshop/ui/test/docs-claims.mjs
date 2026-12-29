@@ -108,9 +108,6 @@ test("rulebooks use Engine, Harness, Host, and Plugin as the root AGENTS.md defi
 // Check the shipped tool Packs, their loader and the chat turn loop.
 // Match comments only so a local variable can keep its name.
 const PLUGIN_DOC_DIRS = [
-  "crates/workshop/plugin-std",
-  "crates/workshop/plugin-bashkit",
-  "crates/workshop/plugin-web",
   "crates/workshop/tools",
   "crates/workshop/turn",
 ];

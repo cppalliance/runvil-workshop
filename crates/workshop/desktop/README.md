@@ -12,29 +12,21 @@ This crate is the Workshop desktop app, `runvil-workshop`: a Tauri window around
 
 ## Plugins
 
-Each new chat loads the library Plugins in the configured directory. The directory is named `plugins` and ships with Workshop itself, so whatever replaces Workshop replaces its Plugins too:
+Workshop statically links the five first-party Plugins from [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) (pinned by commit in the root `Cargo.toml`):
 
-- Windows: beside `runvil-workshop.exe`.
-- macOS: inside the bundle, at `Runvil.app/Contents/Resources/plugins`.
-- Linux: inside the AppImage, at `usr/lib/runvil/plugins`.
+- `bashkit`: virtual bash shell (`Shell`).
+- `mcp`: configured MCP servers.
+- `std`: file tools (`Read`, `ListDir`, `Grep`, `Write`, `StrReplace`, `Delete`).
+- `terminal`: sandboxed native terminal (`exec_command`, `write_stdin`).
+- `web`: web fetch and search (`web_fetch`, `web_search`).
 
-`[agents] plugins` in `workshop.toml` names another directory instead.
+`[agents] plugins` in `workshop.toml` may optionally name a directory of additional dynamic-library Plugins to load alongside the linked ones.
 
-Each installer puts three libraries there, built from [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) and pinned by commit in the root `Cargo.toml`:
-
-- The std Plugin, which holds the file tools: `plugin_std.dll`, `libplugin_std.dylib`, or `libplugin_std.so`.
-- The bashkit Plugin, which holds the shell: `plugin_bashkit.dll`, `libplugin_bashkit.dylib`, or `libplugin_bashkit.so`.
-- The web Plugin, which holds the web tools: `plugin_web.dll`, `libplugin_web.dylib`, or `libplugin_web.so`.
-
-If a library fails to load, Workshop reports the failure when preparing chat tools.
-
-`runvil-workshop --plugins` prints each loaded library Plugin's name and version and exits. It reports library load failures on stderr. The mcp Plugin is compiled into Workshop, so the list covers only the three dynamic libraries in a standard install.
+`runvil-workshop --plugins` prints each loaded Plugin's name and version and exits. It reports any optional library load failures on stderr.
 
 ## Updates
 
 Workshop checks for an update a few seconds after it starts and from Help, About, through the Tauri updater and the `latest.json` on the `workshop-latest` release, whose files are signed. On macOS and Linux it replaces its own `.app` or AppImage. On Windows it runs the new setup.
-
-An update replaces the Plugin directory with Workshop on every platform, because the directory sits inside what the updater replaces: the `.app`, the AppImage, or the files the Windows setup installs. A Plugin loads only in a Workshop that speaks its exact contract version, so the two must change together.
 
 ## Building
 

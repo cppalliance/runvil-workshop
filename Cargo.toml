@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
+members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents"]
 # crates/workshop is a manifestless container holding Workshop's crates.
 # Cargo prunes excluded subtrees from member globs, so a "crates/workshop/*"
 # glob beside the exclude below would match nothing; the container crates
@@ -10,7 +10,7 @@ exclude = ["crates/workshop"]
 # the server it embeds, and the server's facade: the rest compile on a
 # fresh macOS or Linux clone with no Node install and no Tauri system
 # packages. The desktop app is an explicit choice: `cargo build -p workshop`.
-default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents", "crates/workshop/plugin-std", "crates/workshop/plugin-bashkit", "crates/workshop/plugin-web"]
+default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents"]
 
 [workspace.package]
 version = "0.3.1"
@@ -31,29 +31,13 @@ base64 = "0.22"
 # The library wrappers and the linked MCP Plugin use the same SDK as the
 # loader. Its `runvil-plugin-sys` sets `links`, so Cargo checks the pin.
 runvil-plugin-sdk = { version = "0.16.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba" }
-# workshop-tools supplies the entry point for the linked MCP client and links
-# the lexical, rag, terminal, and urls Plugins statically.
-plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-lexical-plugin = { package = "plugin-lexical", version = "0.3.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-rag-plugin = { package = "plugin-rag", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-terminal-plugin = { package = "plugin-terminal", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-urls-plugin = { package = "plugin-urls", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-# The std Plugin, pinned to the same Core commit as the rest of the graph.
-# default-features off drops its own export of `runvil_plugin`, which
-# `workshop-plugin-std` makes instead.
-# The key is `std-plugin` because that crate's own library is named
-# `plugin_std`, the name of the file Workshop ships.
-std-plugin = { package = "plugin-std", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-# The bashkit Plugin, pinned to the same Core commit. default-features off
-# drops its own export of `runvil_plugin`, which `workshop-plugin-bashkit`
-# makes instead. The key is `bashkit-plugin` for the reason std's is
-# `std-plugin`: the crate's own library has the name of the file Workshop
-# ships, `plugin_bashkit`.
+# All five first-party Plugins from runvil-core are linked statically into
+# `workshop-tools` with `default-features = false` (dropping their cdylib
+# `runvil_plugin` exports).
 bashkit-plugin = { package = "plugin-bashkit", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
-# The web Plugin, pinned to the same Core commit. default-features off drops
-# its own export of `runvil_plugin`, which `workshop-plugin-web` makes
-# instead. The key is `web-plugin` for the reason std's is `std-plugin`: the
-# crate's own library has the name of the file Workshop ships, `plugin_web`.
+plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
+std-plugin = { package = "plugin-std", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
+terminal-plugin = { package = "plugin-terminal", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
 web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "a98ed6a8ea777f40a851471490018a5a6a0d6eba", default-features = false }
 workshop-server = { path = "crates/workshop/server" }
 workshop-server-api = { path = "crates/workshop/server-api" }
@@ -67,9 +51,6 @@ workshop-registry = { path = "crates/workshop/registry" }
 workshop-workspace = { path = "crates/workshop/workspace" }
 workshop-agents = { path = "crates/workshop/agents" }
 workshop-user-state = { path = "crates/workshop/user-state" }
-workshop-plugin-std = { path = "crates/workshop/plugin-std" }
-workshop-plugin-bashkit = { path = "crates/workshop/plugin-bashkit" }
-workshop-plugin-web = { path = "crates/workshop/plugin-web" }
 # default-features off: build-xtask's doctest scan reads only the core
 # event stream, never the `html` renderer or the `getopts` binary.
 pulldown-cmark = { version = "0.12", default-features = false }

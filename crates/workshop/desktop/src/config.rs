@@ -1,22 +1,17 @@
-//! The desktop app's workshop-server configuration: `workshop.toml` discovery,
-//! the forced ephemeral loopback bind, and the installation's Plugin
-//! directory.
+//! The desktop app's workshop-server configuration: `workshop.toml` discovery
+//! and the forced ephemeral loopback bind.
 //!
 //! The desktop app runs the workshop server in-process, so the listener
 //! settings are the desktop app's own: the bind is always `127.0.0.1:0` (an
 //! OS-assigned port - a fixed port is a conflict class the
 //! single-instance handoff cannot close). A discovered `workshop.toml`
-//! supplies the state directory and agent settings. Both startup and the
-//! Plugin listing use the installation's Plugins unless the file overrides
-//! that directory.
+//! supplies the state directory and agent settings.
 
 use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use workshop_server_api::{AgentsConfig, Config, ServerConfig};
-
-use crate::plugin::installed_plugin_dir;
 
 /// Canonical file name searched for at each candidate location.
 const CONFIG_FILE_NAME: &str = "workshop.toml";
@@ -41,9 +36,7 @@ pub(crate) fn load() -> anyhow::Result<Config> {
         .parent()
         .context("the executable has no parent directory")?;
     let cwd = env::current_dir().context("locate the current directory")?;
-    let mut config = load_in(exe_dir, &cwd, env::home_dir().as_deref())?;
-    name_plugin_dir(&mut config, installed_plugin_dir(&exe));
-    Ok(config)
+    load_in(exe_dir, &cwd, env::home_dir().as_deref())
 }
 
 /// The testable core of [`load`], with the three base directories
@@ -63,14 +56,6 @@ fn load_in(exe_dir: &Path, cwd: &Path, home: Option<&Path>) -> anyhow::Result<Co
         },
         agents: AgentsConfig::default(),
     })
-}
-
-/// Gives `config` the installation's Plugin directory, `installed`, unless
-/// it names one of its own.
-fn name_plugin_dir(config: &mut Config, installed: Option<PathBuf>) {
-    if config.agents.plugins.is_none() {
-        config.agents.plugins = installed;
-    }
 }
 
 /// Builds the candidate list in search order from the three base
@@ -196,26 +181,6 @@ mod tests {
         assert_eq!(config.agents, AgentsConfig::default());
         assert_eq!(config.server.bind, DESKTOP_BIND);
         assert_eq!(config.server.state_dir, profile_dir(&home));
-    }
-
-    #[test]
-    fn a_config_that_names_no_plugin_directory_gets_the_installations() {
-        let (_temp, exe, cwd, home) = roots();
-        let installed = exe.join("plugins");
-        let mut config = load_in(&exe, &cwd, Some(&home)).expect("the default config");
-        assert_eq!(config.agents.plugins, None);
-        name_plugin_dir(&mut config, Some(installed.clone()));
-        assert_eq!(config.agents.plugins, Some(installed.clone()));
-
-        std::fs::write(exe.join(CONFIG_FILE_NAME), "[agents]\nplugins = \"mine\"\n")
-            .expect("write fixture");
-        let mut config = load_in(&exe, &cwd, Some(&home)).expect("the discovered file loads");
-        name_plugin_dir(&mut config, Some(installed));
-        assert_eq!(
-            config.agents.plugins,
-            Some(PathBuf::from("mine")),
-            "a Plugin directory the file names is kept"
-        );
     }
 
     #[test]

@@ -7,24 +7,20 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-lexical-plugin.workspace = true
+bashkit-plugin.workspace = true
 plugin-mcp.workspace = true
-rag-plugin.workspace = true
 runvil-host.workspace = true
 runvil-plugin-sdk.workspace = true
 runvil-types.workspace = true
 serde_json.workspace = true
+std-plugin.workspace = true
 terminal-plugin.workspace = true
 tokio.workspace = true
-urls-plugin.workspace = true
+web-plugin.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
 tempfile.workspace = true
-# Cargo builds the same dynamic libraries the server ships beside the tests.
-workshop-plugin-std.workspace = true
-workshop-plugin-bashkit.workspace = true
-workshop-plugin-web.workspace = true
 
 [lints]
 workspace = true

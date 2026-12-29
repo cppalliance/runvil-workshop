@@ -12,10 +12,8 @@
     reason = "test helpers fail by panicking with the invariant named"
 )]
 
-use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::{Duration, SystemTime};
+use std::path::Path;
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::{StatusCode, header};
@@ -33,78 +31,6 @@ use workshop_server::{AgentsConfig, AppState, Config, ServerConfig, ServerHandle
 /// How long one frame read may take before the test fails: generous enough
 /// for a slow CI runner, far below any test's own deadline.
 pub(crate) const RECV_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The three native tool libraries shipped with chat.
-const PLUGIN_LIBRARIES: [&str; 3] = ["plugin_std", "plugin_bashkit", "plugin_web"];
-
-/// A Plugin directory that holds the library of each Plugin Workshop
-/// ships and nothing else, for a server whose agents declare `std`,
-/// `bash`, or `web`, as the built-in chat agent does.
-///
-/// Cargo builds each library beside this test executable, because the
-/// server depends on `workshop-plugin-std`, `workshop-plugin-bashkit`,
-/// and `workshop-plugin-web`. That directory holds other libraries too,
-/// so the Plugin directory is one beside it, with a hard link to each
-/// library. Every test of a build shares it: a server may keep a library
-/// loaded until its test's process exits, and Windows cannot remove a
-/// loaded library, so a copy for each test would be left behind in the
-/// temporary directory.
-pub(crate) fn plugin_dir() -> PathBuf {
-    /// The directory, made once for each test process.
-    static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
-    DIRECTORY.get_or_init(make_plugin_dir).clone()
-}
-
-/// Makes the directory [`plugin_dir`] returns, with the links in it.
-fn make_plugin_dir() -> PathBuf {
-    let exe = std::env::current_exe().expect("the test executable has a path");
-    let beside = exe.parent().expect("the test executable has a directory");
-    let directory = beside.join("workshop-server-chat-plugins");
-    std::fs::create_dir_all(&directory).expect("the Plugin directory is made");
-    for library in PLUGIN_LIBRARIES {
-        let file = format!("{DLL_PREFIX}{library}{DLL_SUFFIX}");
-        link_into(&directory, &beside.join(&file), &file);
-    }
-    directory
-}
-
-/// Links the library `built` into `directory` under the name `file`,
-/// unless a link to it is there already.
-fn link_into(directory: &Path, built: &Path, file: &str) {
-    let link = directory.join(file);
-    if !is_link_to(&link, built) {
-        // A link an earlier build left names that build's library. Each
-        // test is its own process, and another may read the directory at
-        // any moment. So the new link is made under a name of this
-        // process, which the loader skips for its extension, and renamed
-        // over the old one: the directory is never without the library.
-        let staged = directory.join(format!("{file}.{}.tmp", std::process::id()));
-        let _ = std::fs::remove_file(&staged);
-        let placed =
-            std::fs::hard_link(built, &staged).and_then(|()| std::fs::rename(&staged, &link));
-        if let Err(error) = placed {
-            let _ = std::fs::remove_file(&staged);
-            // Another process may have placed the link first, and Windows
-            // does not replace a library that a process has loaded.
-            assert!(
-                is_link_to(&link, built),
-                "cannot link {} to {}: {error}",
-                link.display(),
-                built.display()
-            );
-        }
-    }
-}
-
-/// Whether `link` and `built` have one length and one modification time,
-/// as two names of one file do.
-fn is_link_to(link: &Path, built: &Path) -> bool {
-    let stamp = |path: &Path| -> Option<(u64, SystemTime)> {
-        let metadata = std::fs::metadata(path).ok()?;
-        Some((metadata.len(), metadata.modified().ok()?))
-    };
-    stamp(link).is_some_and(|linked| Some(linked) == stamp(built))
-}
 
 /// A workshop server spawned in-process for one test, anchoring its state
 /// in a tempdir that lives as long as the fixture.
@@ -214,11 +140,9 @@ pub(crate) async fn serve_router(state: &AppState) -> String {
     format!("ws://{addr}")
 }
 
-/// Chat tests use the same three native Plugins as the desktop program.
+/// Chat tests use the same statically linked Plugins as the desktop program.
 pub(crate) fn chat_config(state_dir: &Path) -> Config {
-    let mut config = test_config(state_dir);
-    config.agents.plugins = Some(plugin_dir());
-    config
+    test_config(state_dir)
 }
 
 pub(crate) const PROVIDER_KEY: &str = "mock-direct-key";

@@ -27,7 +27,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::agents::{answer, collect_turn, delta_text};
-use crate::common::{PROVIDER_KEY, plugin_dir};
+use crate::common::PROVIDER_KEY;
 use crate::live::{launch_chat, local_provider};
 
 pub(crate) const STEP: Duration = Duration::from_secs(120);
@@ -129,18 +129,9 @@ pub(crate) fn own_session(folder: &Path, provider: &str, command: &[&str]) -> Ow
 /// A new folder for the Workshop program to start in. The program reads
 /// the first `workshop.toml` it finds, beside itself and then in the
 /// folder it starts in, and keeps its state beside that file.
-/// [`workshop_program`] refuses a program with a file beside it, so the
-/// program reads this one to locate the test Plugin directory.
 pub(crate) fn settings_folder() -> tempfile::TempDir {
     let folder = tempfile::TempDir::new().expect("tempdir");
-    std::fs::write(
-        folder.path().join("workshop.toml"),
-        format!(
-            "[agents]\nplugins = {:?}\n",
-            plugin_dir().display().to_string()
-        ),
-    )
-    .expect("the settings file writes");
+    std::fs::write(folder.path().join("workshop.toml"), "").expect("the settings file writes");
     folder
 }
 

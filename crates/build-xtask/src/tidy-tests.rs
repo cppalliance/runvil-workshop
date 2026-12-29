@@ -43,7 +43,7 @@ fn a_tiered_crate_whose_manifest_is_missing_is_reported_not_skipped() {
     let root = tempfile::TempDir::new().expect("tempdir");
     std::fs::create_dir_all(root.path().join("crates")).expect("the crates directory creates");
     let violations = tier_dependency_violations(root.path());
-    let tiered = packages(&[VOCABULARY, PLUGINS, SERVICES, FEATURES, SERVER]);
+    let tiered = packages(&[VOCABULARY, SERVICES, FEATURES, SERVER]);
     assert_eq!(
         violations.len(),
         tiered.len(),
@@ -269,48 +269,7 @@ fn tier_table_grants_each_tier_only_lower_tiers() {
     );
     assert_eq!(
         allowed_dependencies("workshop-server"),
-        Some(packages(&[VOCABULARY, SERVICES, FEATURES, PLUGINS]))
+        Some(packages(&[VOCABULARY, SERVICES, FEATURES]))
     );
-    for plugin in [
-        "workshop-plugin-std",
-        "workshop-plugin-bashkit",
-        "workshop-plugin-web",
-    ] {
-        assert_eq!(
-            allowed_dependencies(plugin),
-            Some(Vec::new()),
-            "a library Plugin names no workshop crate"
-        );
-    }
     assert_eq!(allowed_dependencies("outside"), None);
-}
-
-#[test]
-fn only_tools_tests_may_load_library_plugins_outside_the_server() {
-    let manifest = toml::from_str(
-        "[dev-dependencies]\n\
-         workshop-plugin-web.workspace = true\n\
-         workshop-plugin-std.workspace = true\n\
-         workshop-turn.workspace = true\n\
-         [build-dependencies]\n\
-         workshop-plugin-bashkit.workspace = true\n\
-         [target.'cfg(windows)'.dependencies]\n\
-         web = { package = \"workshop-plugin-web\", path = \"../plugin-web\" }\n",
-    )
-    .expect("fixture manifest");
-    let mut checked = tier_checked_dependencies("workshop-tools", &manifest);
-    checked.sort();
-    assert_eq!(
-        checked,
-        [
-            "workshop-plugin-bashkit",
-            "workshop-plugin-web",
-            "workshop-turn"
-        ]
-    );
-    assert!(
-        tier_checked_dependencies("workshop-turn", &manifest)
-            .iter()
-            .any(|dep| dep == "workshop-plugin-std")
-    );
 }

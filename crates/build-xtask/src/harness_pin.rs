@@ -23,14 +23,11 @@ const AGENT_REPOSITORY: &str = "https://github.com/cppalliance/runvil-core";
 
 /// The native client, conversation context, speech facade, Plugin loader,
 /// prompt parser, shared types, Plugin SDK, and first-party Plugins.
-const AGENT_PUBLIC: [&str; 14] = [
+const AGENT_PUBLIC: [&str; 11] = [
     "plugin-bashkit",
-    "plugin-lexical",
     "plugin-mcp-client",
-    "plugin-rag",
     "plugin-std",
     "plugin-terminal",
-    "plugin-urls",
     "plugin-web",
     "runvil-context",
     "runvil-host",

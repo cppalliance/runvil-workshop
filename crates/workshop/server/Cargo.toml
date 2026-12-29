@@ -19,18 +19,6 @@ runvil-speech.workspace = true
 runvil-types.workspace = true
 workshop-tools.workspace = true
 workshop-turn.workspace = true
-# The std Plugin's dynamic library, which holds the file-tool Pack
-# `runvil/std`. Nothing here links it in or calls it: the dependency makes
-# Cargo build the library with every build of the server, into `deps`
-# beside the test executables, and the server loads it from its Plugin
-# directory like any other library Plugin.
-workshop-plugin-std.workspace = true
-# The bashkit Plugin's dynamic library, which holds the shell Pack
-# `runvil/bash`. Like std's, it is here only so that Cargo builds it.
-workshop-plugin-bashkit.workspace = true
-# The web Plugin's dynamic library, which holds the web Pack
-# `runvil/web`. Like std's, it is here only so that Cargo builds it.
-workshop-plugin-web.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true

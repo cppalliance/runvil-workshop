@@ -537,12 +537,12 @@ jobs:
       - name: Build Workshop and its Plugins
         run: cargo workshop
 
-      - name: Verify Workshop loads all three library Plugins
+      - name: Verify Workshop loads all five statically linked Plugins
         shell: bash
         run: |
           set -euo pipefail
           target/debug/runvil-workshop --plugins | tee "$RUNNER_TEMP/plugins.txt"
-          awk '{print $1}' "$RUNNER_TEMP/plugins.txt" | LC_ALL=C sort | diff -u <(printf '%s\n' bashkit std web) -
+          awk '{print $1}' "$RUNNER_TEMP/plugins.txt" | LC_ALL=C sort | diff -u <(printf '%s\n' bashkit mcp std terminal web) -
 
       - name: Exercise direct inference in the desktop program and window
         env:

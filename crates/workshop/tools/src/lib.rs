@@ -2,18 +2,21 @@
 //!
 //! ## Invariants
 //!
-//! - Tier: domain service. Tests load the same library Plugins as the server.
+//! - Tier: domain service. All five first-party Plugins link statically and
+//!   load for every conversation; an optional Plugin directory adds user
+//!   libraries on top.
 //! - Each Pack keeps its run, attachment and library alive through the loader's
 //!   handles. Workshop calls tools directly and leaves Pack preludes unopened.
 //! - A render publishes the model's definitions and call routes together.
 //!   A new wire name preserves the original tool's file permissions.
 //! - File-changing calls run exclusively. Other calls share read access.
-//! - Only the shipped web Plugin receives the optional search resource.
+//! - Only the statically linked web Plugin receives the optional search
+//!   resource.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
-use std::ffi::OsStr;
 use std::fmt;
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -21,17 +24,78 @@ use runvil_host::client::WebSearchResource;
 use runvil_host::plugin::{Pack, RenderContext, ToolContext, ToolFiles};
 use runvil_host::plugins::{load_plugin, load_plugin_dir, load_plugin_with};
 use runvil_host::vfs::{Access, Origin, VfsError, VfsOp, VfsOutcome, VfsRef};
-use runvil_host::{HostResources, Plugin, PluginSource, provide_web_search};
+use runvil_host::{HostResources, Plugin, PluginSet, provide_web_search};
 use runvil_types::{
-    BoxFuture, ModelDescriptor, PackId, ToolCall, ToolCallOrigin, ToolCaller, ToolDescriptor,
-    ToolExecutor, ToolId, ToolOffer, ToolOutput, ToolOutputTrust, ToolReply, is_reserved_pack_id,
-    validate_tool_schema,
+    BoxFuture, ErrorFact, ModelDescriptor, PackId, ToolCall, ToolCallOrigin, ToolCaller,
+    ToolDescriptor, ToolExecutor, ToolId, ToolOffer, ToolOutput, ToolOutputTrust, ToolReply,
+    is_reserved_pack_id, validate_tool_schema,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, RwLock};
 
 const ENTRY: &str = "workshop";
 type Search = Box<dyn Fn() -> Option<WebSearchResource> + Send + Sync>;
+
+/// What Workshop's statically linked Plugins and any optional library Plugin
+/// directory do when loaded.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PluginListing {
+    /// Each Plugin that loads, as its name, a space, and its version.
+    pub loaded: Vec<String>,
+    /// Each library that does not load, as its path and the reason.
+    pub failed: Vec<String>,
+}
+
+/// Lists all five statically linked Plugins, plus any library Plugins in
+/// `directory` when supplied, then unloads them.
+///
+/// The desktop app prints this listing for `runvil-workshop --plugins`.
+///
+/// # Errors
+/// Returns the I/O error when `directory` is supplied and cannot be read.
+pub fn list_plugins(directory: Option<&Path>) -> io::Result<PluginListing> {
+    if let Some(dir) = directory {
+        let _ = fs::read_dir(dir)?;
+    }
+    let mut builder = PluginSet::builder()
+        .with_plugin(runvil_plugin_sdk::entry::<bashkit_plugin::Bashkit>)
+        .with_plugin(runvil_plugin_sdk::entry::<plugin_mcp::Mcp>)
+        .with_plugin(runvil_plugin_sdk::entry::<std_plugin::Std>)
+        .with_plugin(runvil_plugin_sdk::entry::<terminal_plugin::Terminal>)
+        .with_plugin(runvil_plugin_sdk::entry::<web_plugin::Web>);
+    if let Some(dir) = directory {
+        builder = builder.with_plugin_dir(dir);
+    }
+    let (_, reports) = builder.build();
+    let mut loaded = Vec::new();
+    let mut failed = Vec::new();
+    for report in &reports {
+        if let Some(failure) = report.failures().iter().find(|failure| {
+            failure
+                .facts
+                .get(&ErrorFact::Reason)
+                .and_then(Value::as_str)
+                == Some("directory")
+        }) {
+            return Err(io::Error::other(failure.to_string()));
+        }
+        loaded.extend(
+            report
+                .plugins()
+                .iter()
+                .map(|plugin| format!("{} {}", plugin.name(), plugin.version())),
+        );
+        failed.extend(report.failures().iter().map(|failure| {
+            let path = failure
+                .facts
+                .get(&ErrorFact::Path)
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            format!("{path}: {failure}")
+        }));
+    }
+    Ok(PluginListing { loaded, failed })
+}
 
 /// The Plugins, file mounts and model-facing tools for one conversation.
 pub struct Tools {
@@ -52,12 +116,13 @@ impl fmt::Debug for Tools {
 }
 
 impl Tools {
-    /// Loads the statically linked Plugins (lexical, rag, terminal, urls, and
-    /// MCP when `mcp_servers` is non-empty) plus the libraries in `plugin_dir`.
+    /// Loads all five statically linked Plugins (bashkit, mcp, std, terminal,
+    /// and web) plus any extra libraries in `plugin_dir`.
     /// A missing directory adds no library Plugins.
     ///
-    /// The directory must be trusted: opening a library executes native code.
-    /// Only the shipped web library receives the optional search resource.
+    /// Any directory supplied must be trusted: opening a library executes
+    /// native code. Only the statically linked web Plugin receives the
+    /// optional search resource.
     ///
     /// # Errors
     /// Returns a configuration, load or Pack creation error, including a
@@ -82,7 +147,6 @@ impl Tools {
         files: VfsRef,
         search: impl Fn() -> Option<WebSearchResource> + Send + Sync + 'static,
     ) -> Result<Self, String> {
-        let mut web_search: Option<Search> = Some(Box::new(search));
         let mut tools = Self {
             packs: BTreeMap::new(),
             files,
@@ -93,27 +157,31 @@ impl Tools {
             return Err("mcpServers must be an object".into());
         };
         for entry in [
-            runvil_plugin_sdk::entry::<lexical_plugin::Lexical>,
-            runvil_plugin_sdk::entry::<rag_plugin::Rag>,
+            runvil_plugin_sdk::entry::<bashkit_plugin::Bashkit>,
+            runvil_plugin_sdk::entry::<std_plugin::Std>,
             runvil_plugin_sdk::entry::<terminal_plugin::Terminal>,
-            runvil_plugin_sdk::entry::<urls_plugin::Urls>,
         ] {
             let plugin = load_plugin(entry).map_err(|error| error.to_string())?;
-            tools.attach(&plugin, &mut None, None)?;
+            tools.attach(&plugin, None, None)?;
         }
+        let web =
+            load_plugin(runvil_plugin_sdk::entry::<web_plugin::Web>).map_err(|e| e.to_string())?;
+        tools.attach(&web, Some(Box::new(search)), None)?;
+
+        let mut mcp_resources = HostResources::new();
         if !servers.is_empty() {
-            let mut mcp_resources = HostResources::new();
             mcp_resources
                 .provide("runvil/mcp", move || Some(json!({"servers": servers})))
                 .map_err(|error| error.to_string())?;
-            let mcp = load_plugin_with(runvil_plugin_sdk::entry::<plugin_mcp::Mcp>, &mcp_resources)
-                .map_err(|error| error.to_string())?;
-            tools.attach(&mcp, &mut None, Some(mcp_resources))?;
         }
+        let mcp = load_plugin_with(runvil_plugin_sdk::entry::<plugin_mcp::Mcp>, &mcp_resources)
+            .map_err(|error| error.to_string())?;
+        tools.attach(&mcp, None, Some(mcp_resources))?;
+
         if let Some(dir) = plugin_dir.filter(|dir| dir.try_exists().unwrap_or(true)) {
             for loaded in load_plugin_dir(dir) {
                 let plugin = loaded.map_err(|error| error.to_string())?;
-                tools.attach(&plugin, &mut web_search, None)?;
+                tools.attach(&plugin, None, None)?;
             }
         }
         Ok(tools)
@@ -122,13 +190,11 @@ impl Tools {
     fn attach(
         &mut self,
         plugin: &Arc<Plugin>,
-        search: &mut Option<Search>,
+        search: Option<Search>,
         base_resources: Option<HostResources>,
     ) -> Result<(), String> {
         let mut resources = base_resources.unwrap_or_default();
-        if shipped_web(plugin)
-            && let Some(search) = search.take()
-        {
+        if let Some(search) = search {
             provide_web_search(&mut resources, search).map_err(|error| error.to_string())?;
         }
         let run = plugin
@@ -266,15 +332,6 @@ impl Tools {
             .await
             .map_err(|error| error.prose)
     }
-}
-
-fn shipped_web(plugin: &Plugin) -> bool {
-    let file = format!("{DLL_PREFIX}plugin_web{DLL_SUFFIX}");
-    plugin.name() == "web"
-        && matches!(plugin.packs(), [pack] if pack.fqn.as_ref() == "runvil/web")
-        && matches!(plugin.source(), PluginSource::Library(path)
-            if path.file_name() == Some(OsStr::new(&file))
-                && path.symlink_metadata().is_ok_and(|m| m.is_file()))
 }
 
 struct Catalog {
@@ -478,14 +535,7 @@ mod tests {
         let files = VfsRef::new(MemoryBackend::new());
         let mut tools = Tools::new(None, json!({}), files, None).unwrap();
         let plugin = runvil_host::plugins::load_plugin(sdk::entry::<Dual>).unwrap();
-        let search = WebSearchResource::brave(runvil_types::SecretString::new("fixture").unwrap());
-        tools
-            .attach(
-                &plugin,
-                &mut Some(Box::new(move || Some(search.clone()))),
-                None,
-            )
-            .unwrap();
+        tools.attach(&plugin, None, None).unwrap();
         tools
     }
 
@@ -507,7 +557,7 @@ mod tests {
         assert!(tools.call(&model("second"), &call).await.is_error);
         let second = model("second");
         let definitions = tools.render(&second).await.unwrap();
-        assert_eq!(definitions[0].name, "second");
+        assert!(definitions.iter().any(|tool| tool.name == "second"));
         assert!(tools.render(&model("dual_wait")).await.is_err());
         assert_eq!(tools.render(&second).await.unwrap(), definitions);
     }

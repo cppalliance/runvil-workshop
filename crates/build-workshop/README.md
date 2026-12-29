@@ -4,22 +4,22 @@ This crate is `cargo workshop`, the one build path for Workshop. It builds Works
 
 ## Modes
 
-- `cargo workshop [--release] [--target <triple>]` builds Workshop with Cargo and copies the three library Plugins into `plugins` beside the executable.
+- `cargo workshop [--release] [--target <triple>]` builds Workshop with Cargo.
 - `cargo workshop bundle [--target <triple>] [--sign]` builds one platform's bundle in release with the Tauri CLI and prints the bundle's directory.
 
 `cargo workshop --help` prints the full usage.
 
-## The Plugins Workshop ships
+## Statically linked Plugins
 
-Three library Plugins ship with Workshop, built from [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) and pinned by commit in the root `Cargo.toml`:
+Workshop links the five first-party Plugins from [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) statically into the binary (pinned by commit in the root `Cargo.toml`):
 
-- The std Plugin holds the file tools. Its library is `plugin_std.dll`, `libplugin_std.so`, or `libplugin_std.dylib`.
-- The bashkit Plugin holds the shell. Its library is `plugin_bashkit.dll`, `libplugin_bashkit.so`, or `libplugin_bashkit.dylib`.
-- The web Plugin holds the web tools. Its library is `plugin_web.dll`, `libplugin_web.so`, or `libplugin_web.dylib`.
+- The std Plugin holds the file tools.
+- The bashkit Plugin holds the virtual bash shell.
+- The terminal Plugin holds the sandboxed native terminal.
+- The web Plugin holds the web fetch and search tools.
+- The mcp Plugin connects to configured MCP servers.
 
-The Workshop server depends on `workshop-plugin-std`, `workshop-plugin-bashkit`, and `workshop-plugin-web`, so Cargo writes all three libraries to `deps` in the profile's directory. Both modes take the libraries from there. Plain `cargo run -p workshop` skips the copy step. Run `cargo workshop` before the first launch and after a library or contract change. Check the loaded libraries with `target/debug/runvil-workshop --plugins`.
-
-`LIBRARIES` in `src/main/plugin.rs` names the libraries. The Windows installer and the install tests in `cppalliance/runvil` use the same names. On macOS and Linux the build checks the files Tauri copied into Workshop's bundle, so an incomplete bundle fails the build.
+Check the loaded Plugins with `target/debug/runvil-workshop --plugins`.
 
 ## Building a bundle
 
@@ -31,9 +31,9 @@ npm ci --prefix crates/workshop
 
 The bundle lands in Tauri's bundle directory for the platform, `target/<triple>/release/bundle/<nsis|macos|appimage>/`. The build clears that directory first, so it holds one build's files, and prints it last as `bundle: <path>`:
 
-- Windows, `bundle/nsis/`: Tauri builds `Runvil_<version>_x64-setup.exe` from `crates/workshop/desktop/installer.nsi`. The setup installs `plugins\plugin_std.dll`, `plugins\plugin_bashkit.dll`, and `plugins\plugin_web.dll` beside Workshop. The setup is Workshop's updater file, so `--sign` adds only its `.sig`.
-- macOS, `bundle/macos/`: `Runvil.app`, with the libraries in `Contents/Resources/plugins`. `--sign` adds the updater file `Runvil.app.tar.gz` and `Runvil.app.tar.gz.sig`.
-- Linux, `bundle/appimage/`: `Runvil_<version>_<amd64|aarch64>.AppImage`, with the libraries in `usr/lib/runvil/plugins`, beside `Runvil.AppDir`, the tree Tauri built it from. The AppImage is Workshop's updater file, so `--sign` adds only its `.sig`.
+- Windows, `bundle/nsis/`: Tauri builds `Runvil_<version>_x64-setup.exe` from `crates/workshop/desktop/installer.nsi`. The setup is Workshop's updater file, so `--sign` adds only its `.sig`.
+- macOS, `bundle/macos/`: `Runvil.app`. `--sign` adds the updater file `Runvil.app.tar.gz` and `Runvil.app.tar.gz.sig`.
+- Linux, `bundle/appimage/`: `Runvil_<version>_<amd64|aarch64>.AppImage`, beside `Runvil.AppDir`, the tree Tauri built it from. The AppImage is Workshop's updater file, so `--sign` adds only its `.sig`.
 
 Linux also needs Tauri's build packages, the GStreamer plugins the AppImage bundles, and `patchelf`. On Ubuntu:
 

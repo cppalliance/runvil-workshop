@@ -80,7 +80,13 @@ async fn spawned_turn_dispatches_real_tools_in_order_and_reselects_for_followup(
     assert_eq!(requests[2]["model"], "third");
     for request in requests.iter() {
         assert_eq!(request["stream"], true);
-        assert_eq!(request["tools"][0]["function"]["name"], "mcp_demo__greet");
+        assert!(
+            request["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["function"]["name"] == "mcp_demo__greet")
+        );
     }
     let messages = &requests[1]["messages"];
     assert_eq!(messages.as_array().unwrap().len(), 4);

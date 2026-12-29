@@ -19,7 +19,7 @@
 
 pub use workshop_server::{
     AgentsConfig, Config, MountConfig, PluginListing, ServerConfig, ServerHandle, SpawnError,
-    Termination, list_plugin_dir, spawn,
+    Termination, list_plugins, spawn,
 };
 
 /// The server's integration-test seams, forwarded to the desktop app's tests.

@@ -27,7 +27,6 @@ mod drops;
 #[cfg(target_os = "linux")]
 mod linux_media;
 mod navigation;
-mod plugin;
 mod quit;
 mod window_state;
 
@@ -51,9 +50,7 @@ use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt as _;
 use tracing_subscriber::EnvFilter;
 use url::Url;
-use workshop_server_api::{
-    Config, PluginListing, ServerHandle, Termination, list_plugin_dir, spawn,
-};
+use workshop_server_api::{Config, PluginListing, ServerHandle, Termination, list_plugins, spawn};
 
 use crate::navigation::Navigation;
 
@@ -94,13 +91,10 @@ fn main() -> ExitCode {
         println!("runvil-workshop {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    // `runvil-workshop --plugins`: print each library Plugin this
-    // installation loads, as its name and its version, and exit, without
+    // `runvil-workshop --plugins`: print each statically linked Plugin and any
+    // configured library Plugin as its name and version, and exit, without
     // booting the server or opening a window. A library that does not load
-    // goes to stderr with the reason. Installed builds keep no log file
-    // (terminal runs log to stderr via `RUST_LOG`), so this is how a person
-    // sees why an agent has no file tools, no shell, or no web tools, and
-    // the release workflows check the installed Plugins with it.
+    // goes to stderr with the reason.
     if env::args_os().any(|arg| arg == "--plugins") {
         let directory = match config::load() {
             Ok(config) => config.agents.plugins,
@@ -109,11 +103,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        let Some(directory) = directory else {
-            eprintln!("this installation names no Plugin directory");
-            return ExitCode::FAILURE;
-        };
-        return match list_plugin_dir(&directory) {
+        return match list_plugins(directory.as_deref()) {
             Ok(PluginListing { loaded, failed }) => {
                 for line in loaded {
                     println!("{line}");
@@ -124,10 +114,14 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!(
-                    "cannot read the Plugin directory {}: {error}",
-                    directory.display()
-                );
+                if let Some(directory) = directory {
+                    eprintln!(
+                        "cannot read the Plugin directory {}: {error}",
+                        directory.display()
+                    );
+                } else {
+                    eprintln!("cannot list Plugins: {error}");
+                }
                 ExitCode::FAILURE
             }
         };

@@ -14,9 +14,9 @@ fn spawn_signature(start: fn(Config) -> Result<ServerHandle, SpawnError>) {
     let _ = start;
 }
 
-/// Compile-level check: `list_plugin_dir` resolves and has the server's
+/// Compile-level check: `list_plugins` resolves and has the server's
 /// signature.
-fn list_signature(list: fn(&std::path::Path) -> std::io::Result<PluginListing>) {
+fn list_signature(list: fn(Option<&std::path::Path>) -> std::io::Result<PluginListing>) {
     let _ = list;
 }
 
@@ -32,8 +32,8 @@ fn the_desktop_app_facing_surface_names_every_re_export() {
     assert_eq!(short_name::<ServerHandle>(), "ServerHandle");
     assert_eq!(short_name::<SpawnError>(), "SpawnError");
     assert_eq!(short_name::<Termination>(), "Termination");
-    // The listing of a Plugin directory.
-    list_signature(list_plugin_dir);
+    // The listing of linked and optional directory Plugins.
+    list_signature(list_plugins);
     assert_eq!(short_name::<PluginListing>(), "PluginListing");
 }
 

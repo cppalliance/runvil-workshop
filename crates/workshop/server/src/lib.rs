@@ -25,8 +25,8 @@
 //!   the service crates (`workshop-menu`, `workshop-status`), and the
 //!   feature crates (`workshop-agents`, `workshop-tools`, `workshop-turn`,
 //!   `workshop-user-state`, `workshop-workspace`). Direct chat selects
-//!   providers through `runvil-host`. The server
-//!   loads the std, bashkit and web Plugins from the Plugin directory.
+//!   providers through `runvil-host` and loads the statically linked Plugins
+//!   through `workshop-tools`.
 //!   `cargo test -p build-xtask` enforces the product and container
 //!   boundaries. Read `crates/workshop/server/AGENTS.md` before adding an
 //!   import.
@@ -60,7 +60,7 @@ mod workshop_socket;
 #[doc(hidden)]
 pub mod fixtures;
 
-pub use agents::{PluginListing, list_plugin_dir};
+pub use agents::{PluginListing, list_plugins};
 pub use app::{AppState, router};
 pub use serve::{ServerHandle, SpawnError, Termination, spawn};
 pub use workshop_support::{AgentsConfig, Config, MountConfig, ServerConfig};
