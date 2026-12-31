@@ -14,16 +14,7 @@ version = 2
 unmaintained = "workspace"
 yanked = "warn"
 # Reviewed advisories consciously accepted go here, each with a rationale.
-ignore = [
-    # Temporary exception: `zbus` 5.19.0 is pulled in unconditionally on Linux
-    # by `tauri-plugin-opener` 2.5.5 and `tauri-plugin-single-instance` 2.4.4,
-    # both the latest stable 2.x releases. Upstream migration to `zbus` 6 is
-    # tracked in `tauri-apps/plugins-workspace` issues #3716 and #3759.
-    # `runvil-host` is already on `zbus` 6.9.0 via
-    # `zbus-secret-service-keyring-store` 2.0.0. Remove this entry once patched
-    # Tauri 2.x plugin releases ship.
-    "RUSTSEC-2026-0724",
-]
+ignore = []
 
 [licenses]
 version = 2
