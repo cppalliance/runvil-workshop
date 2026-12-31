@@ -1,6 +1,6 @@
-//! Product-boundary fixtures: the desktop-app boundary, the dependency
-//! tables and renames the check reads, and the classification itself.
-//! Container-privacy fixtures sit in `container_tests.rs`.
+//! Product-boundary fixtures: the desktop-app boundary, workshop family
+//! isolation, build-crate runtime isolation, dependency tables and renames,
+//! and family classification across flat `crates/*` members.
 
 use super::test_support::{workspace_root, write_crate};
 use super::*;
@@ -107,30 +107,6 @@ fn a_desktop_dependency_on_a_workshop_crate_other_than_the_facade_is_reported() 
 }
 
 #[test]
-fn desktop_dependency_on_unprefixed_crate_inside_workshop_container_is_reported() {
-    let root = tempfile::TempDir::new().expect("tempdir");
-    write_crate(
-        root.path(),
-        "workshop/app",
-        "workshop",
-        "[dependencies]\nprivate-feature = { path = \"../private-feature\" }\n",
-    );
-    write_crate(
-        root.path(),
-        "workshop/private-feature",
-        "private-feature",
-        "",
-    );
-    let violations = product_boundary_violations(root.path());
-    assert_eq!(
-        violations,
-        [
-            "workshop depends on private-feature: on the desktop-app boundary, workshop may depend on workshop crates only through workshop-server-api"
-        ]
-    );
-}
-
-#[test]
 fn a_facade_dependency_on_a_workshop_crate_other_than_the_server_is_reported() {
     let root = tempfile::TempDir::new().expect("tempdir");
     write_crate(
@@ -156,15 +132,64 @@ fn an_unrelated_crate_cannot_depend_on_workshop_protocol() {
         root.path(),
         "external-routing",
         "external-routing",
-        "[dependencies]\nworkshop-protocol = { path = \"../workshop/protocol\" }\n",
+        "[dependencies]\nworkshop-protocol = { path = \"../workshop-protocol\" }\n",
     );
-    write_crate(root.path(), "workshop/protocol", "workshop-protocol", "");
+    write_crate(root.path(), "workshop-protocol", "workshop-protocol", "");
     let violations = product_boundary_violations(root.path());
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
         violations[0].starts_with("external-routing depends on workshop-protocol:")
-            && violations[0].contains("no outside crate may depend into it"),
-        "container privacy binds it as it binds any other outside crate: {violations:?}"
+            && violations[0].contains("only workshop crates"),
+        "family boundary binds unaffiliated crates on flat crates/*: {violations:?}"
+    );
+}
+
+#[test]
+fn a_build_crate_cannot_depend_on_workshop_crates() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    write_crate(
+        root.path(),
+        "build-workshop",
+        "build-workshop",
+        "[dependencies]\nworkshop-protocol = { path = \"../workshop-protocol\" }\n",
+    );
+    write_crate(root.path(), "workshop-protocol", "workshop-protocol", "");
+    let violations = product_boundary_violations(root.path());
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(
+        violations[0].starts_with("build-workshop depends on workshop-protocol:")
+            && violations[0].contains("only workshop crates"),
+        "build-* crates depend on zero workshop crates: {violations:?}"
+    );
+}
+
+#[test]
+fn build_crates_are_allowed_in_build_dependencies_but_rejected_in_runtime_dependencies() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    write_crate(root.path(), "build-ui", "build-ui", "");
+    write_crate(
+        root.path(),
+        "workshop-server",
+        "workshop-server",
+        "[build-dependencies]\nbuild-ui = { path = \"../build-ui\" }\n",
+    );
+    assert!(
+        product_boundary_violations(root.path()).is_empty(),
+        "build-dependencies on build-ui are legal"
+    );
+
+    write_crate(
+        root.path(),
+        "workshop-status",
+        "workshop-status",
+        "[dependencies]\nbuild-ui = { path = \"../build-ui\" }\n",
+    );
+    let violations = product_boundary_violations(root.path());
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(
+        violations[0].starts_with("workshop-status depends on build-ui:")
+            && violations[0].contains("runtime dependencies"),
+        "{violations:?}"
     );
 }
 
@@ -175,11 +200,11 @@ fn dev_build_and_target_dependencies_are_checked() {
         root.path(),
         "outside-tool",
         "outside-tool",
-        "[dev-dependencies]\nworkshop-protocol = { path = \"../workshop/protocol\" }\n\
-         [target.'cfg(windows)'.dependencies]\nworkshop-status = { path = \"../workshop/status\" }\n",
+        "[dev-dependencies]\nworkshop-protocol = { path = \"../workshop-protocol\" }\n\
+         [target.'cfg(windows)'.dependencies]\nworkshop-status = { path = \"../workshop-status\" }\n",
     );
-    write_crate(root.path(), "workshop/protocol", "workshop-protocol", "");
-    write_crate(root.path(), "workshop/status", "workshop-status", "");
+    write_crate(root.path(), "workshop-protocol", "workshop-protocol", "");
+    write_crate(root.path(), "workshop-status", "workshop-status", "");
     let violations = product_boundary_violations(root.path());
     assert_eq!(
         violations.len(),
@@ -195,9 +220,9 @@ fn package_renames_are_resolved_before_classification() {
         root.path(),
         "outside-tool",
         "outside-tool",
-        "[dependencies]\nwire = { package = \"workshop-protocol\", path = \"../workshop/protocol\" }\n",
+        "[dependencies]\nwire = { package = \"workshop-protocol\", path = \"../workshop-protocol\" }\n",
     );
-    write_crate(root.path(), "workshop/protocol", "workshop-protocol", "");
+    write_crate(root.path(), "workshop-protocol", "workshop-protocol", "");
     let violations = product_boundary_violations(root.path());
     assert_eq!(
         violations.len(),

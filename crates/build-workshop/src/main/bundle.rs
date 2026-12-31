@@ -93,7 +93,7 @@ pub(super) fn build_bundle(
 fn preflight(request: &BundleRequest, environment: &BuildEnvironment) -> Result<(), String> {
     if !environment.tauri_cli.is_file() {
         return Err(format!(
-            "the Tauri CLI is missing at {}; run `npm ci --prefix crates/workshop` first",
+            "the Tauri CLI is missing at {}; run `npm ci --prefix ui` first",
             environment.tauri_cli.display()
         ));
     }
@@ -132,11 +132,7 @@ fn tauri_build_command(
     CommandSpec {
         program: environment.node.clone(),
         args,
-        current_dir: environment
-            .workspace_root
-            .join("crates")
-            .join("workshop")
-            .join("desktop"),
+        current_dir: environment.workspace_root.join("crates").join("workshop"),
         envs: environment.cargo_envs(),
         output_mode: OutputMode::Inherit,
     }

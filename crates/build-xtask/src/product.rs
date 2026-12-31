@@ -1,5 +1,5 @@
 //! Product-boundary check: the dependency matrix between the crates this
-//! workspace holds.
+//! workspace holds under `crates/*`.
 //!
 //! Every workspace crate is classified by package name into a family:
 //! Workshop crates (`workshop` and `workshop-*`), build crates
@@ -11,10 +11,13 @@
 //!   workshop crate except `workshop-server-api`, and `workshop-server-api`
 //!   on none except `workshop-server`. A crate's dependency on itself is
 //!   not an edge.
-//! - Container privacy: a manifestless directory under `crates/`, as
-//!   `crates/workshop/` is, is private to its family; only the crates
-//!   inside a container and the `build-*` crates, which are meta tooling,
-//!   may depend on the crates it holds. Containers may nest.
+//! - Workshop family boundary: only `workshop` and `workshop-*` crates may
+//!   depend on `workshop` or `workshop-*` crates; `build-*` and unaffiliated
+//!   crates depend on zero workshop crates.
+//! - Build-tooling runtime boundary: `build-*` crates are build and workspace
+//!   tooling and may not enter normal runtime `[dependencies]` of non-build
+//!   crates (`[build-dependencies]` such as `workshop-server -> build-ui`
+//!   are allowed).
 //!
 //! Crates from other repositories are outside the matrix: it classifies
 //! and binds only workspace members. The crates that come from
@@ -25,13 +28,14 @@ use std::path::{Path, PathBuf};
 
 /// The dependency tables cargo recognizes, directly and under `[target]`.
 pub(crate) const DEP_KINDS: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+const RUNTIME_KINDS: [&str; 1] = ["dependencies"];
 
 /// The product family a package name belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Family {
     Workshop,
     Build,
-    /// Named after no product family; has no matrix rules of its own.
+    /// Named after no product family; may not depend on Workshop crates.
     Unaffiliated,
 }
 
@@ -47,16 +51,17 @@ fn family(package: &str) -> Family {
 }
 
 /// A workspace crate: its package name, its manifest directory relative to
-/// the workspace root, its parsed manifest, and its dependency package
-/// names.
+/// the workspace root (`crates/<name>`), its parsed manifest, and its
+/// dependency package names.
 pub(crate) struct CrateInfo {
     pub(crate) package: String,
     pub(crate) dir: PathBuf,
     pub(crate) manifest: toml::Value,
     deps: Vec<String>,
+    runtime_deps: Vec<String>,
 }
 
-/// Every crate under `crates/`, as the one enumeration the architecture
+/// Every crate under `crates/*`, as the one enumeration the architecture
 /// checks share.
 pub(crate) struct CrateWalk {
     /// The crates whose manifests named a package.
@@ -97,7 +102,7 @@ pub(crate) fn product_boundary_violations(root: &Path) -> Vec<String> {
     violations
 }
 
-/// The Tauri desktop app crate, bound by the desktop-app boundary rule.
+/// The desktop app crate, bound by the desktop-app boundary rule.
 const DESKTOP: &str = "workshop";
 /// The server's re-export facade: the one workshop crate the desktop app
 /// may name.
@@ -108,11 +113,22 @@ const SERVER: &str = "workshop-server";
 /// The reason a dependency from `package` to `dep` breaches the matrix,
 /// or `None` when the edge is legal.
 fn boundary_breach(package: &CrateInfo, dep: &CrateInfo) -> Option<String> {
-    let dep_in_workshop = family(&dep.package) == Family::Workshop
-        || container_of(&dep.dir)
-            .is_some_and(|container| container == "workshop" || container.starts_with("workshop/"));
+    let pkg_family = family(&package.package);
+    let dep_family = family(&dep.package);
+    if dep_family == Family::Workshop && pkg_family != Family::Workshop {
+        return Some("only workshop crates may depend on workshop or workshop-* crates".to_owned());
+    }
+    if dep_family == Family::Build
+        && pkg_family != Family::Build
+        && package.runtime_deps.iter().any(|name| name == &dep.package)
+    {
+        return Some(
+            "build-* crates are build tooling and may not enter normal runtime dependencies"
+                .to_owned(),
+        );
+    }
     if let Some(face) = desktop_boundary_face(&package.package)
-        && dep_in_workshop
+        && dep_family == Family::Workshop
         && dep.package != face
         && dep.package != package.package
     {
@@ -120,23 +136,6 @@ fn boundary_breach(package: &CrateInfo, dep: &CrateInfo) -> Option<String> {
             "on the desktop-app boundary, {} may depend on workshop crates only through {face}",
             package.package
         ));
-    }
-    if let Some(container) = container_of(&dep.dir) {
-        // Inside is physical containment: a crate anywhere under
-        // crates/<container>/ may name the container's crates, so nested
-        // subsystems see their parent family's crates while the family
-        // cannot name the subsystem's private crates back.
-        let inside = package
-            .dir
-            .starts_with(Path::new("crates").join(&container));
-        // The build-* crates are meta tooling, not a product family: they
-        // may depend into any container.
-        let meta = family(&package.package) == Family::Build;
-        if !inside && !meta {
-            return Some(format!(
-                "crates/{container} is private to its family; no outside crate may depend into it"
-            ));
-        }
     }
     None
 }
@@ -151,30 +150,9 @@ fn desktop_boundary_face(package: &str) -> Option<&'static str> {
     }
 }
 
-/// The root-relative path of the deepest manifestless `crates/<container>/`
-/// directory holding the crate whose root-relative manifest directory is
-/// `dir` (`crates/workshop/server` is in `workshop`), or
-/// `None` for a crate directly under `crates/`.
-fn container_of(dir: &Path) -> Option<String> {
-    let mut components = dir.components();
-    if components.next()?.as_os_str() != "crates" {
-        return None;
-    }
-    let rest: Vec<&str> = components.filter_map(|c| c.as_os_str().to_str()).collect();
-    // The last component is the crate's own directory; everything between
-    // `crates/` and it is the container path.
-    match rest.len() {
-        0 | 1 => None,
-        _ => Some(rest[..rest.len() - 1].join("/")),
-    }
-}
-
-/// Every workspace crate's package name, manifest directory, parsed
-/// manifest, and dependency package names, plus the directories and
-/// violations for manifests that could not be read or parsed. A directory
-/// under `crates/` containing a `Cargo.toml` is a crate and is not
-/// descended into; any other directory is a container and the walk
-/// descends, so containers may nest.
+/// Every workspace crate's package name, manifest directory (`crates/<name>`),
+/// parsed manifest, and dependency package names, plus the directories and
+/// violations for manifests that could not be read or parsed.
 pub(crate) fn workspace_crates(root: &Path) -> CrateWalk {
     let mut walk = CrateWalk {
         crates: Vec::new(),
@@ -182,21 +160,14 @@ pub(crate) fn workspace_crates(root: &Path) -> CrateWalk {
         violations: Vec::new(),
     };
     let crates_dir = root.join("crates");
-    walk_crates(root, &crates_dir, &mut walk);
-    walk
-}
-
-/// Walks one directory level: crates are read, manifestless containers are
-/// descended into.
-fn walk_crates(root: &Path, dir: &Path, walk: &mut CrateWalk) {
-    let entries = match fs::read_dir(dir) {
+    let entries = match fs::read_dir(&crates_dir) {
         Ok(entries) => entries,
         Err(error) => {
             walk.violations.push(format!(
                 "{}: unreadable crates directory: {error}",
-                dir.display()
+                crates_dir.display()
             ));
-            return;
+            return walk;
         }
     };
     for entry in entries {
@@ -205,21 +176,17 @@ fn walk_crates(root: &Path, dir: &Path, walk: &mut CrateWalk) {
             Err(error) => {
                 walk.violations.push(format!(
                     "{}: unreadable directory entry: {error}",
-                    dir.display()
+                    crates_dir.display()
                 ));
                 continue;
             }
         };
-        if !entry.path().is_dir() {
-            continue;
-        }
         let sub = entry.path();
-        if sub.join("Cargo.toml").exists() {
-            read_crate(root, &sub, walk);
-        } else {
-            walk_crates(root, &sub, walk);
+        if sub.is_dir() && sub.join("Cargo.toml").exists() {
+            read_crate(root, &sub, &mut walk);
         }
     }
+    walk
 }
 
 /// Reads one crate's manifest into the walk; a failure names the crate in
@@ -261,20 +228,22 @@ fn read_crate(root: &Path, dir: &Path, walk: &mut CrateWalk) {
         ));
         return;
     };
-    let (package, deps) = (package.to_owned(), manifest_dependencies(&manifest));
+    let deps = manifest_dependencies(&manifest, &DEP_KINDS);
+    let runtime_deps = manifest_dependencies(&manifest, &RUNTIME_KINDS);
     walk.crates.push(CrateInfo {
-        package,
+        package: package.to_owned(),
         dir: relative,
         manifest,
         deps,
+        runtime_deps,
     });
 }
 
-/// Every dependency package name declared in a manifest, across normal,
-/// dev, build, and target-specific tables, resolving `package` renames.
-fn manifest_dependencies(manifest: &toml::Value) -> Vec<String> {
+/// Every dependency package name declared in `manifest` across `kinds`
+/// (directly and under `[target]`), resolving `package` renames.
+fn manifest_dependencies(manifest: &toml::Value, kinds: &[&str]) -> Vec<String> {
     let mut names = Vec::new();
-    for (_, table) in crate::manifest::dependency_tables(manifest, &DEP_KINDS) {
+    for (_, table) in crate::manifest::dependency_tables(manifest, kinds) {
         collect_deps(table, &mut names);
     }
     names
@@ -292,8 +261,6 @@ fn collect_deps(table: &toml::map::Map<String, toml::Value>, names: &mut Vec<Str
     }
 }
 
-#[cfg(test)]
-mod container_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]

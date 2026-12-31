@@ -68,11 +68,7 @@ fn expected_commands(
             OutputMode::Capture,
         ),
         CommandSpec {
-            current_dir: environment
-                .workspace_root
-                .join("crates")
-                .join("workshop")
-                .join("desktop"),
+            current_dir: environment.workspace_root.join("crates").join("workshop"),
             envs: target_root_env(environment),
             ..command(environment, "selected-node", &tauri, OutputMode::Inherit)
         },
@@ -308,6 +304,6 @@ fn preflight_failures_run_no_command() {
     set_signing_key(&mut test_environment.environment);
     std::fs::remove_file(&test_environment.environment.tauri_cli).expect("remove CLI");
     let error = refusal(&test_environment.environment, "no CLI");
-    assert!(error.contains("npm ci --prefix crates/workshop"), "{error}");
+    assert!(error.contains("npm ci --prefix ui"), "{error}");
     assert_eq!(runner.commands, []);
 }

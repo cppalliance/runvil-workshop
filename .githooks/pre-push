@@ -3,7 +3,7 @@
 set -e
 
 echo "==> Running docs-claims wording scan..."
-node --test crates/workshop/ui/test/docs-claims.mjs
+node --test ui/app/unit/docs-claims.mjs
 
 echo "==> Running Clippy on workspace..."
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-targets --all-features

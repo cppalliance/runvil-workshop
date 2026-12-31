@@ -1,16 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "crates/workshop/desktop", "crates/workshop/server", "crates/workshop/server-api", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents"]
-# crates/workshop is a manifestless container holding Workshop's crates.
-# Cargo prunes excluded subtrees from member globs, so a "crates/workshop/*"
-# glob beside the exclude below would match nothing; the container crates
-# are enumerated explicitly instead.
-exclude = ["crates/workshop"]
+members = ["crates/*"]
 # Plain `cargo build`/`cargo test` build every crate but the desktop app,
 # the server it embeds, and the server's facade: the rest compile on a
 # fresh macOS or Linux clone with no Node install and no Tauri system
 # packages. The desktop app is an explicit choice: `cargo build -p workshop`.
-default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop/menu", "crates/workshop/protocol", "crates/workshop/registry", "crates/workshop/status", "crates/workshop/support", "crates/workshop/tools", "crates/workshop/turn", "crates/workshop/user-state", "crates/workshop/workspace", "crates/workshop/agents"]
+default-members = ["crates/build-ui", "crates/build-workshop", "crates/build-xtask", "crates/workshop-menu", "crates/workshop-protocol", "crates/workshop-registry", "crates/workshop-status", "crates/workshop-support", "crates/workshop-tools", "crates/workshop-turn", "crates/workshop-user-state", "crates/workshop-workspace", "crates/workshop-agents"]
 
 [workspace.package]
 version = "0.3.1"
@@ -39,18 +34,18 @@ plugin-mcp = { package = "plugin-mcp-client", version = "0.1.0", git = "https://
 std-plugin = { package = "plugin-std", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "03a475cbaea467cdef839a75d74559a1eeb9b131", default-features = false }
 terminal-plugin = { package = "plugin-terminal", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "03a475cbaea467cdef839a75d74559a1eeb9b131", default-features = false }
 web-plugin = { package = "plugin-web", version = "0.1.0", git = "https://github.com/cppalliance/runvil-core", rev = "03a475cbaea467cdef839a75d74559a1eeb9b131", default-features = false }
-workshop-server = { path = "crates/workshop/server" }
-workshop-server-api = { path = "crates/workshop/server-api" }
-workshop-menu = { path = "crates/workshop/menu" }
-workshop-protocol = { path = "crates/workshop/protocol" }
-workshop-status = { path = "crates/workshop/status" }
-workshop-support = { path = "crates/workshop/support" }
-workshop-tools = { path = "crates/workshop/tools" }
-workshop-turn = { path = "crates/workshop/turn" }
-workshop-registry = { path = "crates/workshop/registry" }
-workshop-workspace = { path = "crates/workshop/workspace" }
-workshop-agents = { path = "crates/workshop/agents" }
-workshop-user-state = { path = "crates/workshop/user-state" }
+workshop-server = { path = "crates/workshop-server" }
+workshop-server-api = { path = "crates/workshop-server-api" }
+workshop-menu = { path = "crates/workshop-menu" }
+workshop-protocol = { path = "crates/workshop-protocol" }
+workshop-status = { path = "crates/workshop-status" }
+workshop-support = { path = "crates/workshop-support" }
+workshop-tools = { path = "crates/workshop-tools" }
+workshop-turn = { path = "crates/workshop-turn" }
+workshop-registry = { path = "crates/workshop-registry" }
+workshop-workspace = { path = "crates/workshop-workspace" }
+workshop-agents = { path = "crates/workshop-agents" }
+workshop-user-state = { path = "crates/workshop-user-state" }
 # default-features off: build-xtask's doctest scan reads only the core
 # event stream, never the `html` renderer or the `getopts` binary.
 pulldown-cmark = { version = "0.12", default-features = false }

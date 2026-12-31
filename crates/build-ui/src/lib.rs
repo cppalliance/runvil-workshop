@@ -2,7 +2,7 @@
 //! sources with esbuild into the Cargo build output directory.
 //!
 //! The workshop server drives its entire UI build through this crate: it
-//! keeps its package at `crates/workshop/ui/` and calls [`build_sibling`].
+//! keeps its package at `ui/app/` and calls [`build_sibling`].
 //! The bundle and copies of the static files land in `$OUT_DIR/ui-dist/`,
 //! which git never tracks, so no build step can dirty the repository.
 //! Cargo's
@@ -12,6 +12,14 @@
 //! `app.js`. Building requires Node.js 22 and one `npm ci` per install
 //! root - the UI package itself, or the npm workspace root it is a member
 //! of; there is no fallback.
+//!
+//! ## Invariants
+//!
+//! - Tier: build tooling; depends only on workspace third-party crates and
+//!   never on `workshop` or `workshop-*` crates. `cargo test -p build-xtask`
+//!   enforces the tier and product boundaries.
+//! - Every generated asset lands under `$OUT_DIR/ui-dist/` so builds leave
+//!   tracked repository paths untouched.
 
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -48,7 +56,7 @@ pub struct UiBuild {
 /// The one entry point: `relative` is joined onto
 /// `CARGO_MANIFEST_DIR` to locate the UI package, so it serves a package
 /// nested in the crate and a package outside it (the workshop server
-/// passes `"../ui"` for its sibling at `crates/workshop/ui/`). Output
+/// passes `"../../ui/app"` for its package at `ui/app/`). Output
 /// lands in `$OUT_DIR/ui-dist/` either way.
 ///
 /// # Errors
@@ -132,16 +140,6 @@ fn watched_paths(ui_dir: &Path, config: &UiBuild) -> anyhow::Result<Vec<PathBuf>
         paths.push(workspace.root.join("package.json"));
         paths.extend(workspace.members);
     }
-    // Both UIs bundle the shared-ui package (a `file:` dependency at
-    // crates/shared-ui); its sources change the bundle without touching
-    // ui/src. The UIs sit at different depths under crates/, so search
-    // upward for the crates/ directory instead of counting parents.
-    paths.extend(
-        ui_dir
-            .ancestors()
-            .find(|ancestor| ancestor.file_name().is_some_and(|name| name == "crates"))
-            .map(|crates| crates.join("shared-ui")),
-    );
     paths.retain(|path| path.exists());
     Ok(paths)
 }
@@ -242,8 +240,8 @@ pub fn find_esbuild(ui_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Folds `.` and `..` lexically so the ancestor searches walk the real
-/// parent chain: the workshop server passes `crates/workshop/server/../ui`,
-/// whose lexical ancestors include `server`.
+/// parent chain: the workshop server passes `crates/workshop-server/../../ui/app`,
+/// whose lexical ancestors include `crates` and `workshop-server`.
 fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for component in path.components() {

@@ -18,7 +18,7 @@ use syn::{Meta, Token};
 
 /// The crate directories, relative to the workspace root, that own an
 /// unsafe boundary and may relax `unsafe_code` in the module that holds it.
-const OWNED: [&str; 1] = ["crates/workshop/desktop"];
+const OWNED: [&str; 1] = ["crates/workshop"];
 
 /// Runs the allowlist over every `.rs` file in every workspace crate
 /// outside [`OWNED`], the crates whose manifest the shared walk could not

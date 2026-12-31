@@ -36,10 +36,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Clippy
         env:
@@ -63,10 +63,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Test (concurrent via nextest)
         run: cargo nextest run --locked --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-features
@@ -98,10 +98,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Docs
         run: cargo doc --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api
@@ -123,10 +123,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       # workshop-server-api is the desktop app's re-export view of workshop-server,
       # so it runs in this partition with the crates it fronts and stays
@@ -189,10 +189,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Clippy (workshop, Linux)
         env:
@@ -228,22 +228,26 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        working-directory: crates/workshop
+        working-directory: ui
         run: npm ci
 
       - name: Typecheck
-        working-directory: crates/workshop
+        working-directory: ui
         run: npm run typecheck --workspaces --if-present
 
+      - name: Unit tests
+        working-directory: ui
+        run: npm run test:unit --workspace app
+
       - name: Build
-        working-directory: crates/workshop
-        run: npm run build --workspace ui
+        working-directory: ui
+        run: npm run build --workspace app
 
       - name: Test
-        working-directory: crates/workshop
+        working-directory: ui
         run: npm test --workspaces --if-present
 
   supply-chain:
@@ -483,10 +487,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Dylint
         run: cargo dylint --all -- --locked --workspace --all-targets --all-features
@@ -529,10 +533,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       - name: Install UI dependencies
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       - name: Build Workshop and its Plugins
         run: cargo workshop

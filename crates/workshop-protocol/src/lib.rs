@@ -1,0 +1,95 @@
+//! workshop-protocol - the wire protocol of the workshop sockets: the
+//! `/ws` frames and the operator's input frame of `/agents/ws`, typed
+//! with zero I/O.
+//!
+//! Frames are grouped by direction - inbound (client to server) first,
+//! outbound (server to client) second. Every wire shape is pinned by the
+//! plain tests in `tests/it`. The TypeScript half of this contract is
+//! `ui/app/src/transport/protocol.ts`; the two files
+//! cross-cite each other so a shape change touches both or neither. The
+//! workshop-socket frame family is additionally pinned by the shared
+//! fixture `tests/fixtures/workshop-frames.json`, asserted by the
+//! `workshop_frames` test here and by the SPA suite's
+//! `ui/app/unit/transport/workshop-wire-fixtures.mjs`. The wire shapes
+//! are additionally frozen end to end by the characterization tests in
+//! `workshop-server`'s `tests/it`.
+//!
+//! ## Invariants
+//!
+//! - Tier: vocabulary; may depend on: no internal `workshop-*` crates.
+//!   `cargo test -p build-xtask` enforces the tier and product
+//!   boundaries.
+//! - Zero I/O: no sockets, tasks, or clocks, so every wire shape is
+//!   pinned by a plain test.
+//!
+//! # Inbound workshop-socket frame
+//!
+//! `{"type":"select_model","model":"..."}`
+//! ([`SelectModelFrame`]) selects the chat model: the menu validates the
+//! id against the retained catalog and publishes a fresh
+//! [`WorkbenchFrame`] on success; an unknown model is refused with an
+//! `error` frame. The optional request `id` is echoed on that refusal.
+//!
+//! No inbound frame is pushed by the server, so none takes a delivery
+//! classification; the reply frames they trigger are classified below.
+//!
+//! # Agent-session input frame
+//!
+//! An agent session's operator sends a message with an `input_response`
+//! frame, parsed as [`InputResponse`], at any time. The server sends it
+//! to the session's run, whose agent reads it from its main chain's
+//! inbox: it answers the agent while the agent waits there, and steers
+//! the turn while the agent works. When the agent waits for the operator
+//! is in the session's durable event log, as `awaiting_input` events, so
+//! no frame of this crate announces it. The server's agent socket routes
+//! this frame; this crate pins its shape.
+//!
+//! # Delivery contract
+//!
+//! Every frame the server pushes has exactly one of two delivery
+//! semantics. The session loops are built on this classification, so no
+//! pushed frame type ships unclassified.
+//!
+//! **Durable** frames are always delivered, and may coalesce. Where the
+//! data is shared fan-out state, the producer records it and wakes each
+//! connection loop through a `Notify`; the loop compares the shared
+//! revision against its own per-client cursor and sends everything past
+//! the cursor, so a missed wakeup is harmless. A durable frame that answers
+//! the connection's own request (a `launch` acknowledgment) is sent
+//! directly by the loop that owns the socket, without a cursor - no shared
+//! state exists for a cursor to index.
+//!
+//! **Ephemeral** frames may drop under lag. They are sent on bounded
+//! channels (a broadcast where the state fans out); a client too slow
+//! to drain its channel lags out and its connection may drop. The drop is
+//! harmless because every ephemeral frame has a self-contained repair
+//! path: status, catalog and workbench are complete snapshots resent on
+//! reconnect.
+//!
+//! ## Classification
+//!
+//! Workshop socket (`/ws`):
+//!
+//! - [`ErrorFrame`] - durable on this socket. The direct reply refusing
+//!   a malformed frame or a menu event, sent by the loop that owns the
+//!   socket - the contract's no-cursor case.
+//! - [`StatusFrame`] - ephemeral. Every update is a complete snapshot of
+//!   the bar, so a lagging client loses nothing by skipping
+//!   intermediates, and the current status is resent on reconnect.
+//! - [`CatalogFrame`] - ephemeral. Each push holds the whole catalog
+//!   verbatim; the newest push supersedes every older one and the
+//!   catalog is resent on reconnect.
+//! - [`WorkbenchFrame`] - ephemeral. Every push is a complete snapshot
+//!   of the server-owned Model-menu state, retained and resent on
+//!   reconnect, like the catalog frame. The connect-time send -
+//!   the retained snapshot follows the status and catalog snapshots on
+//!   every new session, so the UI boots with zero HTTP state fetches -
+//!   is that resend promise, not a third delivery class.
+
+mod frames;
+
+pub use frames::{
+    Activity, CatalogFrame, CatalogPush, ErrorEnvelope, ErrorFrame, InputResponse,
+    SelectModelFrame, Severity, StatusBarUpdate, StatusFrame, WorkbenchFrame, WorkbenchSnapshot,
+    is_chat_capable,
+};

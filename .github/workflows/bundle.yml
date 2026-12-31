@@ -18,17 +18,11 @@ on:
       - Cargo.toml
       - Cargo.lock
       - crates/build-workshop/**
-      - crates/workshop/desktop/installer.nsi
-      - crates/workshop/desktop/build.rs
-      - crates/workshop/desktop/Cargo.toml
-      - crates/workshop/desktop/src/**
-      - crates/workshop/desktop/*.plist
-      - crates/workshop/desktop/tauri*.conf.json
-      - crates/workshop/desktop/icons/**
-      - crates/workshop/server/Cargo.toml
-      - crates/workshop/tools/Cargo.toml
-      - crates/workshop/package.json
-      - crates/workshop/package-lock.json
+      - crates/workshop/**
+      - crates/workshop-server/Cargo.toml
+      - crates/workshop-tools/Cargo.toml
+      - ui/package.json
+      - ui/package-lock.json
 
 permissions:
   contents: read
@@ -61,7 +55,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       # Nothing trusts this key: released Workshops embed only the release
       # key, and tauri build only warns when the key does not match
@@ -71,9 +65,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm ci --prefix crates/workshop
+          npm ci --prefix ui
           mkdir -p "$RUNNER_TEMP/run-key"
-          node crates/workshop/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w "$RUNNER_TEMP/run-key/run.key"
+          node ui/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w "$RUNNER_TEMP/run-key/run.key"
           test -s "$RUNNER_TEMP/run-key/run.key"
           test -s "$RUNNER_TEMP/run-key/run.key.pub"
 
@@ -161,12 +155,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: crates/workshop/package-lock.json
+          cache-dependency-path: ui/package-lock.json
 
       # The workshop install brings the pinned Tauri CLI.
       - name: Install UI dependencies
         shell: bash
-        run: npm ci --prefix crates/workshop
+        run: npm ci --prefix ui
 
       # A mirror that does not answer makes apt-get wait for a long time, so
       # the step fails after 20 minutes. It normally takes under one.

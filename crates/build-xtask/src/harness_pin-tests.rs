@@ -40,7 +40,7 @@ fn the_native_crates_and_plugins_share_one_rev() {
     let root = workspace(&format!(
         "[workspace.dependencies]\n\
          base64 = \"0.22\"\n\
-         workshop-protocol = {{ path = \"crates/workshop/protocol\" }}\n\
+         workshop-protocol = {{ path = \"crates/workshop-protocol\" }}\n\
          runvil-context = {{ {GIT}, rev = \"{REV}\" }}\n\
          runvil-host = {{ version = \"0.3.0\", {GIT}, rev = \"{REV}\" }}\n\
          runvil-plugin-sdk = {{ version = \"0.16.0\", {GIT}, rev = \"{REV}\" }}\n\
@@ -55,7 +55,7 @@ fn the_native_crates_and_plugins_share_one_rev() {
     ));
     write_crate(
         root.path(),
-        "workshop/tools",
+        "workshop-tools",
         "workshop-tools",
         "[dependencies]\nrunvil-host.workspace = true\nplugin-mcp = { workspace = true }\n\
          [dev-dependencies]\nworkshop-protocol.workspace = true\n",
@@ -156,7 +156,7 @@ fn a_member_naming_the_repository_directly_is_reported() {
     ));
     write_crate(
         root.path(),
-        "workshop/server",
+        "workshop-server",
         "workshop-server",
         &format!(
             "[dependencies]\nrunvil-host = {{ {GIT}, rev = \"{REV}\" }}\n\
@@ -165,7 +165,7 @@ fn a_member_naming_the_repository_directly_is_reported() {
     );
     write_crate(
         root.path(),
-        "workshop/desktop",
+        "workshop",
         "workshop",
         &format!(
             "[target.'cfg(windows)'.dependencies]\nrunvil-context = {{ {GIT}, rev = \"{REV}\" }}\n"
@@ -198,7 +198,7 @@ fn the_git_suffix_and_a_trailing_slash_still_match() {
         ));
         write_crate(
             root.path(),
-            "workshop/server",
+            "workshop-server",
             "workshop-server",
             &format!("[dependencies]\nrunvil-host = {{ git = \"{url}\", rev = \"{REV}\" }}\n"),
         );
@@ -224,7 +224,7 @@ fn a_git_dependency_on_another_repository_is_ignored() {
     ));
     write_crate(
         root.path(),
-        "workshop/plugin-std",
+        "workshop-plugin-std",
         "workshop-plugin-std",
         &format!("[dependencies]\nrunvil-plugin-sdk = {{ {other}, rev = \"{OTHER_REV}\" }}\n"),
     );

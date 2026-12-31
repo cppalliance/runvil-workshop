@@ -1,6 +1,15 @@
 //! Builds Workshop or its Tauri bundle for one platform. All five first-party
 //! Plugins (bashkit, mcp, std, terminal, and web) are statically linked into
 //! Workshop.
+//!
+//! ## Invariants
+//!
+//! - Tier: build tooling; orchestrates Cargo and the Tauri CLI as child
+//!   processes without depending on `workshop` or `workshop-*` crates at the
+//!   Rust library level. `cargo test -p build-xtask` enforces the tier
+//!   and product boundaries.
+//! - All five first-party Plugins link statically into Workshop, so neither
+//!   build mode copies or bundles separate dynamic libraries.
 
 use std::ffi::OsString;
 use std::io;
@@ -131,8 +140,7 @@ impl BuildEnvironment {
         }
         let target_root = cargo_target_directory(&cargo, &workspace_root)?;
         let tauri_cli = workspace_root
-            .join("crates")
-            .join("workshop")
+            .join("ui")
             .join("node_modules")
             .join("@tauri-apps")
             .join("cli")
@@ -152,7 +160,7 @@ impl BuildEnvironment {
     /// Every child that runs Cargo gets the absolute root this process reads
     /// its outputs from. Cargo resolves a relative `CARGO_TARGET_DIR` against
     /// its own working directory, which differs between children (the Tauri
-    /// CLI runs from `crates/workshop/desktop`), and `CARGO_TARGET_DIR`
+    /// CLI runs from `crates/workshop`), and `CARGO_TARGET_DIR`
     /// outranks a folder a Cargo configuration names, so each child builds
     /// where this process looks.
     fn cargo_envs(&self) -> Vec<(OsString, OsString)> {

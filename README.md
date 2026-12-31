@@ -32,7 +32,7 @@ Workshop processes audio locally and caches speech files in the `speech` folder 
 You need the Rust toolchain that `rust-toolchain.toml` names and Node.js 22. Linux also needs Tauri's system packages: `libwebkit2gtk-4.1-dev`, `libssl-dev`, and `librsvg2-dev`.
 
 ```text
-npm ci --prefix crates/workshop
+npm ci --prefix ui
 cargo workshop
 ```
 

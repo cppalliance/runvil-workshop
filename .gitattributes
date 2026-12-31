@@ -8,12 +8,12 @@
 *.bin binary
 # The UI sources are bundled by esbuild; CRLF conversion on Windows
 # checkouts would change bundle bytes between platforms.
-crates/workshop/ui/** text eol=lf
-crates/workshop/look/** text eol=lf
-crates/workshop/platform/** text eol=lf
+ui/app/** text eol=lf
+ui/look/** text eol=lf
+ui/platform/** text eol=lf
 # Images are not text; the blanket rules above must not convert them.
-crates/workshop/ui/**/*.png binary
-crates/workshop/look/**/*.png binary
+ui/app/**/*.png binary
+ui/look/**/*.png binary
 # The event-log schema canary pins the version-1 file exactly as the log
 # writer emits it (LF); autocrlf must not rewrite it on Windows checkouts.
-crates/workshop/server/tests/it/observer/*.jsonl text eol=lf
+crates/workshop-server/tests/it/observer/*.jsonl text eol=lf

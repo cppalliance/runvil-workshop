@@ -13,8 +13,8 @@ use anyhow::Context as _;
 /// Returns an error when `name` is not a kebab-case `workshop-*` name, when
 /// the crate directory already exists, or when any file cannot be written.
 pub(crate) fn scaffold(root: &Path, name: &str) -> anyhow::Result<PathBuf> {
-    let short = validate_name(name)?;
-    let dir = root.join("crates").join("workshop").join(short);
+    validate_name(name)?;
+    let dir = root.join("crates").join(name);
     anyhow::ensure!(
         !dir.exists(),
         "crate directory already exists: {}",
@@ -38,8 +38,7 @@ pub(crate) fn scaffold(root: &Path, name: &str) -> anyhow::Result<PathBuf> {
 }
 
 /// Kebab-case `workshop-<name>`: the server decomposition's crate namespace.
-/// Returns the validated `<name>` suffix.
-fn validate_name(name: &str) -> anyhow::Result<&str> {
+fn validate_name(name: &str) -> anyhow::Result<()> {
     let suffix = name.strip_prefix("workshop-").unwrap_or("");
     anyhow::ensure!(
         !suffix.is_empty()
@@ -51,7 +50,7 @@ fn validate_name(name: &str) -> anyhow::Result<&str> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
         "invalid crate name `{name}`: expected kebab-case `workshop-<name>`"
     );
-    Ok(suffix)
+    Ok(())
 }
 
 fn manifest(name: &str) -> String {
@@ -78,8 +77,8 @@ fn lib_rs(name: &str) -> String {
          //! ## Invariants\n\
          //!\n\
          //! - Tier: TODO (vocabulary | services | features | server); may depend\n\
-         //!   on: TODO. `cargo test -p build-xtask` enforces the product and\n\
-         //!   container boundaries.\n"
+         //!   on: TODO. `cargo test -p build-xtask` enforces the tier and\n\
+         //!   product boundaries.\n"
     )
 }
 

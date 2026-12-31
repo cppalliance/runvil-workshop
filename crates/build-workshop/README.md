@@ -26,12 +26,12 @@ Check the loaded Plugins with `target/debug/runvil-workshop --plugins`.
 Every platform needs Node 22 and the UI install, which brings the pinned Tauri CLI:
 
 ```text
-npm ci --prefix crates/workshop
+npm ci --prefix ui
 ```
 
 The bundle lands in Tauri's bundle directory for the platform, `target/<triple>/release/bundle/<nsis|macos|appimage>/`. The build clears that directory first, so it holds one build's files, and prints it last as `bundle: <path>`:
 
-- Windows, `bundle/nsis/`: Tauri builds `Runvil_<version>_x64-setup.exe` from `crates/workshop/desktop/installer.nsi`. The setup is Workshop's updater file, so `--sign` adds only its `.sig`.
+- Windows, `bundle/nsis/`: Tauri builds `Runvil_<version>_x64-setup.exe` from `crates/workshop/installer.nsi`. The setup is Workshop's updater file, so `--sign` adds only its `.sig`.
 - macOS, `bundle/macos/`: `Runvil.app`. `--sign` adds the updater file `Runvil.app.tar.gz` and `Runvil.app.tar.gz.sig`.
 - Linux, `bundle/appimage/`: `Runvil_<version>_<amd64|aarch64>.AppImage`, beside `Runvil.AppDir`, the tree Tauri built it from. The AppImage is Workshop's updater file, so `--sign` adds only its `.sig`.
 
@@ -47,10 +47,10 @@ Where FUSE is unavailable, such as in a container, set `APPIMAGE_EXTRACT_AND_RUN
 
 ### Signing
 
-Without `--sign`, the build applies `crates/workshop/desktop/tauri.unsigned.conf.json` and makes no updater files. With it, `tauri build` signs Workshop's updater files with the minisign key in `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. For a local try, make a throwaway key:
+Without `--sign`, the build applies `crates/workshop/tauri.unsigned.conf.json` and makes no updater files. With it, `tauri build` signs Workshop's updater files with the minisign key in `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. For a local try, make a throwaway key:
 
 ```text
-node crates/workshop/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w <dir>/run.key
+node ui/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w <dir>/run.key
 ```
 
 Installed copies trust only the release key, so files signed with any other key never install as an update.

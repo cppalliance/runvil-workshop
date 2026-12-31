@@ -2,9 +2,9 @@
 //!
 //! ## Invariants
 //!
-//! - Tier: tooling. The tidy-style
-//!   architecture checks run as tests (`cargo test -p build-xtask`);
-//!   `cargo xtask tidy` prints the same report on demand.
+//! - Tier: tooling; depends on zero `workshop` or `workshop-*` crates.
+//!   `cargo test -p build-xtask` enforces the tier and product boundaries,
+//!   and `cargo xtask tidy` prints the same report on demand.
 
 mod debug_spelling;
 mod harness_pin;

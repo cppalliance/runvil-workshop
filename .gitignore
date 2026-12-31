@@ -9,7 +9,7 @@
 # UI build pipeline: npm install target and the esbuild output. The build
 # scripts write the bundle to OUT_DIR; `npm run build`/`--watch` still write
 # dist/ in place for the jsdom tests, and none of it is tracked.
-/crates/workshop/**/node_modules/
-/crates/workshop/ui/dist/
+/ui/**/node_modules/
+/ui/app/dist/
 # tauri-build's generated ACL schemas, regenerated on every workshop build.
-/crates/workshop/desktop/gen/
+/crates/workshop/gen/

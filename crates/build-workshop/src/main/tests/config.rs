@@ -6,11 +6,7 @@ use super::*;
 use crate::bundle::Platform;
 
 fn tauri_config(name: &str) -> Value {
-    let path = repository_root()
-        .join("crates")
-        .join("workshop")
-        .join("desktop")
-        .join(name);
+    let path = repository_root().join("crates").join("workshop").join(name);
     let text = std::fs::read_to_string(&path).expect("Tauri config");
     serde_json::from_str(&text).expect("Tauri config JSON")
 }
@@ -42,12 +38,9 @@ fn windows_installer_ships_no_separate_plugin_libraries() {
         .as_str()
         .expect("NSIS template")
         .to_owned();
-    let installer = std::fs::read_to_string(
-        repository_root()
-            .join("crates/workshop/desktop")
-            .join(template),
-    )
-    .expect("NSIS installer");
+    let installer =
+        std::fs::read_to_string(repository_root().join("crates/workshop").join(template))
+            .expect("NSIS installer");
     for prefix in [r#"File "/oname=plugins\"#, r#"Delete "$INSTDIR\plugins\"#] {
         let files: Vec<_> = installer
             .lines()
