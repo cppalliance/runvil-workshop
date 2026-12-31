@@ -15,8 +15,6 @@
 // Derived from murm-ui 0.2.0 `components/dropdown.ts`, copyright (c) 2026
 // Lev Morozov, MIT License; the full notice is in THIRD_PARTY_NOTICES.md.
 
-import "./dropdown.css";
-
 import { ICON_CHECK } from "./icons";
 
 /** One action row in a dropdown menu. */

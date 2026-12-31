@@ -16,8 +16,6 @@
 // then computed), else the 1s of a transcript tone modifier (a detached
 // element has no computed style yet), else the stylesheet's 2s default.
 
-import "./shimmer.css";
-
 /** The class that carries the sweep. */
 const SHIMMER_CLASS = "ws-shimmer-text";
 

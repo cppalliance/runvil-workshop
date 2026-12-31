@@ -1,5 +1,5 @@
 // Scope: Build the footer status bar DOM regions and update its text, error styling, and busy barberpole.
-// Excludes: `@workshop/platform` defines service contracts; `app/src/status/status-bar.ts` wires observer frames and indicator slots.
+// Excludes: `@workshop/platform` defines service contracts; `src/status/status-bar.ts` wires observer frames and indicator slots.
 
 // The status bar view for the Workshop family's UIs: a permanent
 // full-width footer with a text region on the left and, on the right, a
@@ -11,8 +11,6 @@
 // extras region with its own controls. The view owns no timers, listeners, or polling; the
 // consumer drives it through setText and setBusy and owns every
 // lifecycle.
-
-import "./status-bar.css";
 
 /** Options for {@link StatusBarView.setText}. */
 export interface StatusBarText {

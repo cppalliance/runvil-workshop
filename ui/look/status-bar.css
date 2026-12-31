@@ -1,5 +1,5 @@
-/* Styles for status-bar.ts, which imports this file; esbuild bundles it
-   into the consuming UI's app.css. Themed values come from the :root
+/* Styles for status-bar.ts; the consuming UI's src/app.css imports this
+   file into dist/bundle/app-<hash>.css. Themed values come from the :root
    tokens in tokens.css. Styles the bar itself, the text/extras/right
    regions, the busy barberpole, the generic status LED primitive
    (idle lens, lit modifiers, and the pulse/decay transitions), the

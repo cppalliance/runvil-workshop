@@ -6,7 +6,7 @@
 - While major version is 0, there are no users: never add backward-compatibility features or legacy code, and never describe how it used to work.
 - Never commit plan files or scratch logs to the repository.
 - Every crate, every reusable UI package, and every UI source or test area directory has an `AGENTS.md` starting with `# <name>` and one short paragraph (under 80 words) in plain, short sentences without chained clauses: one sentence stating its single responsibility, one stating what it refuses to own or depend on, and up to two on its most surprising constraints. Omit lists of files, symbols, counts, tools, Packs, and dependencies, and do not repeat root rules. If a crate's responsibility does not fit in one sentence, split the crate.
-- Every aggregate directory (`crates/`, `ui/`, `ui/app/`, `ui/app/src/`, `ui/app/unit/`, `ui/app/test/`) has an `AGENTS.md` starting with `# <Family>` and one short paragraph (under 80 words): what its children have in common, what belongs in a subdirectory, what stays at the root, where exceptions go, and why. Follow with family-wide rules that apply to everything below it. Omit lists of crates, files, symbols, counts, and dependencies, and do not repeat root rules.
+- Every aggregate directory (`crates/`, `ui/`, `ui/src/`, `ui/unit/`, `ui/test/`) has an `AGENTS.md` starting with `# <Family>` and one short paragraph (under 80 words): what its children have in common, what belongs in a subdirectory, what stays at the root, where exceptions go, and why. Follow with family-wide rules that apply to everything below it. Omit lists of crates, files, symbols, counts, and dependencies, and do not repeat root rules.
 - A line stays in any `AGENTS.md` only if it is non-obvious (not clear from code, types, or manifests), stale-proof (names no files, symbols, counts, or dependency lists), at the right level (applies to everything below it without repeating an ancestor), and actionable (prevents a real mistake or changes an edit decision). Rewrite a critical rule without the names if it fails only stale-proof; otherwise move detailed behavior to code comments or docs.
 
 ## Definitions
@@ -56,8 +56,8 @@ The terms below have exactly one meaning each, everywhere in this repository: co
 - Rust docs: `cargo doc --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api`, with `RUSTDOCFLAGS="-D warnings"`. Clippy does not run rustdoc lints, so never skip this.
 - Custom lints: `cargo dylint --all -- --locked --workspace --all-targets --all-features`, with `cargo-dylint` and `dylint-link` installed. The lints and their UI tests live in `cppalliance/dylints`, at the `rev` the root `Cargo.toml`'s `[workspace.metadata.dylint]` pins; a new lint lands there first.
 - Structural checks: `cargo test -p build-xtask` and `cargo xtask tidy`.
-- UI install, typecheck, and tests: `npm ci --prefix ui`, `npm --prefix ui --workspaces run typecheck`, `npm --prefix ui/app run test:unit`, and `npm --prefix ui/app run build && npm --prefix ui --workspaces run test`.
-- Wording: `node --test ui/app/unit/docs-claims.mjs`, from any directory, no `npm ci` needed.
+- UI install, typecheck, and tests: `npm ci --prefix ui`, `npm --prefix ui run typecheck && npm --prefix ui run typecheck --workspaces --if-present`, `npm --prefix ui run test:unit`, and `npm --prefix ui run build && npm --prefix ui test && npm --prefix ui test --workspaces --if-present`.
+- Wording: `node --test ui/unit/docs-claims.mjs`, from any directory, no `npm ci` needed.
 
 ## Structural Rules
 
@@ -69,5 +69,5 @@ The terms below have exactly one meaning each, everywhere in this repository: co
 
 ## SPA and CSS Rules
 
-- Workshop UI stylesheets use custom properties from the shared `@workshop/look` token tiers and the app's component token sheet, never raw color, size, or spacing values.
+- Workshop UI stylesheets use custom properties from the shared `@workshop/look` token tiers and the root stylesheet entry's component token block, never raw color, size, or spacing values.
 - Every persisted UI value goes through the server-backed `ui-storage` adapter rather than browser storage. Account state (preferences and ephemera such as editor toggles, zoom, recent files, and command history) goes to the user-state bucket (`workshop-user-state`, `/user/state`). Workspace-scoped state, anything that should travel with the **rvwork** workspace document, goes to the workspace-file state bucket (`/workspace/file/state`). A new persisted value is a new allow-listed key in one of those buckets, added on the server first.

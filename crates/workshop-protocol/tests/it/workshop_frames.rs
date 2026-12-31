@@ -1,5 +1,5 @@
 //! The shared workshop-frame fixture pins: the same JSON the SPA suite
-//! (`ui/app/unit/transport/workshop-wire-fixtures.mjs`) asserts, so a
+//! (`ui/unit/transport/workshop-wire-fixtures.mjs`) asserts, so a
 //! wire drift on either side fails that side's fixture test.
 
 use workshop_protocol::{

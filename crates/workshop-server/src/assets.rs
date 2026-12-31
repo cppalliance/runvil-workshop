@@ -70,16 +70,6 @@ pub(crate) fn routes() -> Router {
             get(|| async { logical_asset("app.css", "text/css; charset=utf-8") }),
         )
         .route(
-            "/style.css",
-            get(|| async {
-                ui_asset(
-                    "style.css",
-                    "text/css; charset=utf-8",
-                    CachePolicy::Revalidate,
-                )
-            }),
-        )
-        .route(
             "/pcm-worklet.js",
             get(|| async {
                 ui_asset(

@@ -1,5 +1,5 @@
 // Scope: Mount a focus-trapped modal dialog overlay with optional text input, Escape dismissal, and focus restoration.
-// Excludes: `showPanelDialog` in `app/src/shell/` adapts panel-scoped dialog options; feature callers own action callbacks.
+// Excludes: `showPanelDialog` in `src/shell/` adapts panel-scoped dialog options; feature callers own action callbacks.
 
 // The focus-trapped modal dialog for the Workshop family's UIs: an overlay
 // inside a container element, a role="dialog" (or "alertdialog") surface, an
@@ -21,8 +21,6 @@
 // orders them the way the skin does: a confirmation puts the primary button
 // first (Windows order: Save, Don't Save, Cancel), a form puts it last
 // (Cancel first). The other buttons keep the order they were given.
-
-import "./modal.css";
 
 const FOCUSABLE_SELECTOR =
   'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';

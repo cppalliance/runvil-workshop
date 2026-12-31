@@ -238,7 +238,7 @@ fn watch_covers_the_workspace_root_and_the_other_members() {
     let ui = root.join("ui");
     write(&ui.join("package.json"), r#"{ "name": "ui" }"#);
     write(&ui.join("index.html"), "");
-    write(&ui.join("src").join("main.ts"), "");
+    write(&ui.join("src").join("app.ts"), "");
     let paths = watched_paths(&ui, &CONFIG).unwrap();
     for expected in [
         root.join("package.json"),
@@ -261,10 +261,51 @@ fn watch_covers_the_workspace_root_and_the_other_members() {
 }
 
 #[test]
+fn watch_covers_sibling_members_when_ui_dir_is_the_workspace_root() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let ui = temp.path().join("ui");
+    write(
+        &ui.join("package.json"),
+        r#"{ "name": "workshop-ui", "workspaces": ["look", "platform"] }"#,
+    );
+    write(&ui.join("package-lock.json"), "{}");
+    write(&ui.join("look").join("tokens.css"), "");
+    write(&ui.join("platform").join("lifecycle.ts"), "");
+    write(&ui.join("src").join("app.ts"), "");
+    write(&ui.join("src").join("app.css"), "");
+    let paths = watched_paths(&ui, &CONFIG).unwrap();
+    for expected in [
+        ui.join("src"),
+        ui.join("package.json"),
+        ui.join("package-lock.json"),
+        ui.join("look"),
+        ui.join("platform"),
+    ] {
+        assert!(
+            paths.contains(&expected),
+            "{} is not watched",
+            expected.display()
+        );
+    }
+    assert_eq!(
+        paths
+            .iter()
+            .filter(|path| **path == ui.join("package.json"))
+            .count(),
+        1,
+        "ui/package.json must be listed only once"
+    );
+    assert!(
+        !paths.contains(&ui),
+        "the UI directory is watched recursively"
+    );
+}
+
+#[test]
 fn watch_lists_only_paths_that_exist() {
     let temp = tempfile::TempDir::new().unwrap();
     let ui = temp.path().join("ui");
-    write(&ui.join("src").join("main.ts"), "");
+    write(&ui.join("src").join("app.ts"), "");
     let paths = watched_paths(&ui, &CONFIG).unwrap();
     assert!(paths.contains(&ui.join("src")));
     for path in &paths {

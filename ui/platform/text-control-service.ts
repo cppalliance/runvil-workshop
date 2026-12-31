@@ -12,7 +12,7 @@
 //
 // The service owns the document focus tracker and binds the inputFocus,
 // editorTextFocus, and textInputFocus context keys, so menus and
-// keybindings see focus state from first paint: main.ts resolves the
+// keybindings see focus state from first paint: the composition root resolves the
 // TEXT_CONTROL_SERVICE token at boot. The tracker also remembers the
 // last editable target, because clicking a menu row moves focus to the
 // menu before the command runs.
@@ -237,6 +237,6 @@ export class TextControlService implements IDisposable {
 export const TEXT_CONTROL_SERVICE = createServiceToken<TextControlService>("workshop.textControl");
 
 // Self-registration: the default instance is shared by every consumer in
-// the process. main.ts resolves the token at boot so the focus keys exist
+// the process. The composition root resolves the token at boot so the focus keys exist
 // from first paint.
 registerService(TEXT_CONTROL_SERVICE, () => new TextControlService(getService(CONTEXT_KEY_SERVICE)));

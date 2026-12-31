@@ -11,8 +11,6 @@
 // rounded bar, as on Cursor's settings pages) and the workbench bar (a 2px
 // square-ended green line, as under the editor tabs).
 
-import "./progress.css";
-
 /** The two progress variants. */
 export type ProgressVariant = "settings" | "workbench";
 

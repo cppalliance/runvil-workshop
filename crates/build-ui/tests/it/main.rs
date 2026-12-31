@@ -9,17 +9,16 @@ use std::process::Command;
 /// Differential behavior test over real build outputs: the Rust
 /// implementer (`build_ui::build_in`, what `cargo build` runs through
 /// the crate build scripts) and the Node implementer
-/// (`ui/app/build.mjs --out`, the fast-iteration path) must emit the same
+/// (`ui/build.mjs --out`, the fast-iteration path) must emit the same
 /// layout - the same hash-normalized file set, the same manifest, and
 /// the same stamped index page. Skips with a message when Node.js or
 /// the Workshop npm workspace install is absent.
 #[test]
 fn both_implementers_emit_the_same_layout() -> anyhow::Result<()> {
-    let workspace_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let ui_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
         .join("ui");
-    let ui_dir = workspace_dir.join("app");
     if !node_available() {
         eprintln!("skipping: node is not on PATH; install Node.js 22 to run this test");
         return Ok(());
@@ -28,7 +27,7 @@ fn both_implementers_emit_the_same_layout() -> anyhow::Result<()> {
         eprintln!(
             "skipping: no esbuild install at or above {}; run `npm ci` in {} first",
             ui_dir.display(),
-            workspace_dir.display()
+            ui_dir.display()
         );
         return Ok(());
     }

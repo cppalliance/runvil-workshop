@@ -5,7 +5,7 @@
 // (editorTextFocus, editorLangId, inputFocus, config.editor.*) that
 // menus, keybindings, and action preconditions evaluate their `when`
 // expressions against. Features bind keys with createKey in their
-// register() or in main.ts - never at contribution-module scope, because
+// register() or in the composition root - never at contribution-module scope, because
 // a service instance must exist first - and run bodies read or write
 // them through the registry at call time. One global service holds every
 // key; the seam for per-DOM-subtree scoping later is this service, not

@@ -236,19 +236,23 @@ jobs:
 
       - name: Typecheck
         working-directory: ui
-        run: npm run typecheck --workspaces --if-present
+        run: |
+          npm run typecheck
+          npm run typecheck --workspaces --if-present
 
       - name: Unit tests
         working-directory: ui
-        run: npm run test:unit --workspace app
+        run: npm run test:unit
 
       - name: Build
         working-directory: ui
-        run: npm run build --workspace app
+        run: npm run build
 
       - name: Test
         working-directory: ui
-        run: npm test --workspaces --if-present
+        run: |
+          npm test
+          npm test --workspaces --if-present
 
   supply-chain:
     runs-on: [self-hosted, Linux, X64, runvil]

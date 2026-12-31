@@ -31,7 +31,7 @@ async fn recorded_speech_revises_the_editor_then_undoes_and_sends() {
     let bundle_copy = dir.path().join("ui");
     let status = tokio::task::spawn_blocking(move || {
         Command::new("node")
-            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/app/test/speech-editor.js"))
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/test/speech-editor.js"))
             .arg(format!("http://{address}"))
             .arg(Path::new(env!("OUT_DIR")).join("ui-dist"))
             .arg(bundle_copy)

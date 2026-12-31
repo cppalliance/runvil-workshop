@@ -326,22 +326,22 @@ fn write_minimal_agents_tree(root: &Path) {
     );
     write_agents_file(
         root,
-        "ui/app/src/sample/AGENTS.md",
+        "ui/src/sample/AGENTS.md",
         "# sample\n\nOwns the sample feature state and view. Native capabilities stay in `shell/`.\n",
     );
     write_agents_file(
         root,
-        "ui/app/unit/sample/AGENTS.md",
+        "ui/unit/sample/AGENTS.md",
         "# sample\n\nVerifies pure sample state transitions in plain Node. Rendered view checks stay in `test/sample/`.\n",
     );
     write_agents_file(
         root,
-        "ui/app/test/sample/AGENTS.md",
+        "ui/test/sample/AGENTS.md",
         "# sample\n\nExercises mounted sample views against simulated DOM elements. Pure state checks stay in `unit/sample/`.\n",
     );
-    // Excluded support directories under `ui/app/test/` require no charter.
-    std::fs::create_dir_all(root.join("ui/app/test/helpers")).expect("helpers dir");
-    std::fs::create_dir_all(root.join("ui/app/test/fixtures")).expect("fixtures dir");
+    // Excluded support directories under `ui/test/` require no charter.
+    std::fs::create_dir_all(root.join("ui/test/helpers")).expect("helpers dir");
+    std::fs::create_dir_all(root.join("ui/test/fixtures")).expect("fixtures dir");
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn minimal_valid_agents_md_tree_passes_and_skips_test_helpers_and_fixtures() {
 fn missing_leaf_or_aggregate_agents_md_is_reported() {
     let root = tempfile::TempDir::new().expect("tempdir");
     write_minimal_agents_tree(root.path());
-    std::fs::remove_file(root.path().join("ui/app/src/AGENTS.md")).expect("remove aggregate");
+    std::fs::remove_file(root.path().join("ui/src/AGENTS.md")).expect("remove aggregate");
     std::fs::remove_file(root.path().join("crates/workshop-sample/AGENTS.md"))
         .expect("remove leaf");
     let violations = agents_md_violations(root.path());
@@ -367,7 +367,7 @@ fn missing_leaf_or_aggregate_agents_md_is_reported() {
     assert!(
         violations
             .iter()
-            .any(|v| v.contains("ui/app/src/AGENTS.md") && v.contains("missing")),
+            .any(|v| v.contains("ui/src/AGENTS.md") && v.contains("missing")),
         "{violations:?}"
     );
     assert!(
@@ -392,7 +392,7 @@ fn eighty_word_or_longer_leaf_and_aggregate_summaries_are_reported_while_79_pass
     );
     write_agents_file(
         root.path(),
-        "ui/app/unit/sample/AGENTS.md",
+        "ui/unit/sample/AGENTS.md",
         &format!("# sample\n\n{seventy_nine_words}.\n"),
     );
     assert!(
@@ -410,7 +410,7 @@ fn eighty_word_or_longer_leaf_and_aggregate_summaries_are_reported_while_79_pass
     );
     write_agents_file(
         root.path(),
-        "ui/app/unit/sample/AGENTS.md",
+        "ui/unit/sample/AGENTS.md",
         &format!("# sample\n\n{eighty_words}.\n"),
     );
     let violations = agents_md_violations(root.path());
@@ -424,7 +424,7 @@ fn eighty_word_or_longer_leaf_and_aggregate_summaries_are_reported_while_79_pass
     assert!(
         violations
             .iter()
-            .any(|v| v.contains("ui/app/unit/sample/AGENTS.md") && v.contains("80 words")),
+            .any(|v| v.contains("ui/unit/sample/AGENTS.md") && v.contains("80 words")),
         "{violations:?}"
     );
 }
@@ -435,13 +435,13 @@ fn multi_paragraph_leaf_agents_md_is_reported() {
     write_minimal_agents_tree(root.path());
     write_agents_file(
         root.path(),
-        "ui/app/src/sample/AGENTS.md",
+        "ui/src/sample/AGENTS.md",
         "# sample\n\nFirst short paragraph.\n\nSecond forbidden paragraph.\n",
     );
     let violations = agents_md_violations(root.path());
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
-        violations[0].contains("ui/app/src/sample/AGENTS.md")
+        violations[0].contains("ui/src/sample/AGENTS.md")
             && violations[0].contains("exactly one paragraph"),
         "{violations:?}"
     );
@@ -499,12 +499,12 @@ fn filename_and_dependency_leaks_in_leaf_aggregate_and_root_agents_md_are_report
     write_agents_file(
         root.path(),
         "AGENTS.md",
-        "# Test Repo\n\n- Keep tokens in `component.css`.\n\n## Verification\n\n- Run `node --test ui/app/unit/docs-claims.mjs`.\n",
+        "# Test Repo\n\n- Keep tokens in `app.css`.\n\n## Verification\n\n- Run `node --test ui/unit/docs-claims.mjs`.\n",
     );
     let root_violations = agents_md_violations(root.path());
     assert_eq!(root_violations.len(), 1, "{root_violations:?}");
     assert!(
-        root_violations[0].contains("component.css"),
+        root_violations[0].contains("app.css"),
         "{root_violations:?}"
     );
 }

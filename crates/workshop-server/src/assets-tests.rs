@@ -123,7 +123,6 @@ async fn every_asset_forces_revalidation() {
     for uri in [
         "/",
         "/app.js",
-        "/style.css",
         "/app.css",
         "/pcm-worklet.js",
         "/icons/runvil-icon.png",
@@ -151,11 +150,6 @@ async fn index_is_served_at_the_root() {
 #[tokio::test]
 async fn app_js_is_served_as_javascript() {
     assert_ui_asset("/app.js", "text/javascript; charset=utf-8").await;
-}
-
-#[tokio::test]
-async fn style_css_is_served_as_css() {
-    assert_ui_asset("/style.css", "text/css; charset=utf-8").await;
 }
 
 #[tokio::test]
@@ -263,8 +257,8 @@ async fn the_index_page_references_the_hashed_bundle() {
         "index.html loads the hashed styles {styles:?}"
     );
     assert!(
-        !html.contains("src=\"/app.js\""),
-        "index.html never references the unversioned script"
+        !html.contains("src=\"/app.js\"") && !html.contains("href=\"/app.css\""),
+        "index.html never references the unversioned entry assets"
     );
 }
 

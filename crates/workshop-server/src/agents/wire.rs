@@ -4,11 +4,11 @@
 //! with the final answer, thought or tool request that replaces them.
 //!
 //! The TypeScript half of this contract is
-//! `ui/app/src/transport/protocol.ts`; the two files
+//! `ui/src/transport/protocol.ts`; the two files
 //! cross-cite each other so a shape change touches both or neither.
 //! Every shape is pinned by this module's tests and by the shared fixture
 //! `tests/fixtures/agent-frames.json`, asserted as the same JSON by the
-//! SPA suite's `ui/app/unit/transport/agent-wire-fixtures.mjs`, so drift
+//! SPA suite's `ui/unit/transport/agent-wire-fixtures.mjs`, so drift
 //! on either side fails that side's tests.
 
 use std::borrow::Cow;

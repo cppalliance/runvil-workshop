@@ -40,14 +40,7 @@ const AGENTS_SUMMARY_WORD_LIMIT: usize = 80;
 
 /// Aggregate directories required to carry a multi-section `AGENTS.md`
 /// opening with a `<80-word` summary paragraph.
-const AGGREGATE_AGENTS_DIRS: &[&str] = &[
-    "crates",
-    "ui",
-    "ui/app",
-    "ui/app/src",
-    "ui/app/unit",
-    "ui/app/test",
-];
+const AGGREGATE_AGENTS_DIRS: &[&str] = &["crates", "ui", "ui/src", "ui/unit", "ui/test"];
 
 /// Fixed leaf package directories required to carry a single-paragraph
 /// `<80-word` `AGENTS.md`.
@@ -274,8 +267,8 @@ fn has_marker(dir: &Path) -> bool {
 ///   words, zero concrete source/asset filename mentions, and zero third-party
 ///   dependency names.
 /// - Every crate directory under `crates/*`, `ui/look`, `ui/platform`, and
-///   every area subdirectory of `ui/app/src/`, `ui/app/unit/`, and
-///   `ui/app/test/` (excluding `helpers` and `fixtures`) has an `AGENTS.md`
+///   every area subdirectory of `ui/src/`, `ui/unit/`, and `ui/test/`
+///   (excluding `helpers` and `fixtures`) has an `AGENTS.md`
 ///   starting with `# <dir-name>`, followed by a single paragraph strictly
 ///   under 80 words, zero concrete source/asset filename mentions, and zero
 ///   third-party dependency names.
@@ -296,9 +289,9 @@ fn agents_md_violations(root: &Path) -> Vec<String> {
     }
     for (parent_rel, skip) in [
         ("crates", &["target"][..]),
-        ("ui/app/src", &[][..]),
-        ("ui/app/unit", &[][..]),
-        ("ui/app/test", &["fixtures", "helpers"][..]),
+        ("ui/src", &[][..]),
+        ("ui/unit", &[][..]),
+        ("ui/test", &["fixtures", "helpers"][..]),
     ] {
         check_leaf_parent_dir(root, parent_rel, skip, &mut violations);
     }

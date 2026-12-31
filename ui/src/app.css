@@ -1,0 +1,248 @@
+/* ==========================================================================
+   Runvil Workshop stylesheet entry (src/app.css)
+
+   TypeScript modules import only TypeScript; this stylesheet hub owns CSS
+   composition across Dockview, @workshop/look, the colocated <area>/*.css
+   feature sheets, Tier 3 component tokens, and the global resets and view
+   scrollbars.
+
+   Cascade ordering:
+   1. @layer vendor (Dockview defaults)
+   2. @layer components (@workshop/look base controls, dialogs, menus,
+      progress, status bar, and toasts; menu scrollbars in controls.css stay
+      unlayered on purpose to pair with the unlayered view scrollbars below)
+   3. Unlayered Workshop feature sheets (<area>/*.css), component tokens,
+      document resets, and view scrollbars - overriding vendor and look
+      defaults without fighting specificity while remaining visible to jsdom.
+   ========================================================================== */
+
+@layer vendor, components;
+
+@import "dockview/dist/styles/dockview.css" layer(vendor);
+
+@import "@workshop/look/tokens.css";
+@import "@workshop/look/sizes.css";
+@import "@workshop/look/semantic.css";
+@import "@workshop/look/controls.css";
+@import "@workshop/look/shimmer.css";
+@import "@workshop/look/dropdown.css";
+@import "@workshop/look/modal.css";
+@import "@workshop/look/progress.css";
+@import "@workshop/look/status-bar.css";
+@import "@workshop/look/toast.css";
+
+@import "./shell/window-chrome.css";
+@import "./shell/command-center.css";
+@import "./shell/model-picker-trigger.css";
+@import "./shell/token-ring.css";
+@import "./shell/update-view.css";
+@import "./shell/about-dialog.css";
+@import "./menus/window-menu.css";
+@import "./menus/quick-input.css";
+@import "./layout/zones.css";
+@import "./layout/watermark.css";
+@import "./workspace/workshop-panel.css";
+@import "./editor/editor-panel.css";
+@import "./chatbox/chat-box.css";
+@import "./chatbox/typeahead-popup.css";
+@import "./stt/stt.css";
+@import "./agent/agent-pane-header.css";
+@import "./agent/agent-session.css";
+@import "./agent/agent-toolbar.css";
+@import "./agent/mode-chip.css";
+@import "./agent/transcript.css";
+@import "./agent/collapsible.css";
+@import "./agent/human-message.css";
+@import "./agent/markdown-render.css";
+@import "./agent/tool-line.css";
+@import "./run/run-panel.css";
+
+/* Tier 3 - per-component tokens: one named slot per component sizing
+   decision, mapped to semantic aliases or base primitives. A component's
+   CSS references only its own slots and the semantic tier. */
+:root {
+  /* Agent session feed */
+  --ws-agent-toolbar-gap: var(--ws-size-4);
+
+  /* Composer controls: the mode menu is at least 170px wide; the model menu is
+     230px wide and at most 320px tall; the model button's chevron is 9px */
+  --ws-mode-menu-min-width: var(--ws-size-170);
+  --ws-model-menu-width: var(--ws-size-230);
+  --ws-model-menu-max-height: var(--ws-size-320);
+  --ws-model-chevron-size: var(--ws-size-9);
+  --ws-token-ring-margin: var(--ws-size-2-5);
+
+  /* Chat pane chrome: a 35px header row; chat tabs 60 to 120px wide, and the
+     active one can grow to 200px */
+  --ws-pane-header-height: var(--ws-size-35);
+  --ws-chat-tab-min-width: var(--ws-size-60);
+  --ws-chat-tab-max-width: var(--ws-size-120);
+  --ws-chat-tab-active-max-width: var(--ws-size-200);
+  --ws-chat-tab-padding: var(--ws-size-3) var(--ws-size-6);
+  --ws-chat-history-width: var(--ws-size-252);
+  --ws-chat-history-max-width: calc(var(--ws-size-vw-100) - var(--ws-size-24));
+  --ws-chat-history-max-height: min(var(--ws-size-vh-48), var(--ws-size-420));
+
+  /* Agent transcript */
+  --ws-transcript-row-inset: var(--ws-size-11);
+  --ws-transcript-row-enter: var(--ws-duration-160);
+  --ws-transcript-footer-height: var(--height-base);
+  --ws-collapsible-chevron-size: var(--ws-size-12);
+  --ws-collapsible-chevron-gap: var(--ws-size-3);
+  --ws-human-min-width: var(--ws-size-150);
+  --ws-human-clip-height: var(--ws-size-77);
+  --ws-human-fade-height: var(--ws-size-41);
+  --ws-human-bleed-top: var(--ws-size-2);
+  --ws-human-bleed-bottom: var(--ws-size-8);
+  --ws-human-stuck-fade-height: var(--space-5);
+  --ws-tool-block-max-height: var(--ws-size-240);
+  --ws-web-card-width: var(--ws-size-360);
+  --ws-web-card-max-height: var(--ws-size-280);
+
+  /* Agent markdown */
+  --ws-markdown-heading-gap-large: var(--ws-size-20-5);
+  --ws-markdown-list-gap-end: var(--ws-size-18);
+  --ws-markdown-inline-code-padding: var(--ws-size-1-5) var(--ws-size-2);
+  --ws-markdown-inline-code-radius: var(--ws-size-5);
+  --ws-markdown-quote-bar-width: var(--ws-size-3);
+
+  /* Prompt input */
+  --ws-prompt-chip-label-max-width: var(--ws-size-200);
+
+  /* Composer: the toolbar sits 9px under the editor; the action glyph is 14px */
+  --ws-composer-toolbar-gap: var(--ws-size-9);
+  --ws-composer-action-glyph: var(--ws-size-14);
+
+  /* Mention typeahead: the @ menu is 240px wide and at most 280px tall */
+  --ws-typeahead-width: var(--ws-size-240);
+  --ws-typeahead-max-height: var(--ws-size-280);
+
+  /* Chrome: about dialog (a 380px card), model picker, update view */
+  --ws-about-width: var(--ws-size-380);
+  --ws-about-icon-size: var(--ws-size-48);
+  --ws-about-label-width: var(--ws-size-60);
+  --ws-model-trigger-max-width: var(--ws-size-200);
+  --ws-update-banner-offset: var(--ws-size-22);
+  --ws-update-banner-width: var(--ws-size-360);
+  --ws-update-screen-width: var(--ws-size-560);
+  --ws-update-log-max-height: var(--ws-size-180);
+
+  /* Quick input: a frame min(62vw, 820px) wide and at most 80vw, 35px under
+     the top; 22px rows padded 0 7px with a 0 5px margin; the box 26px tall
+     inside a 4px 6px header; the list at most min(440px, 40vh) tall */
+  --ws-quick-input-width: min(var(--ws-size-vw-62), var(--ws-size-820));
+  --ws-quick-input-max-width: var(--ws-size-vw-80);
+  --ws-quick-input-top: var(--ws-size-35);
+  --ws-quick-input-header-padding: var(--ws-size-4) var(--ws-size-6);
+  --ws-quick-input-box-height: var(--ws-size-26);
+  --ws-quick-input-box-padding: 0 var(--ws-size-7);
+  --ws-quick-input-list-max-height: min(var(--ws-size-440), var(--ws-size-vh-40));
+  --ws-quick-input-row-height: var(--ws-size-22);
+  --ws-quick-input-row-padding: 0 var(--ws-size-7);
+  --ws-quick-input-row-margin: 0 var(--ws-size-5);
+  --ws-quick-input-description-size: var(--ws-size-em-0-9);
+  --ws-quick-input-key-padding: var(--ws-size-3);
+  --ws-quick-input-key-radius: var(--ws-size-3);
+  --ws-quick-input-chord-gap: var(--ws-size-6);
+
+  /* Workbench inputs and selects: the IDE's own fields, which the run
+     panel's toolbar and arguments take. 26px tall, a 2px radius, a 1px
+     border; a select pads 2px 23px 2px 8px and draws a 16px caret 6px from
+     the right */
+  --ws-workbench-input-height: var(--ws-size-26);
+  --ws-workbench-input-radius: var(--ws-size-2);
+  --ws-workbench-input-border: var(--ws-border-width) solid var(--border);
+  --ws-workbench-select-padding: var(--ws-size-2) var(--ws-size-23) var(--ws-size-2) var(--ws-size-8);
+  --ws-workbench-select-caret-size: var(--ws-size-16);
+  --ws-workbench-select-caret-inset: var(--ws-size-6);
+
+  /* Run panel: a 35px toolbar and controls 240px wide
+     in a Settings row; the prose box is at least 100px tall */
+  --ws-run-toolbar-height: var(--ws-size-35);
+  --ws-run-control-width: var(--ws-size-240);
+  --ws-run-prose-min-height: var(--ws-size-100);
+
+  /* Layout: workshop tree */
+  --ws-tree-indent: var(--ws-size-8);
+
+  /* Menus: bar buttons and popovers share a 5px radius */
+  --ws-menu-item-radius: var(--ws-size-5);
+  --ws-menu-radius: var(--ws-size-5);
+
+  /* STT mic recording ring and bloom */
+  --ws-stt-mic-shadow:
+    0 0 0 var(--ws-size-1) var(--danger),
+    0 0 var(--ws-size-6) color-mix(in oklab, var(--danger) 55%, transparent);
+  --ws-stt-mic-shadow-recording:
+    0 0 0 var(--ws-size-1) var(--danger),
+    0 0 var(--ws-size-8) color-mix(in oklab, var(--danger) 70%, transparent);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* --------------------------------------------------------------------------
+   Custom scrollbars, applied globally: Cursor's view bars - a square
+   translucent thumb on a transparent track that shows while the scroller
+   is hovered, so the bar reads as an overlay on whatever surface scrolls.
+   WebView2 is Chromium, so the ::-webkit-scrollbar pseudoelements are the
+   styled surface. Chromium ignores them on any element that sets
+   `scrollbar-width` or `scrollbar-color`, so that standard pair applies
+   the same intent only to engines without the pseudoelements. Widths and
+   colors are variables so a skin can retune them from the token sheet;
+   menus take the narrower bar from .scrollbar-menu in @workshop/look.
+   -------------------------------------------------------------------------- */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+::-webkit-scrollbar {
+  width: var(--scrollbar-width);
+  height: var(--scrollbar-width);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 0;
+}
+
+:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-prose);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* The window is one column: the desk fills it above the full-width
+   status bar. */
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  margin: 0;
+}

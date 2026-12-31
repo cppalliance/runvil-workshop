@@ -1,6 +1,6 @@
 ---
 description: Workshop SPA conventions - vertical feature areas, scope headers, lazy panel chunks, CSS colocation, token-only values
-globs: ui/app/**,ui/look/**,ui/platform/**
+globs: ui/**
 alwaysApply: false
 ---
 
@@ -8,19 +8,19 @@ alwaysApply: false
 
 ## Feature directories, scope headers, and lazy loading
 
-- The UI npm workspace at `ui/` unites the portable workbench (`ui/app/`) with reusable visual primitives (`ui/look/`, `@workshop/look`) and product-free browser mechanics (`ui/platform/`, `@workshop/platform`). Reusable packages never import `ui/app/`.
-- `ui/app/` is bundled through `crates/build-ui` and served by `crates/workshop-server`. `ui/app/src/` keeps startup (`main.ts`, `workbench.contributions.ts`), stylesheet token overrides (`component.css`), and `css.d.ts` at the source root, and groups feature code into vertical feature areas (`transport/`, `shell/`, `menus/`, `layout/`, `agent/`, `chatbox/`, `stt/`, `editor/`, `workspace/`, `run/`, `status/`). Every panel extends `WorkshopPart` from `@workshop/platform/workshop-part`.
+- The UI npm workspace at `ui/` unites the portable workbench (`ui/src/`, `ui/unit/`, `ui/test/`) with reusable visual primitives (`ui/look/`, `@workshop/look`) and product-free browser mechanics (`ui/platform/`, `@workshop/platform`). Reusable packages never import `ui/src/`.
+- `ui/` is bundled through `crates/build-ui` and served by `crates/workshop-server`. `ui/src/` keeps document markup (`index.html`), startup (`app.ts`, `workbench.contributions.ts`), and the stylesheet entry hub (`app.css`) at the source root, and groups feature code into vertical feature areas (`transport/`, `shell/`, `menus/`, `layout/`, `agent/`, `chatbox/`, `stt/`, `editor/`, `workspace/`, `run/`, `status/`). Every panel extends `WorkshopPart` from `@workshop/platform/workshop-part`.
 - Every handwritten TypeScript file starts with a two-line `// Scope:` and `// Excludes:` header naming the single decision it owns and the neighbor that owns the nearest tempting addition. Avoid catch-all utility directories and re-export barrels.
-- `ui/app/src/shell/` owns all `@tauri-apps/*` imports, `chrome.webview` bridges, and desktop capability probes (`ui/app/unit/tauri-boundary.mjs`). Check capability availability and handle refusal so plain browsers work without native APIs.
+- `ui/src/shell/` owns all `@tauri-apps/*` imports, `chrome.webview` bridges, and desktop capability probes (`ui/unit/tauri-boundary.mjs`). Check capability availability and handle refusal so plain browsers work without native APIs.
 - The workspace tree panel, its `tree` factory, and its Explorer, Primary Side Bar, and **rvwork** workspace-document actions live in `workspace/`; `layout/` holds the layout machinery (zones, boot, persistence, and the keybinding dispatcher), and no `layout/` module imports `workspace/`.
 - A feature directory that the panel registry loads lazily has an `index.ts` as its chunk entry (`ui/platform/panel-registry.ts`), exporting `register()` to install panel factories; other areas omit `index.ts`.
-- The entry bundle is the eagerly loaded composition: `ui/app/src/main.ts` and the `*.contribution.ts` modules reachable through `workbench.contributions.ts`. Lazy panels never import a module inside it, directly or through another import. Everything else that eager and lazy code both import, such as `@workshop/platform`, `transport/`, `shell/`, and shared modules like `layout/zones.ts`, is shared code. Lazy panels load via dynamic `import()` on first open.
+- The entry bundle is the eagerly loaded composition: `ui/src/app.ts` and the `*.contribution.ts` modules reachable through `workbench.contributions.ts`. Lazy panels never import a module inside it, directly or through another import. Everything else that eager and lazy code both import, such as `@workshop/platform`, `transport/`, `shell/`, and shared modules like `layout/zones.ts`, is shared code. Lazy panels load via dynamic `import()` on first open.
 - Registration, not central wiring: panel types, menu items, services, socket handlers, keyboard shortcuts, and lifecycle disposal self-register through the panel, menu/command, and service registries in `@workshop/platform`.
-- Pure Node tests without `jsdom` or built bundles live in `ui/app/unit/` (`unit/<area>/`); `jsdom`, built-bundle, and booted workbench tests live in `ui/app/test/` (`test/<area>/`), with shared test support in `test/helpers/` and shared test payloads in `test/fixtures/`.
+- Pure Node tests without `jsdom` or built bundles live in `ui/unit/` (`unit/<area>/`); `jsdom`, built-bundle, and booted workbench tests live in `ui/test/` (`test/<area>/`), with shared test support in `test/helpers/` and shared test payloads in `test/fixtures/`.
 
-## CSS colocation and tokens
+## CSS colocation, hub imports, and tokens
 
-- CSS lives beside its TypeScript, imported as a side-effect rather than in a separate styles tree. Every feature directory is self-contained: its TypeScript and CSS files sit together, plus `index.ts` when the panel registry loads it lazily. A designer finds the styles for the agent chat at `ui/app/src/agent/agent-session.css`, not by grepping a flat directory.
-- Workshop UI component CSS uses custom properties exclusively rather than raw color, size, or spacing values. Sizes and semantic tiers live in `@workshop/look`: primitives in `ui/look/sizes.css`, intent aliases in `ui/look/semantic.css`, and palette colors in `ui/look/tokens.css`, while per-component overrides live in `ui/app/src/component.css`.
+- CSS lives beside its TypeScript (`ui/src/<area>/*.css`), while TypeScript imports only TypeScript and `ui/src/app.css` `@import`s every stylesheet (`ui/unit/css-imports.mjs`). Every feature directory stays self-contained: a designer finds the styles for the agent chat at `ui/src/agent/agent-session.css`, not by grepping a flat directory.
+- Workshop UI component CSS uses custom properties exclusively rather than raw color, size, or spacing values. Sizes and semantic tiers live in `@workshop/look`: primitives in `ui/look/sizes.css`, intent aliases in `ui/look/semantic.css`, and palette colors in `ui/look/tokens.css`, while per-component overrides live in `ui/src/app.css`.
 - CSS classes use the `.ws-` project prefix (`.ws-agent-toolbar`).
 - Directories and files are kebab-case (`agent-session-view.ts`, `agent-session.css`).

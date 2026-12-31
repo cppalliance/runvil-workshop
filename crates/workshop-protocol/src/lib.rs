@@ -5,12 +5,12 @@
 //! Frames are grouped by direction - inbound (client to server) first,
 //! outbound (server to client) second. Every wire shape is pinned by the
 //! plain tests in `tests/it`. The TypeScript half of this contract is
-//! `ui/app/src/transport/protocol.ts`; the two files
+//! `ui/src/transport/protocol.ts`; the two files
 //! cross-cite each other so a shape change touches both or neither. The
 //! workshop-socket frame family is additionally pinned by the shared
 //! fixture `tests/fixtures/workshop-frames.json`, asserted by the
 //! `workshop_frames` test here and by the SPA suite's
-//! `ui/app/unit/transport/workshop-wire-fixtures.mjs`. The wire shapes
+//! `ui/unit/transport/workshop-wire-fixtures.mjs`. The wire shapes
 //! are additionally frozen end to end by the characterization tests in
 //! `workshop-server`'s `tests/it`.
 //!

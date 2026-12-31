@@ -110,7 +110,7 @@ test("the classifier admits own files and rejects everything else, lucide includ
     "@workshop/ui",
     "@workshop/shell",
     "lucide/dist/esm/icons/mic",
-    "../ui/src/main",
+    "../src/app",
     "../../shared-ui/tokens.css",
     "/abs/path",
   ]) {

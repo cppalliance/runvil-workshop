@@ -1,17 +1,16 @@
-//! Shared build-script helper that bundles a UI package's TypeScript
-//! sources with esbuild into the Cargo build output directory.
+//! Shared build-script helper that bundles a UI package's TypeScript and
+//! CSS entry points with esbuild into the Cargo build output directory.
 //!
 //! The workshop server drives its entire UI build through this crate: it
-//! keeps its package at `ui/app/` and calls [`build_sibling`].
-//! The bundle and copies of the static files land in `$OUT_DIR/ui-dist/`,
-//! which git never tracks, so no build step can dirty the repository.
-//! Cargo's
-//! change detection decides when the bundle is rebuilt. Splitting builds
-//! content-hash every bundle file and emit a `manifest.json` plus a
-//! stamped `index.html`; non-splitting builds keep the unversioned
-//! `app.js`. Building requires Node.js 22 and one `npm ci` per install
-//! root - the UI package itself, or the npm workspace root it is a member
-//! of; there is no fallback.
+//! keeps its package at `ui/` and calls [`build_sibling`].
+//! The bundle, stamped `index.html`, and copies of the static files land
+//! in `$OUT_DIR/ui-dist/`, which git never tracks, so no build step can
+//! dirty the repository. Cargo's change detection decides when the bundle
+//! is rebuilt. Splitting builds content-hash every bundle file and emit a
+//! `manifest.json` plus a stamped `index.html`; non-splitting builds emit
+//! unversioned `app.js`, `app.css`, and `index.html`. Building requires
+//! Node.js 22 and one `npm ci` per install root - the UI package itself,
+//! or the npm workspace root it is a member of; there is no fallback.
 //!
 //! ## Invariants
 //!
@@ -26,8 +25,6 @@ use std::process::Command;
 
 /// Static files copied next to the workshop UI bundle, relative to `ui/`.
 pub const WORKSHOP_STATIC_FILES: &[&str] = &[
-    "index.html",
-    "style.css",
     "pcm-worklet.js",
     "icons/runvil-icon.png",
     "icons/runvil-icon@2x.png",
@@ -43,21 +40,21 @@ pub struct UiBuild {
     pub define_app_version: bool,
     /// Code-split the bundle: dynamic imports become lazily loaded chunks
     /// under `chunks/`, and every bundle file is content-hashed - the
-    /// entry lands at `bundle/app-<hash>.js` (plus its extracted
-    /// `bundle/app-<hash>.css`), the chunks at `chunks/<name>-<hash>`.
-    /// The build then writes `manifest.json` (the logical-to-hashed name
-    /// map the workshop server's asset routes resolve through) and stamps
-    /// the dist copy of `index.html` with the hashed URLs. The workshop
-    /// UI splits because its panel registry lazy-loads feature
-    /// directories; a non-splitting build keeps the unversioned `app.js`.
+    /// entries land at `bundle/app-<hash>.js` and `bundle/app-<hash>.css`,
+    /// the chunks at `chunks/<name>-<hash>`. The build then writes
+    /// `manifest.json` (the logical-to-hashed name map the workshop
+    /// server's asset routes resolve through) and stamps `dist/index.html`
+    /// from `src/index.html` with the hashed URLs. The workshop UI splits
+    /// because its panel registry lazy-loads feature directories; a
+    /// non-splitting build emits unversioned `app.js` and `app.css`.
     pub splitting: bool,
 }
 
 /// The one entry point: `relative` is joined onto
 /// `CARGO_MANIFEST_DIR` to locate the UI package, so it serves a package
 /// nested in the crate and a package outside it (the workshop server
-/// passes `"../../ui/app"` for its package at `ui/app/`). Output
-/// lands in `$OUT_DIR/ui-dist/` either way.
+/// passes `"../../ui"` for its package at `ui/`). Output lands in
+/// `$OUT_DIR/ui-dist/` either way.
 ///
 /// # Errors
 /// Returns an error when not run through Cargo, when the resolved
@@ -86,12 +83,12 @@ pub fn build_sibling(relative: &str, config: UiBuild) -> anyhow::Result<()> {
     build_in(&ui_dir, &dist_dir, config)
 }
 
-/// Path-explicit variant of [`build_sibling`]: bundles `ui_dir/src/main.ts`
-/// into
-/// `dist_dir` without reading Cargo's environment. Tests use it to run
-/// the Rust implementer against a scratch output directory (setting
-/// process environment would require `unsafe`), and to compare the
-/// result against the Node build script's `--out` output.
+/// Path-explicit variant of [`build_sibling`]: bundles `ui_dir/src/app.ts`
+/// and `ui_dir/src/app.css` into `dist_dir` without reading Cargo's
+/// environment. Tests use it to run the Rust implementer against a scratch
+/// output directory (setting process environment would require `unsafe`),
+/// and to compare the result against the Node build script's `--out`
+/// output.
 ///
 /// # Errors
 /// Returns an error when no esbuild install is found at or above
@@ -107,7 +104,9 @@ pub fn build_in(ui_dir: &Path, dist_dir: &Path, config: UiBuild) -> anyhow::Resu
     bundle(ui_dir, dist_dir, &config)?;
     copy_static(ui_dir, dist_dir, config.static_files)?;
     if config.splitting {
-        finalize_hashing(dist_dir)?;
+        finalize_hashing(ui_dir, dist_dir)?;
+    } else {
+        copy_index_html(ui_dir, dist_dir)?;
     }
     Ok(())
 }
@@ -137,7 +136,9 @@ fn watched_paths(ui_dir: &Path, config: &UiBuild) -> anyhow::Result<Vec<PathBuf>
     // directory stays out: its inputs are listed above, and the jsdom
     // tests write its dist/.
     if let Some(workspace) = workspace_members(ui_dir)? {
-        paths.push(workspace.root.join("package.json"));
+        if workspace.root != normalize(ui_dir) {
+            paths.push(workspace.root.join("package.json"));
+        }
         paths.extend(workspace.members);
     }
     paths.retain(|path| path.exists());
@@ -201,7 +202,7 @@ fn workspace_members(ui_dir: &Path) -> anyhow::Result<Option<Workspace>> {
 }
 
 /// The nearest `package-lock.json` at or above `ui_dir`: the UI's own for
-/// a standalone package, the root's for an npm workspace member.
+/// a standalone package or workspace root, or an ancestor workspace root's.
 fn nearest_lockfile(ui_dir: &Path) -> Option<PathBuf> {
     normalize(ui_dir)
         .ancestors()
@@ -240,7 +241,7 @@ pub fn find_esbuild(ui_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Folds `.` and `..` lexically so the ancestor searches walk the real
-/// parent chain: the workshop server passes `crates/workshop-server/../../ui/app`,
+/// parent chain: the workshop server passes `crates/workshop-server/../../ui`,
 /// whose lexical ancestors include `crates` and `workshop-server`.
 fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
@@ -262,23 +263,22 @@ fn normalize(path: &Path) -> PathBuf {
 fn bundle(ui_dir: &Path, dist_dir: &Path, config: &UiBuild) -> anyhow::Result<()> {
     let mut command = esbuild_command(ui_dir)?;
     command.current_dir(ui_dir).args([
-        "src/main.ts",
+        "src/app.ts",
+        "src/app.css",
         "--bundle",
         "--format=esm",
         "--target=es2022",
+        &format!("--outdir={}", dist_dir.display()),
     ]);
     if config.splitting {
-        // Every bundle file is content-hashed: the entry lands under
+        // Every bundle file is content-hashed: the entries land under
         // bundle/ (index.html is stamped with the hashed URLs by
         // finalize_hashing, and the server's asset routes resolve the
         // logical names through manifest.json); chunks are content-hashed
         // under chunks/, served by the workshop server's chunk route.
         command.arg("--splitting");
-        command.arg(format!("--outdir={}", dist_dir.display()));
-        command.arg("--entry-names=bundle/app-[hash]");
+        command.arg("--entry-names=bundle/[name]-[hash]");
         command.arg("--chunk-names=chunks/[name]-[hash]");
-    } else {
-        command.arg(format!("--outfile={}", dist_dir.join("app.js").display()));
     }
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         command.arg("--minify");
@@ -343,31 +343,39 @@ fn copy_static(ui_dir: &Path, dist_dir: &Path, static_files: &[&str]) -> anyhow:
     Ok(())
 }
 
+/// Copies `src/index.html` into `dist_dir/index.html` for non-splitting builds.
+fn copy_index_html(ui_dir: &Path, dist_dir: &Path) -> anyhow::Result<()> {
+    let source = ui_dir.join("src").join("index.html");
+    std::fs::copy(&source, dist_dir.join("index.html"))
+        .map_err(|error| anyhow::anyhow!("copy {}: {error}", source.display()))?;
+    Ok(())
+}
+
 /// Finishes a content-hashed build: writes `manifest.json` mapping the
 /// logical names (`app.js`, `app.css`) to the hashed files under
-/// `bundle/`, and stamps the copied `index.html` with the hashed URLs so
-/// the page loads the immutable assets directly. The workshop server's
-/// asset routes resolve the logical names through the manifest and mark
-/// the hashed files `Cache-Control: immutable`. Mirrored in the workshop
-/// UI's `build.mjs` stamp step.
-fn finalize_hashing(dist_dir: &Path) -> anyhow::Result<()> {
+/// `bundle/`, and stamps `dist/index.html` from `src/index.html` with the
+/// hashed URLs so the page loads the immutable assets directly. The
+/// workshop server's asset routes resolve the logical names through the
+/// manifest and mark the hashed files `Cache-Control: immutable`. Mirrored
+/// in the workshop UI's `build.mjs` stamp step.
+fn finalize_hashing(ui_dir: &Path, dist_dir: &Path) -> anyhow::Result<()> {
     let script = hashed_entry(dist_dir, ".js")?;
     let styles = hashed_entry(dist_dir, ".css")?;
     let manifest = format!("{{\n  \"app.js\": \"{script}\",\n  \"app.css\": \"{styles}\"\n}}\n");
     std::fs::write(dist_dir.join("manifest.json"), manifest)
         .map_err(|error| anyhow::anyhow!("write the asset manifest: {error}"))?;
-    let index_path = dist_dir.join("index.html");
-    let html = std::fs::read_to_string(&index_path)
-        .map_err(|error| anyhow::anyhow!("read the copied index.html: {error}"))?;
+    let source_index = ui_dir.join("src").join("index.html");
+    let html = std::fs::read_to_string(&source_index)
+        .map_err(|error| anyhow::anyhow!("read {}: {error}", source_index.display()))?;
     let stamped = html
         .replace("href=\"/app.css\"", &format!("href=\"/{styles}\""))
         .replace("src=\"/app.js\"", &format!("src=\"/{script}\""));
     if stamped == html {
         return Err(anyhow::anyhow!(
-            "index.html did not reference /app.js and /app.css; the stamp found nothing"
+            "src/index.html did not reference /app.js and /app.css; the stamp found nothing"
         ));
     }
-    std::fs::write(&index_path, stamped)
+    std::fs::write(dist_dir.join("index.html"), stamped)
         .map_err(|error| anyhow::anyhow!("write the stamped index.html: {error}"))?;
     Ok(())
 }

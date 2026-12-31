@@ -1,5 +1,5 @@
 // Scope: Manage a capped bottom-left toast stack with per-severity lifetimes, hover pause, and manual dismissal.
-// Excludes: `app/src/shell/toast-service.ts` registers the shared service token; features decide which events raise toasts.
+// Excludes: `src/shell/toast-service.ts` registers the shared service token; features decide which events raise toasts.
 
 // The toast stack, bottom-left, in Cursor's notification-toast style
 // [Adapted: Open WebUI]: a card per message with a severity codicon, the
@@ -8,7 +8,6 @@
 // close X. For the Workshop family's UIs: the workshop mounts one for
 // update notifications, copy confirmations, and command failures.
 
-import "./toast.css";
 import { ICON_CHECK, ICON_CLOSE, ICON_ERROR, ICON_INFO, ICON_WARNING } from "./icons";
 
 /** How long a toast stays, by severity: info and success 15s, warning 18s, error 20s. */

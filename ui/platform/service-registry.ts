@@ -1,5 +1,5 @@
 // Scope: Mint typed `ServiceToken<T>` handles and lazily instantiate cached singletons on first lookup.
-// Excludes: Individual services define their own domain contracts; `app/src/main.ts` binds runtime-configured factories at boot.
+// Excludes: Individual services define their own domain contracts; `src/app.ts` binds runtime-configured factories at boot.
 
 // The service registry: one module-level collection mapping service
 // tokens to lazy factories, the SPA-side mirror of the server's

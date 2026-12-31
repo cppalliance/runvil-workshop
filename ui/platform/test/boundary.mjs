@@ -94,7 +94,7 @@ test("the classifier admits own files and dockview and rejects everything else",
     "dockview-core",
     "dockview/dist/esm",
     "lucide",
-    "../app/src/transport/error-catalog",
+    "../src/transport/error-catalog",
     "../look/icons",
     "/abs/path",
   ]) {
