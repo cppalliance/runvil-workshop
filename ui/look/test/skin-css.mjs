@@ -100,14 +100,14 @@ check("cyan is the IDE's #88C0D0", token("--cursor-cyan") === "#88C0D0");
 check("the sidebar is #141414", token("--cursor-sidebar") === "#141414");
 check("the active state background is #F0F0F01E", token("--cursor-bg-active") === "#F0F0F01E");
 check("the focused state background is #F0F0F01E", token("--cursor-bg-focused") === "#F0F0F01E");
-check("the primary shadow ink is #00000066", token("--cursor-shadow-primary") === "#00000066");
+check("the primary shadow ink is #0006", token("--cursor-shadow-primary") === "#0006");
 check(
   "the secondary shadow ink is 60% of the primary",
-  token("--cursor-shadow-secondary") === "color-mix(in srgb, #00000066 60%, transparent)",
+  token("--cursor-shadow-secondary") === "color-mix(in srgb, #0006 60%, transparent)",
 );
 check(
   "the tertiary shadow ink is 30% of the primary",
-  token("--cursor-shadow-tertiary") === "color-mix(in srgb, #00000066 30%, transparent)",
+  token("--cursor-shadow-tertiary") === "color-mix(in srgb, #0006 30%, transparent)",
 );
 check(
   "the base box-shadow stack is the IDE's three layers",
@@ -147,7 +147,7 @@ check(
 );
 check(
   "the code font is Cursor's stack",
-  tokens["--code-font"] === 'Consolas, Menlo, Monaco, "Droid Sans Mono", "Courier New", monospace',
+  tokens["--code-font"] === 'consolas, menlo, monaco, "Droid Sans Mono", "Courier New", monospace',
 );
 check("the view scrollbar is 10px", token("--scrollbar-width") === "10px");
 check("the menu scrollbar is 7px", token("--scrollbar-width-menu") === "7px");
@@ -316,7 +316,7 @@ check(
 // --- modal.css ---------------------------------------------------------------------
 
 const modal = sheet(await read("modal.css"));
-check("the confirmation scrim is 0.5", modal.value(".modal-overlay--confirmation", "background") === "rgba(0,0,0,.5)");
+check("the confirmation scrim is 0.5", modal.value(".modal-overlay--confirmation", "background") === "rgb(0 0 0 / 50%)");
 check("the confirmation card sits 200px from the top", modal.value(".modal-overlay--confirmation", "padding-top") === "200px");
 check(
   "the confirmation card is 300px to min(560px, 92vw)",
@@ -328,7 +328,7 @@ check("the confirmation card has a 1px #F0F0F013 border", modal.value(".modal-di
 check("the confirmation card has an 8px radius", modal.value(".modal-dialog--confirmation", "border-radius") === "8px");
 check(
   "the confirmation card has the 0 4px 20px shadow",
-  modal.value(".modal-dialog--confirmation", "box-shadow") === "0 4px 20px rgba(0,0,0,.15)",
+  modal.value(".modal-dialog--confirmation", "box-shadow") === "0 4px 20px rgb(0 0 0 / 15%)",
 );
 check("the confirmation card pads 12px", modal.value(".modal-dialog--confirmation", "padding") === "12px");
 check("confirmation buttons sit 4px apart", modal.value(".modal-dialog--confirmation .modal-actions", "gap") === "4px");
@@ -337,7 +337,7 @@ check("the form card is 320px wide", modal.value(".modal-dialog--form", "width")
 check("the form card has a 12px radius", modal.value(".modal-dialog--form", "border-radius") === "12px");
 check("the form card has a 12% stroke", modal.value(".modal-dialog--form", "border").includes("12%"));
 check("the form card has no shadow", modal.value(".modal-dialog--form", "box-shadow") === "none");
-check("the form backdrop is rgba(0,0,0,.5)", modal.value(".modal-overlay--form", "background") === "rgba(0,0,0,.5)");
+check("the form backdrop is rgb(0 0 0 / 50%)", modal.value(".modal-overlay--form", "background") === "rgb(0 0 0 / 50%)");
 check("the form card opens in 300ms", modal.value(".modal-dialog--form", "animation").includes("300ms"));
 check(
   "the form card scales up from 0.97",
