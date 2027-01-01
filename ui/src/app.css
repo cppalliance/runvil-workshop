@@ -18,43 +18,41 @@
 
 @layer vendor, components;
 
-@import "dockview/dist/styles/dockview.css" layer(vendor);
-
-@import "@workshop/look/tokens.css";
-@import "@workshop/look/sizes.css";
-@import "@workshop/look/semantic.css";
-@import "@workshop/look/controls.css";
-@import "@workshop/look/shimmer.css";
-@import "@workshop/look/dropdown.css";
-@import "@workshop/look/modal.css";
-@import "@workshop/look/progress.css";
-@import "@workshop/look/status-bar.css";
-@import "@workshop/look/toast.css";
-
-@import "./shell/window-chrome.css";
-@import "./shell/command-center.css";
-@import "./shell/model-picker-trigger.css";
-@import "./shell/token-ring.css";
-@import "./shell/about-dialog.css";
-@import "./menus/window-menu.css";
-@import "./menus/quick-input.css";
-@import "./layout/zones.css";
-@import "./layout/watermark.css";
-@import "./workspace/workshop-panel.css";
-@import "./editor/editor-panel.css";
-@import "./chatbox/chat-box.css";
-@import "./chatbox/typeahead-popup.css";
-@import "./stt/stt.css";
-@import "./agent/agent-pane-header.css";
-@import "./agent/agent-session.css";
-@import "./agent/agent-toolbar.css";
-@import "./agent/mode-chip.css";
-@import "./agent/transcript.css";
-@import "./agent/collapsible.css";
-@import "./agent/human-message.css";
-@import "./agent/markdown-render.css";
-@import "./agent/tool-line.css";
-@import "./run/run-panel.css";
+@import url("dockview/dist/styles/dockview.css") layer(vendor);
+@import url("@workshop/look/tokens.css");
+@import url("@workshop/look/sizes.css");
+@import url("@workshop/look/semantic.css");
+@import url("@workshop/look/controls.css");
+@import url("@workshop/look/shimmer.css");
+@import url("@workshop/look/dropdown.css");
+@import url("@workshop/look/modal.css");
+@import url("@workshop/look/progress.css");
+@import url("@workshop/look/status-bar.css");
+@import url("@workshop/look/toast.css");
+@import url("./shell/window-chrome.css");
+@import url("./shell/command-center.css");
+@import url("./shell/model-picker-trigger.css");
+@import url("./shell/token-ring.css");
+@import url("./shell/about-dialog.css");
+@import url("./menus/window-menu.css");
+@import url("./menus/quick-input.css");
+@import url("./layout/zones.css");
+@import url("./layout/watermark.css");
+@import url("./workspace/workshop-panel.css");
+@import url("./editor/editor-panel.css");
+@import url("./chatbox/chat-box.css");
+@import url("./chatbox/typeahead-popup.css");
+@import url("./stt/stt.css");
+@import url("./agent/agent-pane-header.css");
+@import url("./agent/agent-session.css");
+@import url("./agent/agent-toolbar.css");
+@import url("./agent/mode-chip.css");
+@import url("./agent/transcript.css");
+@import url("./agent/collapsible.css");
+@import url("./agent/human-message.css");
+@import url("./agent/markdown-render.css");
+@import url("./agent/tool-line.css");
+@import url("./run/run-panel.css");
 
 /* Tier 3 - per-component tokens: one named slot per component sizing
    decision, mapped to semantic aliases or base primitives. A component's

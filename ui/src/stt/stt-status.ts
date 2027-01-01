@@ -6,7 +6,7 @@
 // indicator it owns, and registers it before the layout boots, so every
 // agent panel - restored, seeded, or opened later - resolves the live port.
 
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 
 /**
  * The slice dictation paints: local messages (blockers, capture failures,
@@ -21,4 +21,4 @@ export interface SttStatus {
  * The registry token for dictation's status port. Unregistered in tests
  * that drive panels standalone, where the panels stay silent.
  */
-export const STT_STATUS: ServiceToken<SttStatus> = createServiceToken<SttStatus>("workshop.sttStatus");
+export const STT_STATUS = createServiceToken<SttStatus>("workshop.sttStatus");

@@ -9,7 +9,7 @@
 // module, so menu and quick-access contributions can name the
 // contract without pulling the widget chunk.
 
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 
 /** A span of a row's label drawn as a filter match: `[start, end)` character offsets. */
 export interface LabelHighlight {
@@ -87,5 +87,5 @@ export interface QuickInputService {
 }
 
 /** The service token the composition root registers the widget under. */
-export const QUICK_INPUT_SERVICE: ServiceToken<QuickInputService> =
+export const QUICK_INPUT_SERVICE =
   createServiceToken<QuickInputService>("workshop.quickInput");

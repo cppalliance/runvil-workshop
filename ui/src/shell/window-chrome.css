@@ -68,6 +68,7 @@
   flex: none;
   display: flex;
   align-items: stretch;
+
   /* The controls keep their physical size when the window is zoomed:
      zoom.ts publishes the factor, and dividing it out cancels the zoom
      the rest of the page (and the native webview) applies. */

@@ -18,6 +18,7 @@
 		background: var(--cursor-stroke-secondary);
 		overflow: hidden;
 	}
+
 	.progress__fill {
 		height: 100%;
 		border-radius: inherit;
@@ -38,6 +39,7 @@
 		from {
 			transform: translateX(-100%);
 		}
+
 		to {
 			transform: translateX(294%);
 		}
@@ -48,6 +50,7 @@
 		border-radius: 0;
 		background: transparent;
 	}
+
 	.progress--workbench .progress__fill {
 		border-radius: 0;
 		background: var(--progress-fill);
@@ -59,6 +62,7 @@
 		.progress--workbench .progress__fill {
 			transition: none;
 		}
+
 		.progress--indeterminate .progress__fill {
 			width: 100%;
 			animation: none;

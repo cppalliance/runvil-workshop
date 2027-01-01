@@ -297,7 +297,10 @@ export class AgentSocket extends Disposable {
       return;
     }
     const frame = narrowFrame(AGENT_FRAME_GUARDS, parsed, "/agents/ws");
-    switch (frame?.type) {
+    if (frame === null) {
+      return;
+    }
+    switch (frame.type) {
       case "agents":
         this._onResumable.fire(frame.resumable);
         return;

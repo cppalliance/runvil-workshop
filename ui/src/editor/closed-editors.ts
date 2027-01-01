@@ -1,7 +1,7 @@
 // Scope: Track closed file paths and session-only untitled drafts for Reopen Closed Editor.
 // Excludes: Editor lifecycle owns dock close events and reopening panels.
 
-import { createServiceToken, registerService, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken, registerService } from "@workshop/platform/service-registry";
 
 /** One closed editor: a file to reopen by path, or an untitled buffer's text. */
 export type ClosedEditor =
@@ -138,7 +138,7 @@ export class ClosedEditors implements ClosedEditorsContract {
 }
 
 /** The registry token for the closed-editor stack singleton. */
-export const CLOSED_EDITORS: ServiceToken<ClosedEditors> =
+export const CLOSED_EDITORS =
   createServiceToken<ClosedEditors>("workshop.closedEditors");
 
 // Self-registration with an empty stack and a no-op writer: a consumer

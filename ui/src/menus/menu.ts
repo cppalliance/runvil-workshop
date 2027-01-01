@@ -567,11 +567,11 @@ export class Menu extends Disposable {
   }
 
   private closeRoot(): void {
-    let root: Menu = this;
-    while (root.parent !== null) {
-      root = root.parent;
+    if (this.parent !== null) {
+      this.parent.closeRoot();
+      return;
     }
-    root.close();
+    this.close();
   }
 
   /** Closes this popover, returning focus to the parent row or anchor. */

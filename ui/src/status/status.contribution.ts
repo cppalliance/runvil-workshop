@@ -10,10 +10,10 @@
 // no bar to flip and the row is inert.
 
 import type { IDisposable } from "@workshop/platform/lifecycle";
-import { registerAction, type ActionDescriptor } from "@workshop/platform/action-registry";
+import { registerAction } from "@workshop/platform/action-registry";
 import type { ParseError } from "@workshop/platform/context-key-expr";
 import type { Result } from "../transport/error-catalog";
-import { MenuId } from "@workshop/platform/menu-registry";
+import type { MenuId } from "@workshop/platform/menu-registry";
 import { getServiceOrNull } from "@workshop/platform/service-registry";
 import { STATUS_BAR } from "@workshop/platform/status-bar";
 

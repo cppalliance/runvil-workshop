@@ -30,7 +30,6 @@ import {
   recordHypothesisRevision,
   removeTake,
   replaceTake,
-  reserveWireRequest,
   retireItem,
   rollbackTake,
   takeById,

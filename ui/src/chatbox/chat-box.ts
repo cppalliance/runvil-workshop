@@ -38,7 +38,7 @@ import { closeHistory, redoDepth, undoDepth } from "@tiptap/pm/history";
 import { Slice } from "@tiptap/pm/model";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { EditorState } from "@tiptap/pm/state";
-import { Disposable, type IDisposable, toDisposable } from "@workshop/platform/lifecycle";
+import { Disposable, toDisposable } from "@workshop/platform/lifecycle";
 import { ICON_MIC, ICON_SEND, ICON_STOP_CIRCLE, ICON_WARNING } from "@workshop/look/icons";
 import { renderChip } from "./chip-view";
 import {
@@ -145,7 +145,7 @@ type ActionState = "mic" | "send" | "stop";
 // because the press is what names the blocker.
 const SEND_TITLE = "Send";
 const STOP_TITLE = "Stop (Ctrl+Shift+Backspace)";
-const MIC_TITLE = /Mac/.test(globalThis.navigator?.platform ?? "")
+const MIC_TITLE = /Mac/.test(globalThis.navigator.platform)
   ? "Voice Input (Cmd+Shift+Space)"
   : "Voice Input (Ctrl+Shift+Space)";
 const MIC_PREPARING_TITLE = "Cancel dictation startup";
@@ -413,7 +413,7 @@ export class ChatBox extends Disposable implements ChatBoxHandle {
       (extension) => extension.name === "undoRedo",
     );
     if (hasHistory && props.textControls !== undefined) {
-      const registration: IDisposable = props.textControls(this.frame, {
+      const registration = props.textControls(this.frame, {
         kind: "prosemirror",
         undo: () => {
           this.editor.commands.undo();

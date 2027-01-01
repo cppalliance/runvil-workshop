@@ -1,7 +1,7 @@
 // Scope: Persist and order recently accepted command palette IDs.
 // Excludes: Quick-access providers own palette filtering and execution.
 
-import { createServiceToken, registerService, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken, registerService } from "@workshop/platform/service-registry";
 
 /** The palette recency list consumers resolve from the registry. */
 export interface CommandsHistoryContract {
@@ -87,7 +87,7 @@ export class CommandsHistory implements CommandsHistoryContract {
 }
 
 /** The registry token for the commands-history singleton. */
-export const COMMANDS_HISTORY: ServiceToken<CommandsHistoryContract> =
+export const COMMANDS_HISTORY =
   createServiceToken<CommandsHistoryContract>("workshop.commandsHistory");
 
 // Self-registration with an empty list and a no-op writer: a consumer

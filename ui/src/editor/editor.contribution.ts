@@ -56,6 +56,7 @@ registerPanelType({
 });
 
 /** The editor-commands module as a type only; the runtime import stays lazy. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- type-only namespace of lazy module
 type EditorCommands = typeof import("./editor-commands");
 
 /** One catalog row: an editor command with its menu and keybinding placement. */

@@ -69,6 +69,6 @@
   --ws-size-rem-12: 12rem;
 
   /* Shadow ink */
-  --ws-shadow-color-overlay: rgba(0, 0, 0, 0.35);
-  --ws-shadow-color-scrim: rgba(0, 0, 0, 0.5);
+  --ws-shadow-color-overlay: rgb(0 0 0 / 35%);
+  --ws-shadow-color-scrim: rgb(0 0 0 / 50%);
 }

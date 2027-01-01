@@ -139,11 +139,12 @@ export function createUiStorage(fetchImpl: typeof fetch = fetch): UiStorage {
     });
     const result = await Promise.race([guarded, timer.promise]);
     timer.cancel();
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated inside guarded.then()
     if (!settled) {
       timedOut = true;
       warn(`GET ${ROUTES[bucket]}`, `no answer within ${timeoutMs} ms`);
     }
-    cache[bucket] = result ?? new Map();
+    cache[bucket] = result ?? new Map<string, unknown>();
   }
 
   return {
@@ -185,7 +186,7 @@ export function createUiStorage(fetchImpl: typeof fetch = fetch): UiStorage {
     },
 
     async reloadWorkspace(): Promise<void> {
-      cache.workspace = (await fetchBucket("workspace")) ?? new Map();
+      cache.workspace = (await fetchBucket("workspace")) ?? new Map<string, unknown>();
     },
 
     suppressWrites<T>(fn: () => T): T {

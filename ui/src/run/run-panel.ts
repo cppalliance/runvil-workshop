@@ -106,7 +106,8 @@ export class RunPanel extends WorkshopPart {
   override init(parameters: GroupPanelPartInitParameters): void {
     this.panelId = parameters.api.id;
     super.init(parameters);
-    const path = parameters.params?.path;
+    const params: Record<string, unknown> = parameters.params;
+    const path = params["path"];
     if (typeof path === "string" && path.length > 0) {
       void this.load(path);
     }

@@ -73,6 +73,7 @@ export function toolKind(qualified: string | null): ToolKind {
       return "fetch";
     case "runvil/user-input/ask":
       return "ask";
+    case null:
     default:
       return "other";
   }

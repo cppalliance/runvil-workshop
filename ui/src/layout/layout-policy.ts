@@ -9,7 +9,7 @@
 // binding a policy fails naming the token.
 
 import type { ZoneName } from "@workshop/platform/panel-registry";
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 
 /** The product's default layout and the panels the workbench never boots without. */
 export interface LayoutPolicy {
@@ -30,4 +30,4 @@ export interface LayoutPolicy {
 }
 
 /** The registry token for the product's layout policy. */
-export const LAYOUT_POLICY: ServiceToken<LayoutPolicy> = createServiceToken<LayoutPolicy>("workshop.layoutPolicy");
+export const LAYOUT_POLICY = createServiceToken<LayoutPolicy>("workshop.layoutPolicy");

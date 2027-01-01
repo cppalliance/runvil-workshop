@@ -4,8 +4,9 @@
 import { Emitter } from "@workshop/platform/event";
 import { DisposableStore, toDisposable } from "@workshop/platform/lifecycle";
 import { RealtimeTranscriptionService } from "./realtime-transcription";
+import type {
+  SpeechCaptureService} from "./speech-capture";
 import {
-  SpeechCaptureService,
   type SpeechCaptureFailure,
   type SpeechCaptureOutcome,
   type SpeechCapturePresence,
@@ -20,7 +21,6 @@ import type {
 import {
   createTakeRegistry,
   reduceTakeRegistry,
-  type TakeRegistry,
   type TakeRegistryEffect,
   type TakeRegistryInput,
 } from "./take-registry";
@@ -87,7 +87,7 @@ export function setupStt(
   if (liveRegion !== null) {
     store.add(toDisposable(() => liveRegion.remove()));
   }
-  let registry: TakeRegistry = createTakeRegistry();
+  let registry = createTakeRegistry();
   if (realtime.state === "ready") {
     registry = reduceTakeRegistry(registry, {
       type: "connection.ready",
@@ -289,7 +289,7 @@ export function setupStt(
           type: "connection.lost",
           generation: error.generation,
         });
-      } else if (error.scope === "session") {
+      } else {
         dispatch({
           type: "service.error",
           generation: error.generation,
@@ -375,6 +375,7 @@ export function setupStt(
       status.showLocal(captureFailureLabel(outcome), "error");
       return;
     }
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- realtime.state may change across await
     if (capture.owner !== owner || realtime.state !== "ready" || generation !== realtime.generation) {
       publishState();
       void releaseCapture();

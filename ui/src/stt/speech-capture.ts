@@ -4,7 +4,7 @@
 import { Emitter, type Event } from "@workshop/platform/event";
 import { Disposable } from "@workshop/platform/lifecycle";
 import { errorText } from "../transport/error-catalog";
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 import { chunkLevel } from "./speech-level";
 
 const OUTPUT_SAMPLE_RATE = 24_000;
@@ -63,13 +63,18 @@ export interface SpeechCaptureBackend {
 
 type OpenFailureKind = "permission" | "device" | "start";
 
-interface OpenFailure {
-  readonly kind: OpenFailureKind;
-  readonly message: string;
+class OpenFailure extends Error {
+  constructor(
+    readonly kind: OpenFailureKind,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OpenFailure";
+  }
 }
 
 function openFailure(kind: OpenFailureKind, error: unknown): OpenFailure {
-  return { kind, message: errorText(error) };
+  return new OpenFailure(kind, errorText(error));
 }
 
 function classifyMediaFailure(error: unknown): OpenFailure {
@@ -184,7 +189,7 @@ function browserBackend(): SpeechCaptureBackend {
     async open(emitAudio, signal): Promise<SpeechCaptureSession> {
       if (
         typeof navigator === "undefined" ||
-        !navigator.mediaDevices?.getUserMedia ||
+        typeof navigator.mediaDevices.getUserMedia !== "function" ||
         typeof AudioContext === "undefined" ||
         typeof AudioWorkletNode === "undefined"
       ) {
@@ -260,7 +265,7 @@ function failure(kind: SpeechCaptureFailure["kind"], error: unknown): SpeechCapt
 }
 
 function startFailure(error: unknown): SpeechCaptureFailure {
-  const kind =
+  const kind: unknown =
     typeof error === "object" && error !== null ? Reflect.get(error, "kind") : undefined;
   if (kind === "permission") {
     return failure("permission-denied", error);
@@ -367,8 +372,10 @@ export class SpeechCaptureService extends Disposable {
     } finally {
       signal?.removeEventListener("abort", cancel);
     }
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- this.disposed/signal.aborted may change across await
     if (this.disposed || signal?.aborted) {
       session.dispose();
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- this.disposed may change across await
       const reason = this.disposed ? "disposed" : "canceled";
       return failure("start-failed", new Error(`speech capture was ${reason} while starting`));
     }
@@ -448,5 +455,5 @@ export class SpeechCaptureService extends Disposable {
  * composition root at boot; unregistered in tests that drive panels
  * standalone.
  */
-export const SPEECH_CAPTURE: ServiceToken<SpeechCaptureService> =
+export const SPEECH_CAPTURE =
   createServiceToken<SpeechCaptureService>("workshop.speechCapture");

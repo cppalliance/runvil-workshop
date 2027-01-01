@@ -53,6 +53,7 @@ registerPanelType({
 });
 
 /** The file-actions module as a type only; the runtime import stays lazy. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- type-only namespace of lazy module
 type FileActions = typeof import("./file-actions");
 
 /** The Appearance flyout's id; the menubar contribution declares the submenu. */

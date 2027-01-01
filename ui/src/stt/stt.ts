@@ -72,8 +72,8 @@ export interface SttElements {
 export function textareaSttTarget(input: HTMLTextAreaElement): SttInputTarget {
   return {
     insertionContext: () => {
-      const start = input.selectionStart ?? input.value.length;
-      const end = input.selectionEnd ?? input.value.length;
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
       return {
         range: { start, end },
         original: input.value.slice(start, end),

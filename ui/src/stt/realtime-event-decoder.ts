@@ -223,7 +223,7 @@ function conversationItem(value: unknown): value is RealtimeConversationItem {
   ) {
     return false;
   }
-  const content = value.content[0];
+  const content: unknown = value.content[0];
   return (
     exactRecord(content, ["type", "transcript"]) &&
     content.type === "input_audio" &&

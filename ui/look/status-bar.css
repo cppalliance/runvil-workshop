@@ -61,6 +61,7 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
+
 	.status-bar__extras:empty {
 		display: none;
 	}
@@ -102,6 +103,7 @@
 	   frame, so the loop is seamless too. */
 	.status-bar__barberpole {
 		--barberpole-period: calc(2 * var(--progress-height));
+
 		flex: none;
 		width: var(--progress-width);
 		height: var(--progress-height);
@@ -122,6 +124,7 @@
 		from {
 			background-position: 0 0;
 		}
+
 		to {
 			background-position: var(--barberpole-period) 0;
 		}

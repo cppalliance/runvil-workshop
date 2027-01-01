@@ -201,8 +201,8 @@ function parseModel(value: unknown): RunContractModel | null {
   }
   return {
     label,
-    minContext: min_context ?? null,
-    thinking: thinking ?? null,
+    minContext: min_context,
+    thinking: thinking,
   };
 }
 
@@ -279,8 +279,8 @@ function parseContract(body: unknown): RunContract | null {
     name,
     title: title ?? null,
     description,
-    runvil: runvil ?? null,
-    maxToolIterations: max_tool_iterations ?? null,
+    runvil: runvil,
+    maxToolIterations: max_tool_iterations,
     uses: parsedPacks,
     inputSchema,
     readOnlyHint: read_only_hint ?? null,

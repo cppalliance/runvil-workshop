@@ -4,6 +4,7 @@
 
 .ws-human-message {
   --ws-human-fill: color-mix(in srgb, var(--bg-input) 90%, var(--bg-raised));
+
   position: sticky;
   inset-block-start: 0;
   z-index: 101;
@@ -11,6 +12,7 @@
   min-inline-size: var(--ws-human-min-width);
   margin-block-end: var(--space-1);
   padding: var(--space-2) var(--space-2-5);
+
   /* A solid panel color under the translucent fill, so rows scrolling
      beneath the stuck card never show through it. */
   background: linear-gradient(var(--ws-human-fill), var(--ws-human-fill)), var(--cursor-editor);
@@ -23,6 +25,7 @@
 
 .ws-human-message:hover {
   --ws-human-fill: var(--bg-input);
+
   border-color: var(--cursor-stroke-primary);
 }
 
@@ -53,6 +56,7 @@
   color: var(--cursor-text-primary);
   white-space: pre-wrap;
   overflow-wrap: break-word;
+
   /* The bleed gives glyphs that overhang the line box room inside the clip's mask. */
   padding-block: var(--ws-human-bleed-top) var(--ws-human-bleed-bottom);
   margin-block: calc(-1 * var(--ws-human-bleed-top)) calc(-1 * var(--ws-human-bleed-bottom));

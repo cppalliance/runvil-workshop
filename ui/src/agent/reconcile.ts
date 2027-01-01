@@ -77,6 +77,7 @@ export function reconcile<T extends Keyed, C extends KeyedComponent>(
       carry?.(component, carried, entry);
     }
     const element = component.element;
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-annotations -- required to avoid TS7022 circular inference
     const expected: ChildNode | null = previous === null ? parent.firstChild : previous.nextSibling;
     if (element !== expected) {
       parent.insertBefore(element, expected);

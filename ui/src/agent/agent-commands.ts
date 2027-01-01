@@ -193,7 +193,7 @@ export function showChatHistory(trigger?: HTMLElement, panel?: IDockviewPanel): 
         handle === null ||
         !anchor.isConnected ||
         !agentPanels().includes(target) ||
-        hostGroup?.api.isVisible !== true
+        !(hostGroup.api.isVisible)
       ) {
         return;
       }
@@ -245,7 +245,7 @@ const history = new DropdownMenu();
 const rowActions = new DropdownMenu();
 
 function historyButton(group?: IDockviewGroupPanel): HTMLElement | undefined {
-  const element: HTMLElement | undefined = (group as DockviewGroupPanel | undefined)?.element;
+  const element = (group as DockviewGroupPanel | undefined)?.element;
   return (
     element?.querySelector<HTMLElement>(
       '.ws-pane-header__button[aria-label="Chat History"]',
@@ -352,9 +352,7 @@ function showHistory(
       closeHistory();
     }
   });
-  if (visibilityWatch !== undefined) {
-    hideWatches.push(visibilityWatch);
-  }
+  hideWatches.push(visibilityWatch);
   hideWatches.push(
     dock.onDidRemovePanel((removed) => {
       if (removed === target) {

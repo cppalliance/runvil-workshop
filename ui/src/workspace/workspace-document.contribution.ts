@@ -165,7 +165,7 @@ function stringsUnder(value: unknown, key: string): string[] {
   if (!isRecord(value)) {
     return [];
   }
-  const items: unknown = value[key];
+  const items = value[key];
   return Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [];
 }
 

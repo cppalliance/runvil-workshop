@@ -17,6 +17,7 @@
   background: none;
   border: none;
   border-radius: var(--ws-menu-item-radius);
+
   /* The bar owns the label color (--titlebar-foreground, and the inactive
      override in window-chrome.css), so a blurred window dims the menu
      labels with the rest of the bar. */
@@ -42,7 +43,7 @@
    (menu.ts sets its max height) under the 7px .scrollbar-menu bar. Rows
    carry no padding: the label and the shortcut pad themselves, and the
    check mark and the submenu chevron sit in absolute columns. */
-@keyframes fadeIn {
+@keyframes fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
@@ -55,8 +56,7 @@
   flex-direction: column;
   min-width: var(--titlebar-popover-min-width);
   padding: var(--space-1) 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden auto;
   background: var(--bg-raised);
   outline: var(--ws-border-width) solid var(--cursor-stroke-focused);
   border-radius: var(--ws-menu-radius);
@@ -66,7 +66,7 @@
 /* A top-level dropdown opens without a fade; flyouts and context menus fade in. */
 .ws-window-titlebar__popover--flyout,
 .ws-window-titlebar__popover--context {
-  animation: fadeIn 0.083s linear;
+  animation: fade-in 0.083s linear;
 }
 
 .ws-window-titlebar__popover[hidden] {

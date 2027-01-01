@@ -351,7 +351,7 @@ export class QuickInputService extends Disposable implements QuickInputServiceCo
     if (item.keybinding !== undefined && item.keybinding !== "") {
       element.appendChild(renderKeybinding(item.keybinding));
     }
-    const row: Row = { element, accept: item.accept };
+    const row: Row = { element, accept: () => item.accept() };
     element.addEventListener("pointerdown", (event) => {
       // Keep the input's focus; the click accepts the row.
       event.preventDefault();

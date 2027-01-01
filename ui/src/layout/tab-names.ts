@@ -11,14 +11,14 @@
 // Imports only @workshop/platform and the close path's event, so the
 // lazy panel chunks that import the tab renderer stay light.
 
-import { Emitter, type Event } from "@workshop/platform/event";
+import { Emitter } from "@workshop/platform/event";
 import { onDidClosePanel } from "./panel-close";
 
 const names = new Map<string, string>();
 const changeEmitter = new Emitter<string>();
 
 /** Fires with the panel id whose tab name was set or cleared. */
-export const onDidChangeTabName: Event<string> = changeEmitter.event;
+export const onDidChangeTabName = changeEmitter.event;
 
 /** The operator's name for a panel's tab, or undefined when the title stands. */
 export function tabNameOf(panelId: string): string | undefined {

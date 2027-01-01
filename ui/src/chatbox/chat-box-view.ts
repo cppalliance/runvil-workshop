@@ -32,6 +32,7 @@ function renderInline(paragraph: HTMLElement, node: JSONContent): void {
     case "mentionNode":
       paragraph.appendChild(renderStaticChip(chipFromAttrs((node.attrs ?? {}) as ChipNodeAttrs)));
       return;
+    case undefined:
     default:
       return;
   }

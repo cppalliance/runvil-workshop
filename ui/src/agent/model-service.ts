@@ -17,7 +17,7 @@
 import { Emitter, type Event } from "@workshop/platform/event";
 import { Disposable } from "@workshop/platform/lifecycle";
 import type { CatalogModel } from "../transport/protocol";
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 
 /**
  * Owns the model catalog and the current model selection shared by every
@@ -142,5 +142,5 @@ export class ModelService extends Disposable {
  * Registered by the composition root at boot; unregistered in tests that
  * drive panels standalone.
  */
-export const MODEL_SERVICE: ServiceToken<ModelService> =
+export const MODEL_SERVICE =
   createServiceToken<ModelService>("workshop.model");

@@ -72,6 +72,7 @@ export function reduceTakeRegistry(
     state: cloneRegistry(current),
     effects: [],
   };
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JS callers/tests may omit generation
   const generation = input.generation ?? 0;
   if (input.type === "connection.ready") {
     if (generation < reduction.state.activeGeneration) {
@@ -131,7 +132,7 @@ export function reduceTakeRegistry(
       break;
     default: {
       const exhaustive: never = input;
-      return exhaustive;
+      throw new Error(`Unhandled take registry input: ${String(exhaustive)}`);
     }
   }
   return reduction;

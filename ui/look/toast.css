@@ -41,6 +41,7 @@
 			opacity: 0;
 			transform: translateY(100%);
 		}
+
 		to {
 			opacity: 1;
 			transform: none;
@@ -64,12 +65,15 @@
 	.toast-info .toast__icon {
 		color: var(--toast-icon-info);
 	}
+
 	.toast-success .toast__icon {
 		color: var(--toast-icon-success);
 	}
+
 	.toast-warning .toast__icon {
 		color: var(--toast-icon-warning);
 	}
+
 	.toast-error .toast__icon {
 		color: var(--toast-icon-error);
 	}

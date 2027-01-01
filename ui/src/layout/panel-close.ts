@@ -15,7 +15,7 @@
 
 import type { IDockviewPanel } from "dockview";
 
-import { Emitter, type Event } from "@workshop/platform/event";
+import { Emitter } from "@workshop/platform/event";
 import { DOCK, panelTypeEntry, resolvePanelContent } from "@workshop/platform/panel-registry";
 import { getService } from "@workshop/platform/service-registry";
 import { WorkshopPart } from "@workshop/platform/workshop-part";
@@ -28,11 +28,11 @@ import { WorkshopPart } from "@workshop/platform/workshop-part";
 const closedEmitter = new Emitter<IDockviewPanel>();
 
 /** Fires with each panel the close path closed, after it left the dock. */
-export const onDidClosePanel: Event<IDockviewPanel> = closedEmitter.event;
+export const onDidClosePanel = closedEmitter.event;
 
 const closingEmitter = new Emitter<IDockviewPanel>();
 
-export const onWillClosePanel: Event<IDockviewPanel> = closingEmitter.event;
+export const onWillClosePanel = closingEmitter.event;
 
 /**
  * The panel a close command acts on: the one a `{ panelId }` argument

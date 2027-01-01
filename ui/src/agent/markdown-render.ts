@@ -288,7 +288,7 @@ function addCopyButtons(root: HTMLElement): void {
     button.className = "ws-code-block__copy";
     button.textContent = "Copy code";
     button.addEventListener("click", () => {
-      void copyToClipboard(pre.textContent ?? "").then((copied) => {
+      void copyToClipboard(pre.textContent).then((copied) => {
         if (!copied) {
           return;
         }
@@ -311,8 +311,7 @@ function addCopyButtons(root: HTMLElement): void {
  * class). Synchronous; the DOMPurify pass runs before the copy buttons
  * are added, so the returned markup is safe to insert as-is.
  */
-export function renderMarkdown(text: string, options?: RenderMarkdownOptions): DocumentFragment {
-  void options;
+export function renderMarkdown(text: string, _options?: RenderMarkdownOptions): DocumentFragment {
   const dirty = markedInstance.parse(text, { async: false });
   const clean = DOMPurify.sanitize(dirty, {
     USE_PROFILES: { html: true },

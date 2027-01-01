@@ -27,7 +27,8 @@
 // panel's Add/Remove Folder) and mirrors the text into document.title.
 
 import { Disposable, toDisposable } from "@workshop/platform/lifecycle";
-import { CommandRegistry, Commands, logCommandFailure } from "@workshop/platform/command-registry";
+import type { CommandRegistry} from "@workshop/platform/command-registry";
+import { Commands, logCommandFailure } from "@workshop/platform/command-registry";
 import { MenuId, Menus, type MenuItem, type MenuRegistry } from "@workshop/platform/menu-registry";
 import { getService } from "@workshop/platform/service-registry";
 import { TREE_STATE } from "../workspace/tree-state-service";

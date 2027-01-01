@@ -9,18 +9,22 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
+
   /* 9px between the editor and the toolbar row under it. */
   gap: var(--ws-composer-toolbar-gap);
   padding: var(--space-2) var(--space-2-5) var(--space-1-5);
   background: var(--prompt-input-bg);
   border: var(--ws-border-width) solid var(--prompt-input-border);
   border-radius: var(--agent-card-radius);
+
   /* Border and shadow ease over 100ms. */
   transition:
     border-color var(--duration-fast) ease-in-out,
     box-shadow var(--duration-fast) ease-in-out;
+
   /* The error popup docks on the card's top edge, outside its box. */
   position: relative;
+
   /* The toolbar's breakpoints (mode label, context ring) follow the
      card's own width, not the viewport's. */
   container: ws-composer / inline-size;
@@ -109,6 +113,7 @@
   max-block-size: var(--prompt-input-max-height);
   overflow-y: auto;
   padding: 0;
+
   /* 14px/22px with no letter-spacing, like the transcript's own text. */
   font-size: var(--font-size-lg);
   line-height: var(--line-height-lg);
@@ -269,6 +274,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
+
   /* Hidden and inert until revealed: the button sits over the icon, so a
      click on the icon of a pill in an unfocused editor must not reach it. */
   cursor: default;

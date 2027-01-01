@@ -9,8 +9,8 @@
 // standalone, where the caller stays silent.
 
 import type { ToastStack } from "@workshop/look/toast";
-import { createServiceToken, type ServiceToken } from "@workshop/platform/service-registry";
+import { createServiceToken } from "@workshop/platform/service-registry";
 
 /** The registry token for the shared toast stack. */
-export const TOAST_STACK: ServiceToken<ToastStack> =
+export const TOAST_STACK =
   createServiceToken<ToastStack>("workshop.toastStack");

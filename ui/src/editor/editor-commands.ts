@@ -278,10 +278,10 @@ function addCursorLine(direction: -1 | 1): StateCommand {
 }
 
 /** Add Cursor Above: a cursor one line up at the same column for each head. */
-export const insertCursorAbove: StateCommand = addCursorLine(-1);
+export const insertCursorAbove = addCursorLine(-1);
 
 /** Add Cursor Below: a cursor one line down at the same column for each head. */
-export const insertCursorBelow: StateCommand = addCursorLine(1);
+export const insertCursorBelow = addCursorLine(1);
 
 /** Add Cursors to Line Ends: one cursor at the end of every line the selection touches. */
 export const insertCursorAtLineEnds: StateCommand = ({ state, dispatch }) => {

@@ -48,7 +48,6 @@
 import type {
   Direction,
   DockviewApi,
-  DockviewGroupPanel,
   IDockviewGroupPanel,
   IDockviewPanel,
 } from "dockview";
@@ -65,7 +64,8 @@ import {
   type ZoneName,
 } from "@workshop/platform/panel-registry";
 import { getService, registerService } from "@workshop/platform/service-registry";
-import { ZoneStateService, ZONE_STATE, type ZoneState } from "./zone-state-service";
+import type { ZoneStateService} from "./zone-state-service";
+import { ZONE_STATE, type ZoneState } from "./zone-state-service";
 
 export { ZONE_NAMES } from "@workshop/platform/panel-registry";
 export type { PanelParams, PanelType, ZoneName } from "@workshop/platform/panel-registry";
@@ -164,6 +164,7 @@ let activeEditorGroupId: string | null = null;
 function mark(element: HTMLElement, key: string, value: string | undefined): void {
   if (value === undefined) {
     if (element.dataset[key] !== undefined) {
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- clears arbitrary data-ws-* attribute
       delete element.dataset[key];
     }
   } else if (element.dataset[key] !== value) {
@@ -197,10 +198,10 @@ function stampGroups(): void {
   if (dock === null) {
     return;
   }
-  const groups: readonly IDockviewGroupPanel[] | undefined = dock.groups;
-  if (!Array.isArray(groups)) {
+  if (!Array.isArray(dock.groups)) {
     return;
   }
+  const groups: readonly IDockviewGroupPanel[] = dock.groups;
   const active: IDockviewGroupPanel | undefined = dock.activeGroup;
   if (active !== undefined && !isSideGroup(active)) {
     activeEditorGroupId = active.id;
@@ -215,14 +216,13 @@ function stampGroups(): void {
     activeEditorGroupId = activeEditor?.id ?? null;
   }
   for (const group of groups) {
-    const element: HTMLElement | undefined = (group as DockviewGroupPanel).element;
+    const element = (group as { element?: HTMLElement }).element;
     if (element === undefined) {
       continue;
     }
     const side = isSideGroup(group);
     mark(element, "wsZone", zoneState().zoneForGroupId(group.id) ?? "main");
-    const panels: readonly unknown[] | undefined = group.panels;
-    mark(element, "wsEmpty", panels !== undefined && panels.length === 0 ? "true" : undefined);
+    mark(element, "wsEmpty", group.panels.length === 0 ? "true" : undefined);
     mark(element, "wsActiveGroup", !side && group === activeEditor ? "true" : undefined);
   }
 }
@@ -271,7 +271,7 @@ function sizeNewRightGroup(group: IDockviewGroupPanel): void {
   if (typeof width !== "number" || width < RIGHT_ZONE_MIN_WIDTH * 2) {
     return;
   }
-  group.api?.setSize?.({ width: rightZonePreferredWidth(width) });
+  group.api.setSize({ width: rightZonePreferredWidth(width) });
 }
 
 /**
@@ -280,10 +280,11 @@ function sizeNewRightGroup(group: IDockviewGroupPanel): void {
  * group already at or over the floor has every zone's width put back
  * afterwards; one under the floor is lifted to it and the others give way.
  */
-function applyRightFloor(group: IDockviewGroupPanel): void {
-  if (group.api?.setConstraints === undefined) {
+function applyRightFloor(_group: IDockviewGroupPanel): void {
+  if ((_group.api as { setConstraints?: unknown }).setConstraints === undefined) {
     return;
   }
+  const group = _group;
   const widths: { readonly group: IDockviewGroupPanel; readonly width: number; readonly height: number }[] = [];
   for (const zone of ZONE_NAMES) {
     const live = liveGroup(zone);
@@ -617,7 +618,7 @@ export function openInZone(type: PanelType, params: PanelParams): IDockviewPanel
 function revealGroupOf(panel: IDockviewPanel): void {
   // Only a group that says it is hidden is revealed; a dock double that
   // reports nothing is left alone.
-  if (panel.group?.api?.isVisible !== false) {
+  if (panel.group.api.isVisible) {
     return;
   }
   const zone = zoneState().zoneForGroupId(panel.group.id);

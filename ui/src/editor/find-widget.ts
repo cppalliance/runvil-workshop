@@ -15,7 +15,8 @@
 // the rest of the buttons carry plain text, because the look package
 // ships only the codicons the surface specifications use.
 
-import { EditorView, runScopeHandlers, type Panel, type ViewUpdate } from "@codemirror/view";
+import type { EditorView} from "@codemirror/view";
+import { runScopeHandlers, type Panel, type ViewUpdate } from "@codemirror/view";
 import {
   closeSearchPanel,
   findNext,

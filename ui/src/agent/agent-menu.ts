@@ -17,7 +17,7 @@ export function chatHistoryItems(
   actions: HistoryActions,
 ): DropdownItem[] {
   if (chats.length === 0) {
-    return [{ label: "No chat history", onClick: actions.empty }];
+    return [{ label: "No chat history", onClick: () => actions.empty() }];
   }
   return chats.map(({ session, title }) => ({
     label: title,

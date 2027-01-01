@@ -156,7 +156,6 @@
   box-sizing: border-box;
   inline-size: 100%;
   block-size: var(--ws-control-height-compact);
-  line-height: var(--ws-control-height-compact);
   padding-block: 0;
   padding-inline-start: var(--ws-size-4);
   padding-inline-end: var(--space-2);
@@ -164,6 +163,7 @@
   background: none;
   color: var(--text-muted);
   font: inherit;
+  line-height: var(--ws-control-height-compact);
   text-align: start;
   cursor: pointer;
 }

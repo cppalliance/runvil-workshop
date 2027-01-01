@@ -41,7 +41,7 @@ let currentLevel = ZOOM_DEFAULT_LEVEL;
 
 // The installed writer; a no-op until the composition root binds one.
 const noWriter: ZoomWriter = () => {};
-let write: ZoomWriter = noWriter;
+let write = noWriter;
 
 /** The factor a level maps to, rounded to four decimals so it stays readable and persists cleanly. */
 function levelToFactor(level: number): number {

@@ -10,6 +10,7 @@
   --ws-tone-secondary: var(--cursor-text-secondary);
   --ws-tone-tertiary: var(--cursor-text-tertiary);
   --ws-tone-quaternary: var(--cursor-text-quaternary);
+
   box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: var(--agent-max-width);
@@ -71,6 +72,7 @@
     opacity: 0;
     transform: translateY(var(--space-2));
   }
+
   to {
     opacity: 1;
     transform: none;

@@ -99,7 +99,7 @@ function parseWorkspaceFile(body: unknown): WorkspaceFileResponse | null {
       return null;
     }
   }
-  return { path: path ?? null, name, grants: parsedGrants, windowState };
+  return { path: path, name, grants: parsedGrants, windowState };
 }
 
 /**

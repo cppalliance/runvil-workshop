@@ -68,7 +68,7 @@ export function errorText(error: unknown): string {
     return error.message;
   }
   if (typeof error === "object" && error !== null) {
-    const message = Reflect.get(error, "message");
+    const message: unknown = Reflect.get(error, "message");
     if (typeof message === "string") {
       return message;
     }

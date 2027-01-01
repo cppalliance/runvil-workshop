@@ -15,7 +15,7 @@
 // live adapter). A reopened untitled buffer allocates a fresh serial so
 // it never collides with a live one.
 
-import type { DockviewApi, IDockviewPanel } from "dockview";
+import type { DockviewApi } from "dockview";
 
 import { DisposableStore, type IDisposable } from "@workshop/platform/lifecycle";
 import { CONTEXT_KEY_SERVICE } from "@workshop/platform/context-key-service";
@@ -47,7 +47,7 @@ export function newUntitledFile(): void {
  * (a workspace switch) takes effect without reinstalling.
  */
 export function installClosedEditorTracking(dock: DockviewApi): IDisposable {
-  return dock.onDidRemovePanel((panel: IDockviewPanel) => {
+  return dock.onDidRemovePanel((panel) => {
     const editor = asEditor(panel);
     if (editor === null) {
       return;

@@ -26,6 +26,7 @@
   --cursor-editor: #181818;
   --cursor-sidebar: #141414;
   --cursor-focus: #F0F0F0;
+
   /* The IDE's accent is its button background, which is also its link color. */
   --cursor-accent: #81A1C1;
   --cursor-brand: #F54E00;
@@ -48,6 +49,7 @@
   --cursor-bg-primary: color-mix(in srgb, var(--cursor-base) 20%, transparent);
   --cursor-bg-active: #F0F0F01E;
   --cursor-bg-focused: #F0F0F01E;
+
   /* The IDE's toolbar-button hover wash (tab closers, pane header buttons) */
   --cursor-toolbar-hover: #5A5D5E50;
   --cursor-bg-card: var(--cursor-bg-quaternary);
@@ -87,7 +89,7 @@
   /* Cursor Dark shadows: the IDE derives the secondary and tertiary inks
      as 60% and 30% of the widget shadow, and builds its box-shadow stacks
      from them. The stacks' 1px ring is the widget border. */
-  --cursor-shadow-primary: #00000066;
+  --cursor-shadow-primary: #0006;
   --cursor-shadow-secondary: color-mix(in srgb, var(--cursor-shadow-primary) 60%, transparent);
   --cursor-shadow-tertiary: color-mix(in srgb, var(--cursor-shadow-primary) 30%, transparent);
   --cursor-box-shadow-base:
@@ -111,6 +113,7 @@
   /* Text and borders (opacity tiers over the dark surfaces) */
   --text: #F0F0F0;
   --text-muted: #F0F0F0BD;
+
   /* The quietest label: an inactive editor tab, the tree's section title */
   --text-faint: #F0F0F05C;
   --text-tertiary: var(--cursor-text-tertiary);
@@ -129,10 +132,10 @@
   /* Accent and semantics */
   --accent: #e4b570;
   --accent-dim: #b89059;
-  --accent-bright: color-mix(in srgb, var(--accent) 88%, #ffffff);
+  --accent-bright: color-mix(in srgb, var(--accent) 88%, #fff);
   --danger: #E34671;
   --danger-text: #FC6B83;
-  --on-danger: #ffffff;
+  --on-danger: #fff;
   --hover-glow: var(--accent, #e4b570);
   --color-red: var(--cursor-red);
   --color-green: #3FA266;
@@ -142,8 +145,8 @@
   --color-purple: #9386F2;
 
   /* Type */
-  --font-prose: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", sans-serif;
-  --code-font: Consolas, Menlo, Monaco, "Droid Sans Mono", "Courier New", monospace;
+  --font-prose: -apple-system, blinkmacsystemfont, "Segoe WPC", "Segoe UI", sans-serif;
+  --code-font: consolas, menlo, monaco, "Droid Sans Mono", "Courier New", monospace;
   --font-size-xs: 11px;
   --font-size-sm: 12px;
   --font-size-base: 13px;
@@ -249,6 +252,7 @@
   --editor-scrollbar-height: 12px;
   --editor-scrollbar-thumb: #F0F0F011;
   --editor-scrollbar-thumb-hover: #F0F0F01E;
+
   /* The floating find widget: 419px wide, 33px rows, 28px from the right */
   --editor-widget-bg: #141414;
   --editor-find-width: 419px;
@@ -352,7 +356,7 @@
   --led-amber: #F1B467;
   --led-red: #ff2a4d;
   --led-off: #F0F0F011;
-  --led-core: #ffffff;
+  --led-core: #fff;
   --led-glow-radius: 6px;
   --led-pulse-ms: 250ms;
   --led-fade-in-ms: 60ms;
@@ -370,6 +374,7 @@
   --titlebar-height: 35px;
   --titlebar-bg: #141414;
   --titlebar-foreground: #F0F0F084;
+
   /* Cursor's inactive-window title-bar text is brighter than its active text */
   --titlebar-foreground-inactive: #F0F0F099;
   --titlebar-divider: #F0F0F013;
@@ -380,16 +385,19 @@
   --titlebar-folder-hover: #FFFFFF14;
   --titlebar-control-width: 46px;
   --titlebar-close-hover: #E81123E6;
-  --titlebar-close-glyph-hover: #ffffff;
+  --titlebar-close-glyph-hover: #fff;
+
   /* The app icon is 16px, centered in a box as tall as the bar and flush to the left edge */
   --titlebar-icon-size: 16px;
   --titlebar-icon-box: var(--titlebar-height);
   --titlebar-tool-size: 22px;
   --titlebar-font-size: 13px;
+
   /* left inset clearing the native traffic lights under macOS overlay chrome */
   --titlebar-macos-inset: 78px;
   --titlebar-popover-min-width: 160px;
-  --titlebar-popover-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  --titlebar-popover-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+
   /* A disabled menu row's label, dimmer than the row's own half opacity leaves it */
   --menu-disabled-label: #CCCCCC80;
 
@@ -405,9 +413,9 @@
      group-label line and filter-match color (pickerGroup.border and
      list.highlightForeground) */
   --keybinding-label-bg: #8080802B;
-  --keybinding-label-text: #CCCCCC;
-  --keybinding-label-border: #33333399;
-  --keybinding-label-border-bottom: #44444499;
+  --keybinding-label-text: #CCC;
+  --keybinding-label-border: #3339;
+  --keybinding-label-border-bottom: #4449;
   --quick-input-separator: #F0F0F01C;
   --list-highlight: var(--cursor-cyan);
   --list-active-selection: #F5F5F514;

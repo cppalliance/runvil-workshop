@@ -92,7 +92,7 @@ function parseListing(body: unknown): TreeListing | null {
     }
     parsed.push(parsedEntry);
   }
-  return { path: path ?? null, entries: parsed };
+  return { path: path, entries: parsed };
 }
 
 /** Throws the typed failure for one non-OK response. */

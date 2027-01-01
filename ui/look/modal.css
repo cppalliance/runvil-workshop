@@ -17,16 +17,18 @@
 		z-index: 50;
 		display: grid;
 		place-items: center;
-		background: rgb(0 0 0 / 0.6);
+		background: rgb(0 0 0 / 60%);
 	}
+
 	.modal-dialog {
 		width: min(28rem, calc(100vw - 2rem));
 		padding: 1.25rem;
 		border: 1px solid var(--border);
 		border-radius: var(--radius-xl);
 		background: var(--cursor-chrome);
-		box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+		box-shadow: 0 16px 48px rgb(0 0 0 / 50%);
 	}
+
 	.modal-actions {
 		display: flex;
 		justify-content: flex-end;
@@ -45,8 +47,9 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding-top: 200px;
-		background: rgba(0,0,0,.5);
+		background: rgb(0 0 0 / 50%);
 	}
+
 	.modal-dialog--confirmation {
 		box-sizing: border-box;
 		width: auto;
@@ -56,19 +59,22 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius-lg);
 		background: var(--cursor-editor);
-		box-shadow: 0 4px 20px rgba(0,0,0,.15);
+		box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
 		color: var(--cursor-text-primary);
 		font-size: var(--font-size-sm);
 	}
+
 	.modal-dialog--confirmation > h2 {
 		margin: 0;
 		font-size: var(--font-size-sm);
 		font-weight: var(--font-weight-semibold);
 	}
+
 	.modal-dialog--confirmation > p {
 		margin: var(--space-1) 0 0;
 		color: var(--cursor-text-secondary);
 	}
+
 	.modal-dialog--confirmation .modal-actions {
 		gap: var(--space-1);
 		margin-block-start: var(--space-3);
@@ -81,8 +87,9 @@
 	   scaling up from 0.97. */
 	.modal-overlay--form {
 		z-index: 2600;
-		background: rgba(0,0,0,.5);
+		background: rgb(0 0 0 / 50%);
 	}
+
 	.modal-dialog--form {
 		box-sizing: border-box;
 		width: 320px;
@@ -95,35 +102,42 @@
 		color: var(--cursor-text-primary);
 		animation: modal-form-open var(--duration-slower) var(--ease-out-cubic) both;
 	}
+
 	.modal-dialog--form > h2 {
 		margin: 0;
 		padding: var(--space-3) var(--space-4);
 		font-size: var(--font-size-lg);
 		font-weight: var(--font-weight-medium);
 	}
+
 	.modal-dialog--form > p {
 		margin: 0;
 		padding: var(--space-3) var(--space-4) 0;
 		color: var(--cursor-text-secondary);
 		font-size: var(--font-size-base);
 	}
+
 	.modal-dialog--form > div:not(.modal-actions) {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
 		padding: var(--space-3) var(--space-4) var(--space-4);
 	}
+
 	.modal-dialog--form > div:not(.modal-actions) label {
 		color: var(--cursor-text-secondary);
 		font-size: var(--font-size-sm);
 	}
+
 	.modal-dialog--form > div:not(.modal-actions) .input {
 		box-sizing: border-box;
 		width: 100%;
 	}
+
 	.modal-dialog--form > p + .modal-actions {
 		margin-block-start: var(--space-4);
 	}
+
 	.modal-dialog--form .modal-actions {
 		gap: var(--space-2);
 		margin: 0;
@@ -136,6 +150,7 @@
 			opacity: 0;
 			transform: scale(0.97);
 		}
+
 		to {
 			opacity: 1;
 			transform: scale(1);

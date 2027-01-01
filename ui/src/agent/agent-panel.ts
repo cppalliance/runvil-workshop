@@ -76,9 +76,10 @@ export class AgentPanel extends WorkshopPart implements AgentPanelHandle {
   }
 
   override init(parameters: GroupPanelPartInitParameters): void {
-    const instance = parameters.params?.instance;
+    const params: Record<string, unknown> = parameters.params;
+    const instance = params["instance"];
     this.instance = typeof instance === "string" ? instance : undefined;
-    const session = parameters.params?.session;
+    const session = params["session"];
     if (typeof session === "string") {
       this.intent = { kind: "resume", session };
     }

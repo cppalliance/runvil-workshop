@@ -2,13 +2,13 @@
 // Excludes: `EditorSurface` owns CodeMirror compartments and live view reconfiguration.
 
 import { Emitter, type Event } from "@workshop/platform/event";
-import { ContextKeyService, CONTEXT_KEY_SERVICE, type ContextKey } from "@workshop/platform/context-key-service";
+import type { ContextKeyService} from "@workshop/platform/context-key-service";
+import { CONTEXT_KEY_SERVICE, type ContextKey } from "@workshop/platform/context-key-service";
 import type { IDisposable } from "@workshop/platform/lifecycle";
 import {
   createServiceToken,
   getServiceOrNull,
   registerService,
-  type ServiceToken,
 } from "@workshop/platform/service-registry";
 
 /**
@@ -210,7 +210,7 @@ export class EditorSettingsService implements EditorSettingsContract {
 }
 
 /** The registry token for the editor-settings singleton. */
-export const EDITOR_SETTINGS_SERVICE: ServiceToken<EditorSettingsService> =
+export const EDITOR_SETTINGS_SERVICE =
   createServiceToken<EditorSettingsService>("workshop.editorSettings");
 
 // Self-registration with the defaults and a no-op writer: a consumer that

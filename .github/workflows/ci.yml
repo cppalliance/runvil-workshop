@@ -240,6 +240,12 @@ jobs:
           npm run typecheck
           npm run typecheck --workspaces --if-present
 
+      - name: Lint
+        working-directory: ui
+        run: |
+          npm run lint
+          npm run lint:css
+
       - name: Unit tests
         working-directory: ui
         run: npm run test:unit -- --test-concurrency=16

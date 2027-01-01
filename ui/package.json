@@ -15,6 +15,8 @@
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "lint:css": "stylelint \"src/**/*.css\" \"look/*.css\"",
     "test:unit": "node --test \"unit/*.mjs\" \"unit/*/*.mjs\"",
     "test": "node --test \"unit/*.mjs\" \"unit/*/*.mjs\" \"test/*.mjs\" \"test/*/*.mjs\""
   },
@@ -53,7 +55,11 @@
     "@tauri-apps/cli": "2.12.2",
     "@types/node": "^26.4.0",
     "esbuild": "^0.28.2",
+    "eslint": "^10.0.0",
     "jsdom": "^30.0.1",
-    "typescript": "^7.0.2"
+    "stylelint": "^17.0.0",
+    "stylelint-config-standard": "^40.0.0",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.60.0"
   }
 }
