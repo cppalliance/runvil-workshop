@@ -242,7 +242,7 @@ jobs:
 
       - name: Unit tests
         working-directory: ui
-        run: npm run test:unit
+        run: npm run test:unit -- --test-concurrency=16
 
       - name: Build
         working-directory: ui
@@ -251,7 +251,7 @@ jobs:
       - name: Test
         working-directory: ui
         run: |
-          npm test
+          npm test -- --test-concurrency=16
           npm test --workspaces --if-present
 
   supply-chain:
