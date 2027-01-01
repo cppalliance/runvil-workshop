@@ -93,15 +93,15 @@ jobs:
         run: rustup target add ${{ matrix.triple }}
 
       - name: Cache cargo
+        if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           key: ${{ matrix.triple }}
-          save-if: ${{ runner.environment == 'github-hosted' }}
 
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
           cache-dependency-path: ui/package-lock.json
 
       # Provides esbuild for the UI build and the pinned Tauri CLI for macOS/Linux.
