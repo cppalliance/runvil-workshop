@@ -1,84 +1,112 @@
-//! One shared selection and provider pool. Only startup and explicit refresh
-//! read credentials or contact providers for discovery.
+//! One shared gateway broker and model catalog. Only startup and explicit
+//! refresh contact the local Runvil daemon (`runvil serve`) for discovery.
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use futures_util::{StreamExt, stream};
-use runvil_host::client::{Broker, BrokerConfig, BrokerPool, Model, WebSearchResource};
-use runvil_host::keys::{KeyStore, ModelSourceState, ResolvedSecrets};
-use runvil_types::{Error, ModelDescriptor, ModelId, ModelRole, ModelWorkload};
+use runvil_context::InferenceBroker as _;
+use runvil_host::client::{GatewayBroker, GatewayConfig, WebSearchResource};
+use runvil_host::daemon::{DaemonConfig, DaemonError, ensure_running};
+use runvil_host::keys::KeyStore;
+use runvil_types::{ModelDescriptor, ModelId, ModelRole, ModelWorkload, SecretString};
 use serde_json::{Value, json};
 use workshop_protocol::Activity;
 use workshop_registry::{BackgroundTaskAdapter, Push, Registration, Registry, ShutdownHandle};
 
 const LOGIN: &str = "Configure a provider with `runvil login`, then choose Refresh models.";
 const DISCOVERY: &str = "Could not list chat models. Check the connection and `runvil login`, then choose Refresh models.";
+const DAEMON_LAUNCH: &str = "Could not start the Runvil daemon (`runvil serve`). Install `runvil` on PATH or set `RUNVIL_BIN`, then choose Refresh models.";
+const DAEMON_UNREACHABLE: &str = "Could not reach the Runvil daemon (`runvil serve`). Check `runvil service status`, then choose Refresh models.";
+const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(20);
 
-type Settings = (ResolvedSecrets, Option<WebSearchResource>);
-type Current = Result<Catalog, &'static str>;
+type ConnectFuture = Pin<Box<dyn Future<Output = Result<GatewayConfig, ConnectError>> + Send>>;
+type Connector = Arc<dyn Fn() -> ConnectFuture + Send + Sync>;
+type SearchLoader = Arc<dyn Fn() -> Option<WebSearchResource> + Send + Sync>;
+type Current = Result<Catalog, String>;
+
+enum ConnectError {
+    Unconfigured,
+    Daemon(DaemonError),
+    Config,
+}
 
 pub(crate) struct Direct {
-    load: Arc<dyn Fn() -> Result<Settings, Error> + Send + Sync>,
-    pool: BrokerPool,
+    connect: Connector,
+    load_search: SearchLoader,
     refresh: tokio::sync::Mutex<()>,
     current: Mutex<Option<Current>>,
     push: Option<Push>,
 }
 
 struct Catalog {
-    models: BTreeMap<String, Model>,
+    models: BTreeMap<String, ModelDescriptor>,
     default: String,
-    roles: BrokerConfig,
-    active: Option<Arc<Broker>>,
+    broker: Arc<GatewayBroker>,
     search: Option<WebSearchResource>,
-    /// Redacted warning when at least one provider failed while others succeeded.
-    warning: Option<String>,
 }
 
 impl Direct {
     pub(crate) fn new() -> Self {
-        Self::with_loader(|| {
-            // Test servers also start background tasks. They must never consult
-            // the operator's environment, credential manager or vault.
-            if cfg!(any(test, feature = "test-fixtures")) {
-                return Ok((ResolvedSecrets::default(), None));
-            }
-            let store = KeyStore::open_default();
-            let settings = store.resolve()?;
-            let search = brave(&settings);
-            Ok((settings, search))
-        })
+        // Test servers also start background tasks. They must never contact
+        // the operator's live daemon, environment, credential manager or vault.
+        if cfg!(any(test, feature = "test-fixtures")) {
+            return Self::with_hooks(
+                || Box::pin(async { Err(ConnectError::Unconfigured) }),
+                || None,
+            );
+        }
+        Self::with_hooks(
+            || Box::pin(connect_daemon(DaemonConfig::default())),
+            load_brave_search,
+        )
     }
 
-    fn with_loader(load: impl Fn() -> Result<Settings, Error> + Send + Sync + 'static) -> Self {
+    fn with_hooks(
+        connect: impl Fn() -> ConnectFuture + Send + Sync + 'static,
+        load_search: impl Fn() -> Option<WebSearchResource> + Send + Sync + 'static,
+    ) -> Self {
         Self {
-            load: Arc::new(load),
-            pool: BrokerPool::default(),
+            connect: Arc::new(connect),
+            load_search: Arc::new(load_search),
             refresh: tokio::sync::Mutex::new(()),
             current: Mutex::new(None),
             push: None,
         }
     }
 
+    #[cfg(test)]
+    fn from_daemon_config(
+        config: DaemonConfig,
+        load_search: impl Fn() -> Option<WebSearchResource> + Send + Sync + 'static,
+    ) -> Self {
+        Self::with_hooks(
+            move || Box::pin(connect_daemon(config.clone())),
+            load_search,
+        )
+    }
+
     #[cfg(any(test, feature = "test-fixtures"))]
-    pub(crate) fn fixture(base_url: &str, key: &str) -> Result<Self, String> {
+    pub(crate) fn fixture(base_url: &str, token: &str) -> Result<Self, String> {
         if !runvil_host::client::BaseUrl::new(base_url).is_ok_and(|url| url.is_loopback()) {
-            return Err("Direct fixture requires a loopback API root.".into());
+            return Err("Gateway fixture requires a loopback API root.".into());
         }
-        let store = KeyStore::in_memory();
-        store
-            .set_base_url("openai", Some(base_url))
-            .map_err(|_| "Invalid fixture URL.")?;
-        if !key.is_empty() {
-            store
-                .set("openai", key)
-                .map_err(|_| "Invalid fixture key.")?;
+        let mut config =
+            GatewayConfig::from_url(base_url).map_err(|_| "Invalid fixture URL.".to_owned())?;
+        if !token.is_empty() {
+            let secret =
+                SecretString::new(token).map_err(|_| "Invalid fixture token.".to_owned())?;
+            config = config.with_token(secret);
         }
-        Ok(Self::with_loader(move || {
-            Ok((store.resolver().with_environment(|_| None).resolve()?, None))
-        }))
+        Ok(Self::with_hooks(
+            move || {
+                let config = config.clone();
+                Box::pin(async move { Ok(config) })
+            },
+            || None,
+        ))
     }
 
     pub(crate) fn register(mut self, registry: &Registry) -> [Registration; 2] {
@@ -103,45 +131,37 @@ impl Direct {
     }
 
     /// Serialize through publication, so a late discovery cannot overwrite
-    /// another refresh. Already issued brokers keep their immutable routes.
+    /// another refresh. Already issued brokers keep their immutable clients.
     pub(crate) async fn refresh(&self) -> Result<Vec<ModelDescriptor>, String> {
         let _gate = self.refresh.lock().await;
-        let load = self.load.clone();
-        let next = match tokio::task::spawn_blocking(move || load()).await {
-            Ok(Ok((settings, search))) => discover(&self.pool, settings, search).await,
-            _ => Err(
-                "Could not read Runvil credentials. Check `runvil login`, then choose Refresh models.",
-            ),
+        let load_search = Arc::clone(&self.load_search);
+        let search_task = tokio::task::spawn_blocking(move || load_search());
+        let connected = (self.connect)().await;
+        let search = search_task.await.ok().flatten();
+        let next = match connected {
+            Ok(config) => discover(config, search).await,
+            Err(error) => Err(connect_error_message(&error).to_owned()),
         };
         let result = next
             .as_ref()
             .map(|catalog| {
                 let mut models: Vec<_> = catalog.models.iter().collect();
-                models.sort_by_key(|(key, _)| *key != &catalog.default);
+                models.sort_by(|(left_key, left), (right_key, right)| {
+                    (*left_key != &catalog.default, left.id())
+                        .cmp(&(*right_key != &catalog.default, right.id()))
+                });
                 models
                     .into_iter()
-                    .map(|(_, model)| model.model_info().clone())
+                    .map(|(_, model)| model.clone())
                     .collect::<Vec<_>>()
             })
-            .map_err(|e| (*e).to_owned());
-        let warning = next
-            .as_ref()
-            .ok()
-            .and_then(|catalog| catalog.warning.clone());
+            .map_err(Clone::clone);
         *self.current() = Some(next);
         if let Some(push) = &self.push {
             match &result {
                 Ok(models) => {
                     push.push_models_catalog(models.iter().map(model_record).collect());
-                    if let Some(warning) = &warning {
-                        push.push_failure(
-                            "Models partially unavailable",
-                            warning,
-                            Activity::General,
-                        );
-                    } else {
-                        push.push_idle();
-                    }
+                    push.push_idle();
                 }
                 Err(message) => {
                     push.push_models_catalog(Vec::new());
@@ -152,42 +172,34 @@ impl Direct {
         result
     }
 
-    /// The menu pick overrides the saved default for both model and role selection.
+    /// Returns the shared gateway broker and descriptor for the picked model.
     /// Existing selections that still appear in a refreshed catalog remain active
     /// in `MenuBus::reconcile_catalog`.
-    pub(crate) fn selected(&self, slug: &str) -> Result<(Arc<Broker>, ModelDescriptor), String> {
-        let mut current = self.current();
+    pub(crate) fn selected(
+        &self,
+        slug: &str,
+    ) -> Result<(Arc<GatewayBroker>, ModelDescriptor), String> {
+        let current = self.current();
         let catalog = current
-            .as_mut()
+            .as_ref()
             .ok_or(LOGIN)?
-            .as_mut()
-            .map_err(|e| (*e).to_owned())?;
+            .as_ref()
+            .map_err(Clone::clone)?;
         let model = catalog.models.get(slug).ok_or(
             "The selected model is unavailable. Choose Refresh models and select a chat model.",
         )?;
-        let config = catalog
-            .roles
-            .clone()
-            .with_model(model.clone())
-            .with_role(ModelRole::Default, model.clone());
-        let broker = self
-            .pool
-            .prepare(config, catalog.active.as_ref())
-            .map_err(|_| "Check the selected model and role settings in `runvil login`.")?;
-        catalog.active = Some(broker.clone());
-        Ok((broker, model.model_info().clone()))
+        Ok((Arc::clone(&catalog.broker), model.clone()))
     }
 
     pub(crate) fn default_slug(&self) -> Option<String> {
         Some(self.current().as_ref()?.as_ref().ok()?.default.clone())
     }
 
-    /// Replayed on reconnect even if another status replaced the startup error
-    /// or partial-discovery warning.
+    /// Replayed on reconnect even if another status replaced the startup error.
     pub(crate) fn failure(&self) -> Option<String> {
         match self.current().as_ref()? {
-            Ok(catalog) => catalog.warning.clone(),
-            Err(message) => Some((*message).to_owned()),
+            Ok(_) => None,
+            Err(message) => Some(message.clone()),
         }
     }
 
@@ -197,11 +209,38 @@ impl Direct {
     }
 }
 
-fn brave(settings: &ResolvedSecrets) -> Option<WebSearchResource> {
-    let search = settings.brave()?;
-    let key = search.key.clone()?;
+async fn connect_daemon(config: DaemonConfig) -> Result<GatewayConfig, ConnectError> {
+    let info = ensure_running(&config)
+        .await
+        .map_err(ConnectError::Daemon)?;
+    let token = SecretString::new(&info.token).map_err(|_| ConnectError::Config)?;
+    let gateway = GatewayConfig::from_url(&info.base_url())
+        .map_err(|_| ConnectError::Config)?
+        .with_token(token);
+    Ok(gateway)
+}
+
+fn connect_error_message(error: &ConnectError) -> &'static str {
+    match error {
+        ConnectError::Unconfigured => LOGIN,
+        ConnectError::Daemon(DaemonError::LaunchFailed(_)) => DAEMON_LAUNCH,
+        ConnectError::Daemon(_) => DAEMON_UNREACHABLE,
+        ConnectError::Config => DISCOVERY,
+    }
+}
+
+/// Resolves only the optional Brave web-search resource for the linked web
+/// Plugin; never reads any model provider API key.
+fn load_brave_search() -> Option<WebSearchResource> {
+    brave_from_store(&KeyStore::open_default())
+}
+
+fn brave_from_store(store: &KeyStore) -> Option<WebSearchResource> {
+    let provider = store.provider("brave").ok()?;
+    let endpoint = provider.resolve().ok()?;
+    let key = endpoint.key?;
     WebSearchResource::brave(key)
-        .with_base_url(search.base_url.url())
+        .with_base_url(endpoint.base_url.url())
         .ok()
 }
 
@@ -219,124 +258,62 @@ pub(crate) fn model_record(info: &ModelDescriptor) -> Value {
     })
 }
 
-async fn discover(
-    pool: &BrokerPool,
-    settings: ResolvedSecrets,
-    search: Option<WebSearchResource>,
-) -> Current {
-    let mut failed_providers = Vec::new();
-    let listing_endpoints: Vec<_> = settings
-        .model_sources()
-        .iter()
-        .filter_map(|source| match &source.state {
-            ModelSourceState::Ready(ep) => Some((source.entry.id.clone(), ep.clone())),
-            ModelSourceState::Unconfigured => None,
-            ModelSourceState::Invalid(_) => {
-                failed_providers.push(source.entry.id.clone());
-                None
-            }
-        })
-        .collect();
-    if listing_endpoints.is_empty() {
-        return Err(if failed_providers.is_empty() {
-            LOGIN
-        } else {
-            DISCOVERY
-        });
+async fn discover(config: GatewayConfig, search: Option<WebSearchResource>) -> Current {
+    let broker = GatewayBroker::new(config).map_err(|_| DISCOVERY.to_owned())?;
+    let catalog = tokio::time::timeout(DISCOVERY_TIMEOUT, broker.refresh_catalog())
+        .await
+        .map_err(|_| DISCOVERY.to_owned())?
+        .map_err(|_| DISCOVERY.to_owned())?;
+
+    if catalog.models().is_empty() {
+        return Err(LOGIN.to_owned());
     }
 
-    let mut configured = Vec::with_capacity(listing_endpoints.len());
-    for (_, ep) in &listing_endpoints {
-        configured.push(ep.clone());
-        if let Some(sibling) = ep.responses_sibling() {
-            configured.push(sibling);
-        }
-    }
-    let mut roles = BrokerConfig::new(configured);
-    // `model_sources` yields OpenAI once, and `fetch_route_models` returns both routes.
-    let listings = stream::iter(listing_endpoints)
-        .map(|(provider_id, ep)| {
-            let pool = pool.clone();
-            async move {
-                let Ok(client) = pool.client(ep) else {
-                    return (provider_id, Vec::new(), true);
-                };
-                let Ok(Ok(infos)) =
-                    tokio::time::timeout(Duration::from_secs(10), client.fetch_route_models())
-                        .await
-                else {
-                    return (provider_id, Vec::new(), true);
-                };
-                let mut skipped = false;
-                let handles = infos
-                    .into_iter()
-                    .filter(|info| info.kind() == Some(ModelWorkload::Chat))
-                    .filter_map(|info| {
-                        if let Ok(model) = client.model_from_info(info) {
-                            Some((slug(model.model_id()), model))
-                        } else {
-                            skipped = true;
-                            None
-                        }
-                    })
-                    .collect();
-                (provider_id, handles, skipped)
-            }
-        })
-        .buffer_unordered(8)
-        .collect::<Vec<_>>()
-        .await;
     let mut models = BTreeMap::new();
-    for (provider_id, handles, had_error) in listings {
-        if had_error {
-            failed_providers.push(provider_id);
-        }
-        for (key, model) in handles {
-            models.insert(key, model);
+    for descriptor in catalog.models() {
+        if descriptor
+            .kind()
+            .is_none_or(|kind| kind == ModelWorkload::Chat)
+        {
+            models.insert(slug(descriptor.id()), descriptor.clone());
         }
     }
+    if models.is_empty() {
+        return Err(DISCOVERY.to_owned());
+    }
+
+    let selection = broker.model_selection();
+    let preferred = selection
+        .selected_model
+        .as_ref()
+        .map(slug)
+        .filter(|candidate| models.contains_key(candidate))
+        .or_else(|| {
+            selection
+                .role_models
+                .get(&ModelRole::Default)
+                .map(slug)
+                .filter(|candidate| models.contains_key(candidate))
+        });
+
     // Compare endpoint and upstream separately: "openai" should precede
     // "openai-responses" even though '-' sorts before the slug separator.
-    let mut default = slug(
-        models
-            .values()
-            .map(Model::model_id)
-            .min()
-            .ok_or(DISCOVERY)?,
-    );
-    for role in ModelRole::ALL {
-        let Some(selector) = settings.role_models.get(role.as_str()) else {
-            continue;
-        };
-        let Ok((_, id)) = roles.resolve_model(selector) else {
-            continue;
-        };
-        let Some(model) = models.get(&slug(&id)) else {
-            continue;
-        };
-        if role == ModelRole::Default {
-            default = slug(&id);
-        } else {
-            roles = roles.with_role(role, model.clone());
-        }
-    }
-    let warning = if failed_providers.is_empty() {
-        None
-    } else {
-        failed_providers.sort();
-        failed_providers.dedup();
-        Some(format!(
-            "Could not refresh {}. Check the connection and `runvil login`, then choose Refresh models.",
-            failed_providers.join(", ")
-        ))
+    let default = match preferred {
+        Some(chosen) => chosen,
+        None => slug(
+            models
+                .values()
+                .map(ModelDescriptor::id)
+                .min()
+                .ok_or_else(|| DISCOVERY.to_owned())?,
+        ),
     };
+
     Ok(Catalog {
         models,
         default,
-        roles,
-        active: None,
+        broker: Arc::new(broker),
         search,
-        warning,
     })
 }
 

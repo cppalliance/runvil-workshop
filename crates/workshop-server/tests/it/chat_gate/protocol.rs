@@ -64,8 +64,8 @@ async fn gate_streaming_delivers_text_and_reasoning_deltas_then_the_reply() {
     );
     {
         let requests = server.captured.lock().expect("captured requests");
-        assert_eq!(requests[0]["stream"], true);
-        assert_eq!(requests[0]["model"], "test-model");
+        assert!(requests[0].stream);
+        assert_eq!(requests[0].request.model().name(), "test-model");
     }
     socket.close().await;
 }

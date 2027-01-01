@@ -19,7 +19,7 @@ Workshop links the five first-party Plugins from [cppalliance/runvil-core](https
 - The web Plugin holds the web fetch and search tools.
 - The mcp Plugin connects to configured MCP servers.
 
-Check the loaded Plugins with `target/debug/runvil-workshop --plugins`.
+Check the loaded Plugins with `target/debug/rv-workshop --plugins`.
 
 ## Building a bundle
 

@@ -1,5 +1,5 @@
-//! Start the actual Workshop program with an isolated home, credential
-//! directory and loopback OpenAI provider.
+//! Start the actual Workshop program with an isolated home, daemon runtime
+//! directory and loopback Runvil Gateway fixture.
 //!
 //! The one test here starts the program itself, on a display of its own
 //! and a message bus of its own, so that no window opens on the person's
@@ -8,7 +8,7 @@
 //! it runs on Linux only. It is ignored unless asked for:
 //!
 //! ```text
-//! RUNVIL_E2E_WORKSHOP_BIN=<path to runvil-workshop> \
+//! RUNVIL_E2E_WORKSHOP_BIN=<path to rv-workshop> \
 //!     cargo nextest run -p workshop-server -E 'test(live_program::)' --run-ignored ignored-only
 //! ```
 
@@ -92,9 +92,26 @@ impl Drop for OwnSession {
     }
 }
 
-/// Isolate the production credential loader from the desktop keyring,
-/// user files and any provider keys present in the test runner's environment.
+/// Isolate the production daemon discovery and credential loader from the
+/// desktop keyring, user files, and any live `runvil serve` on the machine.
 pub(crate) fn own_session(folder: &Path, provider: &str, command: &[&str]) -> OwnSession {
+    let run_dir = folder.join("run");
+    let port = url::Url::parse(provider)
+        .expect("gateway URL parses")
+        .port()
+        .expect("gateway URL has explicit port");
+    runvil_host::daemon::write_daemon_file(
+        &run_dir,
+        &runvil_host::daemon::DaemonInfo {
+            port,
+            pid: std::process::id(),
+            token: PROVIDER_KEY.to_owned(),
+            version: "99.0.0".to_owned(),
+            build_id: "fixture".to_owned(),
+            started_at: "2026-12-31T00:00:00Z".to_owned(),
+        },
+    )
+    .expect("daemon.json writes");
     let log = |name: &str| {
         Stdio::from(std::fs::File::create(folder.join(name)).expect("the log file creates"))
     };
@@ -110,12 +127,11 @@ pub(crate) fn own_session(folder: &Path, provider: &str, command: &[&str]) -> Ow
         )
         .env("HOME", folder)
         .env("LANG", "C.UTF-8")
+        .env("RUNVIL_RUN_DIR", &run_dir)
         .env(
             runvil_host::keys::CREDENTIALS_DIR_ENV,
             folder.join("credentials"),
         )
-        .env("OPENAI_BASE_URL", provider)
-        .env("OPENAI_API_KEY", PROVIDER_KEY)
         .env("GDK_BACKEND", "x11")
         .current_dir(folder)
         .stdin(Stdio::null())

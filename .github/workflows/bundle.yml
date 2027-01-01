@@ -207,7 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s target/${{ matrix.triple }}/release/runvil-workshop.exe
+          test -s target/${{ matrix.triple }}/release/rv-workshop.exe
           setup_count=0
           for setup in target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe; do
             test -s "$setup"

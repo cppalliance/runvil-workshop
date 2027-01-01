@@ -18,7 +18,6 @@ use runvil_context::{
     Compaction, ContextAdmission, Conversation, InferenceBroker, InferenceRequest,
     InferenceResponse, OverflowReason, Projection, Record, TokenBudget, UsageAnchor,
 };
-use runvil_host::client::Broker;
 use runvil_types::{
     Error, ErrorCode, InferenceOptions, ModelDescriptor, StreamDelta, StreamEventSink, ToolReply,
 };
@@ -59,10 +58,10 @@ pub enum Event {
 /// # Errors
 /// Returns a selection, rendering, inference, compaction or limit failure.
 /// Tool failures are results for the next round, not turn failures.
-pub async fn turn(
+pub async fn turn<B: InferenceBroker + ?Sized>(
     history: &mut Conversation,
     input: &str,
-    mut select: impl FnMut() -> Result<(Arc<Broker>, ModelDescriptor), String> + Send,
+    mut select: impl FnMut() -> Result<(Arc<B>, ModelDescriptor), String> + Send,
     tools: &Tools,
     emit: impl Fn(Event) + Send + Sync + 'static,
 ) -> Result<String, String> {
@@ -91,7 +90,7 @@ pub async fn turn(
                 // Soft admission still fits the model window, so skip optional
                 // compaction when planning or summarizing fails.
                 if let Ok(Some(shorter)) =
-                    compact(active, &sent, sent.compact(budget), &broker, &model).await
+                    compact(active, &sent, sent.compact(budget), &*broker, &model).await
                 {
                     compacted = Some(shorter);
                     continue;
@@ -109,7 +108,7 @@ pub async fn turn(
                 }
                 emit(Event::Compacting(reason.clone()));
                 compacted = Some(
-                    compact(active, &sent, plan, &broker, &model)
+                    compact(active, &sent, plan, &*broker, &model)
                         .await?
                         .ok_or(reason)?,
                 );
@@ -140,7 +139,7 @@ pub async fn turn(
                 emit(Event::Compacting(reason.clone()));
                 let (broker, model) = select()?;
                 compacted = Some(
-                    compact(active, &sent, plan, &broker, &model)
+                    compact(active, &sent, plan, &*broker, &model)
                         .await?
                         .ok_or(reason)?,
                 );
@@ -194,11 +193,11 @@ fn failed(error: &Error) -> String {
     format!("Model turn failed: {}", error.prose)
 }
 
-async fn compact(
+async fn compact<B: InferenceBroker + ?Sized>(
     source: &Conversation,
     sent: &Projection,
     plan: Compaction,
-    broker: &Broker,
+    broker: &B,
     model: &ModelDescriptor,
 ) -> Result<Option<Conversation>, String> {
     let rewrite = match plan {

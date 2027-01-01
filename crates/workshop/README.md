@@ -1,6 +1,6 @@
 # Workshop desktop app
 
-This crate is the Workshop desktop app, `runvil-workshop`: a Tauri window around Workshop's server and page. The built-in Rust `chat` agent uses direct inference. Configure your provider with `runvil login`, refresh the model list in Workshop, then select a chat model.
+This crate is the Workshop desktop app, `rv-workshop`: a Tauri window around Workshop's server and page. The built-in Rust `chat` agent routes model discovery and inference through the shared `runvil serve` daemon. Configure your provider with `runvil login`, refresh the model list in Workshop, then select a chat model.
 
 ## How it ships
 
@@ -22,7 +22,7 @@ Workshop statically links the five first-party Plugins from [cppalliance/runvil-
 
 `[agents] plugins` in `workshop.toml` may optionally name a directory of additional dynamic-library Plugins to load alongside the linked ones.
 
-`runvil-workshop --plugins` prints each loaded Plugin's name and version and exits. It reports any optional library load failures on stderr.
+`rv-workshop --plugins` prints each loaded Plugin's name and version and exits. It reports any optional library load failures on stderr.
 
 ## Updates
 

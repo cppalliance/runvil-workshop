@@ -2,7 +2,7 @@
 //!
 //! [`Config::load`] reads local settings. [`AppState::new`] assembles
 //! the services behind [`router`]. [`spawn`] runs them in-process on a
-//! dedicated thread and starts direct provider discovery.
+//! dedicated thread and starts gateway model discovery through `runvil serve`.
 //!
 //! The crate is the composition root of the workshop server
 //! decomposition: the feature subsystems (`workshop-user-state`,
@@ -24,9 +24,9 @@
 //!   (`workshop-protocol`, `workshop-registry`, `workshop-support`),
 //!   the service crates (`workshop-menu`, `workshop-status`,
 //!   `workshop-tools`), and the feature crates (`workshop-agents`,
-//!   `workshop-turn`, `workshop-user-state`, `workshop-workspace`). Direct
-//!   chat selects providers through `runvil-host` and loads the statically
-//!   linked Plugins through `workshop-tools`.
+//!   `workshop-turn`, `workshop-user-state`, `workshop-workspace`). Chat
+//!   connects to the shared `runvil serve` daemon through `runvil-host` and
+//!   loads the statically linked Plugins through `workshop-tools`.
 //!   `cargo test -p build-xtask` enforces the tier and product
 //!   boundaries. Read `crates/workshop-server/AGENTS.md` before adding an
 //!   import.

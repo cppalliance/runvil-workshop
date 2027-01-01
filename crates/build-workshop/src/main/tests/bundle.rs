@@ -239,7 +239,7 @@ fn macos_unsigned_bundles_the_app() {
         .join("Runvil.app")
         .join("Contents")
         .join("MacOS")
-        .join("runvil-workshop");
+        .join("rv-workshop");
     let stale = directory.join("Runvil.app.tar.gz");
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
@@ -268,7 +268,7 @@ fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directo
         .join("Runvil.app")
         .join("Contents")
         .join("MacOS")
-        .join("runvil-workshop");
+        .join("rv-workshop");
     let updater = directory.join("Runvil.app.tar.gz");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),

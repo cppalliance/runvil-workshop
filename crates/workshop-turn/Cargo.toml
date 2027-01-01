@@ -8,13 +8,13 @@ publish = false
 
 [dependencies]
 runvil-context.workspace = true
-runvil-host.workspace = true
 runvil-types.workspace = true
 workshop-tools.workspace = true
 
 [dev-dependencies]
 axum.workspace = true
 futures-util.workspace = true
+runvil-host.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

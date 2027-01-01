@@ -143,11 +143,11 @@ async fn gate_a_conversation_round_advertises_the_file_tools() {
     assert_eq!(delta_text(&turn), "echo:ping");
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
-        let names: Vec<&str> = requests[0]["tools"]
-            .as_array()
-            .expect("the conversation round advertises tools")
+        let names: Vec<&str> = requests[0]
+            .request
+            .tools()
             .iter()
-            .filter_map(|tool| tool["function"]["name"].as_str())
+            .map(|tool| tool.name.as_str())
             .collect();
         for wire in ["Read", "ListDir", "Grep", "Write", "StrReplace", "Delete"] {
             assert!(
@@ -172,11 +172,11 @@ async fn gate_a_conversation_round_advertises_the_shell_in_pack_order() {
     assert_eq!(delta_text(&turn), "echo:ping");
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
-        let names: Vec<&str> = requests[0]["tools"]
-            .as_array()
-            .expect("the conversation round advertises tools")
+        let names: Vec<&str> = requests[0]
+            .request
+            .tools()
             .iter()
-            .filter_map(|tool| tool["function"]["name"].as_str())
+            .map(|tool| tool.name.as_str())
             .collect();
         let place = |wire: &str| {
             names
@@ -213,11 +213,11 @@ async fn gate_a_conversation_round_advertises_the_web_tools() {
     assert_eq!(delta_text(&turn), "echo:ping");
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
-        let names: Vec<&str> = requests[0]["tools"]
-            .as_array()
-            .expect("the conversation round advertises tools")
+        let names: Vec<&str> = requests[0]
+            .request
+            .tools()
             .iter()
-            .filter_map(|tool| tool["function"]["name"].as_str())
+            .map(|tool| tool.name.as_str())
             .collect();
         for wire in ["web_fetch", "web_search"] {
             assert!(

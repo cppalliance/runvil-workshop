@@ -8,8 +8,8 @@
 //! chat model: the menu validates the id against the retained catalog and
 //! publishes the fresh workbench snapshot, handled inline because a map
 //! lookup and a broadcast send cost microseconds; an unknown model is
-//! refused with an `error` frame. `{"type":"refresh_models"}` reloads
-//! direct credentials and publishes the provider catalog. The chat
+//! refused with an `error` frame. `{"type":"refresh_models"}` refreshes
+//! the gateway model catalog from `runvil serve`. The chat
 //! session uses `/agents/ws`.
 //!
 //! One task owns the socket: a single `select!` loop reads inbound frames

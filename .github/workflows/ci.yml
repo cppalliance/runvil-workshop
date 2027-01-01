@@ -549,12 +549,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          target/debug/runvil-workshop --plugins | tee "$RUNNER_TEMP/plugins.txt"
+          target/debug/rv-workshop --plugins | tee "$RUNNER_TEMP/plugins.txt"
           awk '{print $1}' "$RUNNER_TEMP/plugins.txt" | LC_ALL=C sort | diff -u <(printf '%s\n' bashkit mcp std terminal web) -
 
-      - name: Exercise direct inference in the desktop program and window
+      - name: Exercise gateway inference in the desktop program and window
         env:
-          RUNVIL_E2E_WORKSHOP_BIN: ${{ github.workspace }}/target/debug/runvil-workshop
+          RUNVIL_E2E_WORKSHOP_BIN: ${{ github.workspace }}/target/debug/rv-workshop
         run: >-
           cargo nextest run --locked -p workshop-server --test it
           --run-ignored ignored-only --no-tests fail -E 'test(live_program::) | test(live_window::)'

@@ -2,7 +2,7 @@
 //! the full turn cycle with reply-id coalescing and indexed durable
 //! frames, a message queued during a running turn, reconnect history, the
 //! stop, conversation isolation, status-bus order and
-//! teardown - all in-process against a loopback OpenAI provider.
+//! teardown - all in-process against a loopback Runvil Gateway fixture.
 
 // clippy.toml's allow-expect-in-tests covers #[test] functions only, not
 // the helpers they share; failing a test by panicking with the invariant
@@ -19,47 +19,43 @@ use std::time::Duration;
 use axum::Router;
 use axum::response::Response;
 use axum::routing::{MethodRouter, get, post};
+use runvil_host::client::InferWireRequest;
 use serde_json::json;
 
 use workshop_server::AppState;
 
 use crate::common::{
-    JsonSocket, chat_config, connect_agents, echo_stream, launch, provider_models,
-    spawn_direct_router, spawn_provider,
+    JsonSocket, chat_config, connect_agents, echo_stream, item_text, item_tool_call_id, launch,
+    provider_models, spawn_direct_router, spawn_provider, trailing_input_text,
 };
 
-/// Streams `echo:<last user message>` from `test-model` as an SSE
-/// completion.
+/// Streams `echo:<last user message>` from `test-model` as a gateway SSE reply.
 async fn echo_completions(body: String) -> Response {
-    let body: serde_json::Value = serde_json::from_str(&body).expect("the request is JSON");
-    assert_eq!(body["model"], "test-model");
-    assert_eq!(body["stream"], true);
-    let text = body["messages"]
-        .as_array()
-        .and_then(|messages| messages.last())
-        .and_then(|message| message["content"].as_str())
-        .expect("the request includes a user message");
-    echo_stream("test-model", text)
+    let wire: InferWireRequest = serde_json::from_str(&body).expect("the request is valid JSON");
+    assert_eq!(wire.request.model().name(), "test-model");
+    assert!(wire.stream);
+    let text = trailing_input_text(&wire);
+    echo_stream("test-model", &text)
 }
 
 /// Include another model so that the selected slug differs from the default.
-async fn agent_provider(completions: MethodRouter) -> String {
+async fn agent_provider(infer: MethodRouter) -> String {
     spawn_provider(
         get(|| async { axum::Json(provider_models(&["model-a", "test-model"])) }),
-        completions,
+        infer,
     )
     .await
 }
 
-/// Records one completion body for endpoint and binding assertions.
-fn record_request(requests: &Mutex<Vec<serde_json::Value>>, body: &str) {
+/// Records one gateway inference request for endpoint and binding assertions.
+fn record_request(requests: &Mutex<Vec<InferWireRequest>>, body: &str) {
     requests
         .lock()
         .expect("the request capture lock is healthy")
-        .push(serde_json::from_str(body).expect("the request is JSON"));
+        .push(serde_json::from_str(body).expect("the request is valid InferWireRequest JSON"));
 }
 
-/// The built-in chat over an echoing provider with `openai/test-model` selected.
+/// The built-in chat over an echoing gateway with `openai/test-model` selected.
 async fn spawn_agent_server() -> (String, tempfile::TempDir, AppState) {
     spawn_agent_server_for_provider(agent_provider(post(echo_completions)).await).await
 }
@@ -77,7 +73,7 @@ async fn serve_agents_in(base_url: &str, state_dir: &Path) -> (String, AppState)
     state
         .menu()
         .set_selected("openai/test-model")
-        .expect("the provider listed the selected model");
+        .expect("the gateway listed the selected model");
     (base, state)
 }
 

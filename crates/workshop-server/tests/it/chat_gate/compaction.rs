@@ -1,6 +1,8 @@
 //! The compaction gate: a conversation that outgrows the model's context
 //! window summarizes its older turns, and every later turn still answers.
 
+use runvil_context::InferenceResponse;
+
 use super::*;
 
 /// The most messages the compacting mock admits in one request; a longer
@@ -16,63 +18,51 @@ const SUMMARY: &str = "Summary of the earlier conversation: ";
 
 /// Whether `request` is the compactor's summary request: its last message
 /// opens with [`SUMMARIZE`].
-fn is_summary_request(request: &serde_json::Value) -> bool {
-    request["messages"]
-        .as_array()
-        .and_then(|messages| messages.last())
-        .and_then(|message| message["content"].as_str())
-        .is_some_and(|content| content.starts_with(SUMMARIZE))
-}
-
-/// Streams `reply` as an SSE completion attributed to `model`, shaped like
-/// [`echo_stream`] without the echo prefix.
-fn reply_stream(model: &str, reply: &str) -> Response {
-    let null = serde_json::Value::Null;
-    let mut sse = String::new();
-    for event in [
-        sse_chunk(model, &json!({ "role": "assistant" }), &null),
-        sse_chunk(model, &json!({ "content": reply }), &null),
-        sse_chunk(model, &json!({}), &json!("stop")),
-    ] {
-        sse.push_str(&sse_line(&event));
-    }
-    sse.push_str("data: [DONE]\n\n");
-    ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
+fn is_summary_request(request: &InferWireRequest) -> bool {
+    request
+        .request
+        .messages()
+        .last()
+        .is_some_and(|message| message.visible_text().starts_with(SUMMARIZE))
 }
 
 /// The compacting mock: a request carrying more than [`MESSAGE_LIMIT`]
-/// messages is a 400 naming `context_length_exceeded`, a summary request
-/// streams `summary`, and every other request streams
-/// `echo:<last user message>`. Every request body is captured.
+/// messages is a 400 naming `ContextOverflow`, a summary request returns
+/// `summary`, and every other request streams `echo:<last user message>`.
+/// Every request is captured.
 fn compacting_completions(captured: &CapturedRequests, body: &str) -> Response {
-    let request: serde_json::Value = serde_json::from_str(body).expect("the request is JSON");
+    let request: InferWireRequest =
+        serde_json::from_str(body).expect("the request is valid InferWireRequest JSON");
     captured
         .lock()
         .expect("the capture lock is healthy")
         .push(request.clone());
-    let model = request["model"].as_str().expect("upstream model name");
-    let messages = request["messages"]
-        .as_array()
-        .expect("the request includes a messages array");
+    let model = request.request.model().name();
+    let messages = request.request.messages();
     let counted = messages
         .iter()
-        .filter(|message| message["role"] != "system")
+        .filter(|message| message.role() != MessageRole::System)
         .count();
     if counted > MESSAGE_LIMIT {
-        let refusal = json!({ "error": {
-            "message": "This request exceeds the model's maximum context length.",
-            "code": "context_length_exceeded",
-        } });
-        return (StatusCode::BAD_REQUEST, axum::Json(refusal)).into_response();
+        let refusal = Error::specific(
+            ErrorCode::ContextOverflow,
+            "This request exceeds the model's maximum context length.",
+        );
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(GatewayErrorResponse::new(refusal)),
+        )
+            .into_response();
     }
     if is_summary_request(&request) {
-        return reply_stream(model, "summary");
+        let summary = InferenceResponse::text(model, "summary").expect("valid summary reply");
+        return axum::Json(summary).into_response();
     }
     let last = messages
         .last()
-        .and_then(|message| message["content"].as_str())
-        .expect("the request includes a user message");
-    echo_stream(model, last)
+        .expect("the request includes a user message")
+        .visible_text();
+    echo_stream(model, &last)
 }
 
 /// GATE 13 - context overflow. Once the conversation outgrows the
@@ -126,8 +116,9 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
             .collect();
         assert_eq!(summaries, [3, 6], "each overflowing turn summarizes once");
         for (index, previous, current) in [(3, "second", "third"), (6, "third", "fourth")] {
-            assert_eq!(requests[index]["model"], "test-model");
-            assert!(requests[index].get("tools").is_none());
+            assert_eq!(requests[index].request.model().name(), "test-model");
+            assert_eq!(requests[index].request.tools(), []);
+            assert!(!requests[index].stream);
             for (_, content) in role_content_pairs(&requests[index]) {
                 assert!(
                     content.len() < 4_000,
@@ -142,7 +133,8 @@ async fn gate_context_overflow_summarizes_older_turns_and_later_turns_answer() {
             assert_eq!(
                 role_content_pairs(retry),
                 [
-                    pair("user", &format!("{SUMMARY}summary\n\n{previous}")),
+                    pair("user", &format!("{SUMMARY}summary")),
+                    pair("user", previous),
                     pair("assistant", &format!("echo:{previous}")),
                     pair("user", current),
                 ],

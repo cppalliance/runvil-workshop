@@ -65,7 +65,7 @@ async fn gate_cancel_mid_generation_returns_to_waiting_and_next_input_works() {
         assert_eq!(requests.len(), 2, "the stopped round and the next one");
         assert_eq!(
             role_content_pairs(&requests[1]),
-            vec![pair("user", "hang\n\nafter cancel")],
+            vec![pair("user", "hang"), pair("user", "after cancel")],
             "the next round's request holds the earlier turn: the stopped \
              input stays in the retained message list beside the new one"
         );

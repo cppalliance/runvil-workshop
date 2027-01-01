@@ -1,10 +1,12 @@
-//! The HTTP refresh and socket picker share the direct catalog.
+//! The HTTP refresh and socket picker share the gateway catalog.
 
 use axum::body::Body;
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
+use runvil_host::client::{ModelsListResponse, ROUTE_MODELS};
+use runvil_types::{ModelCatalog, ModelDescriptor, ModelId, ModelWorkload};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt as _;
@@ -26,18 +28,45 @@ async fn refresh(state: &AppState) -> (StatusCode, Value) {
 }
 
 #[tokio::test]
-async fn http_refresh_publishes_only_direct_chat_models() {
+async fn http_refresh_publishes_only_gateway_chat_models() {
     let upstream = Router::new().route(
-        "/v1/models",
+        ROUTE_MODELS,
         get(|headers: HeaderMap| async move {
-            assert_eq!(headers["authorization"], "Bearer mock-direct-key");
-            Json(json!({"data":[{"id":"team/model","private":"mock-direct-key"}]}))
+            assert_eq!(headers[header::AUTHORIZATION], "Bearer mock-daemon-token");
+            let catalog = ModelCatalog::new([
+                ModelDescriptor::new(
+                    ModelId::new("openai", "team/model").unwrap(),
+                    "Chat",
+                    None,
+                    None,
+                )
+                .with_kind(ModelWorkload::Chat)
+                .with_provider("openai"),
+                ModelDescriptor::new(
+                    ModelId::new("openai-responses", "team/model").unwrap(),
+                    "Chat",
+                    None,
+                    None,
+                )
+                .with_kind(ModelWorkload::Chat)
+                .with_provider("openai"),
+                ModelDescriptor::new(
+                    ModelId::new("openai", "embed").unwrap(),
+                    "Embed",
+                    None,
+                    None,
+                )
+                .with_kind(ModelWorkload::Embedding)
+                .with_provider("openai"),
+            ])
+            .unwrap();
+            Json(ModelsListResponse::from_catalog(&catalog))
         }),
     );
     let root = fixtures::spawn_provider(upstream).await;
     let dir = tempfile::TempDir::new().unwrap();
     let config = config_for(dir.path());
-    let state = fixtures::state_with_direct(&config, &format!("{root}/v1"), "mock-direct-key")
+    let state = fixtures::state_with_direct(&config, &root, "mock-daemon-token")
         .await
         .unwrap();
     assert_eq!(
@@ -51,11 +80,12 @@ async fn http_refresh_publishes_only_direct_chat_models() {
     let (status, body) = refresh(&state).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["object"], "list");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2);
     assert_eq!(
         body["data"],
         json!(state.catalog().latest().unwrap().models)
     );
-    assert!(!body.to_string().contains("mock-direct-key"));
+    assert!(!body.to_string().contains("mock-daemon-token"));
     let snapshot = state.menu().latest().unwrap();
     assert!(snapshot.chat_ready);
     assert_eq!(

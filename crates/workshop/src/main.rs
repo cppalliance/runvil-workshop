@@ -1,4 +1,4 @@
-//! The `runvil-workshop` binary: the Runvil Workshop desktop app.
+//! The `rv-workshop` binary: the Runvil Workshop desktop app.
 //!
 //! Runs the workshop server in-process on a loopback listener with an
 //! OS-assigned port and opens a Tauri window pointed at the listener's
@@ -86,15 +86,15 @@ const WINDOW_PERMISSIONS: &[&str] = &[
 ];
 
 fn main() -> ExitCode {
-    // `runvil-workshop --version`: print the version and exit, without
+    // `rv-workshop --version`: print the version and exit, without
     // booting the server or opening a window. The release workflows smoke-test
     // the installed package with it. The release build is GUI-subsystem on
     // Windows, but a piped or inherited stdout still receives the line.
     if env::args_os().any(|arg| arg == "--version") {
-        println!("runvil-workshop {}", env!("CARGO_PKG_VERSION"));
+        println!("rv-workshop {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    // `runvil-workshop --plugins`: print each statically linked Plugin and any
+    // `rv-workshop --plugins`: print each statically linked Plugin and any
     // configured library Plugin as its name and version, and exit, without
     // booting the server or opening a window. A library that does not load
     // goes to stderr with the reason.

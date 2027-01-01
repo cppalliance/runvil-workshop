@@ -1,4 +1,4 @@
-//! Explicit direct model refresh for HTTP callers and the shared picker.
+//! Explicit gateway model refresh for HTTP callers and the shared picker.
 
 use axum::Json;
 use axum::extract::State;

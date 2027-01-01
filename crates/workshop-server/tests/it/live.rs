@@ -1,4 +1,4 @@
-//! Exercise the full chat protocol against a scripted loopback provider.
+//! Exercise the full chat protocol against a scripted loopback Runvil Gateway.
 //! These tests run by default. The desktop smoke tests use the same API.
 
 #![expect(clippy::expect_used, reason = "fixture failures name their invariant")]
@@ -11,14 +11,17 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::StreamExt as _;
-use serde_json::{Value, json};
+use runvil_host::client::{InferWireEvent, InferWireRequest, ROUTE_INFER, ROUTE_MODELS};
+use runvil_types::{MessageRole, StreamBlockPosition, StreamDelta, StreamEvent};
+use serde_json::json;
 use tokio::sync::Notify;
 use workshop_server::MountConfig;
 
 use crate::agents::{answer, collect_turn, delta_text, next_wait};
 use crate::common::{
-    JsonSocket, RECV_TIMEOUT, call_round, chat_config, connect_agents, echo_stream, launch,
-    provider_models, spawn_direct_router, spawn_provider, sse_chunk, sse_line,
+    JsonSocket, RECV_TIMEOUT, call_round, chat_config, connect_agents, echo_stream,
+    gateway_sse_event, item_text, item_tool_call_id, launch, provider_models, spawn_direct_router,
+    spawn_provider, trailing_input_text,
 };
 
 const MODEL: &str = "smoke";
@@ -26,31 +29,31 @@ const READ: &str = "Read /mnt/host/greeting.txt";
 
 /// The model can only recall the earlier user message or a tool result if
 /// Workshop actually sent it on the wire.
-async fn complete(Json(request): Json<Value>) -> Response {
-    assert_eq!(request["model"], MODEL);
-    assert_eq!(request["stream"], true);
-    let messages = request["messages"].as_array().expect("messages");
+async fn complete(Json(request): Json<InferWireRequest>) -> Response {
+    assert_eq!(request.request.model().name(), MODEL);
+    assert!(request.stream);
+    let messages = request.request.messages();
     let last = messages.last().expect("operator input or tool result");
-    let text = last["content"].as_str().expect("message text");
-    match (last["role"].as_str(), text) {
-        (Some("user"), "Recall my introduction") => {
+    let text = trailing_input_text(&request);
+    match (last.role(), text.as_str()) {
+        (MessageRole::User, "Recall my introduction") => {
             let first = messages
                 .iter()
-                .find(|m| m["role"] == "user")
+                .find(|m| m.role() == MessageRole::User)
                 .expect("first input");
-            echo_stream(MODEL, first["content"].as_str().expect("introduction"))
+            echo_stream(MODEL, &first.visible_text())
         }
-        (Some("user"), READ) => call_round(
+        (MessageRole::User, READ) => call_round(
             MODEL,
             "read_1",
             "Read",
             &json!({"path":"/mnt/host/greeting.txt"}),
         ),
-        (Some("tool"), _) => {
-            assert_eq!(last["tool_call_id"], "read_1");
-            echo_stream(MODEL, text)
+        (MessageRole::Tool, _) => {
+            assert_eq!(item_tool_call_id(last), Some("read_1"));
+            echo_stream(MODEL, &item_text(last))
         }
-        _ => echo_stream(MODEL, text),
+        _ => echo_stream(MODEL, &text),
     }
 }
 
@@ -77,13 +80,11 @@ async fn provider_requires_authentication_and_workshop_streams_the_reply() {
         .build()
         .expect("client");
     for request in [
-        client.get(format!("{root}/models")),
-        client
-            .post(format!("{root}/chat/completions"))
-            .json(&json!({})),
+        client.get(format!("{root}{ROUTE_MODELS}")),
+        client.post(format!("{root}{ROUTE_INFER}")).json(&json!({})),
     ] {
         assert_eq!(
-            request.send().await.expect("provider").status(),
+            request.send().await.expect("gateway").status(),
             StatusCode::UNAUTHORIZED
         );
     }
@@ -183,19 +184,23 @@ async fn losing_the_provider_mid_stream_reports_failure_and_chat_waits_again() {
     let stop = Arc::clone(&disconnect);
     let provider = spawn_provider(
         get(|| async { Json(provider_models(&[MODEL])) }),
-        post(move |request: Json<Value>| async move {
-            if request["messages"][0]["content"] != "interrupt" {
+        post(move |request: Json<InferWireRequest>| async move {
+            if request.request.messages().len() != 1
+                || request.request.messages()[0].visible_text() != "interrupt"
+            {
                 return complete(request).await;
             }
-            let opening = sse_line(&sse_chunk(
-                MODEL,
-                &json!({"content":"partial"}),
-                &Value::Null,
-            ));
+            let opening = gateway_sse_event(&InferWireEvent::Event(StreamEvent::BlockDelta {
+                at: StreamBlockPosition {
+                    message: 0,
+                    block: 0,
+                },
+                piece: StreamDelta::Text("partial".to_owned()),
+            }));
             let stream = futures_util::stream::iter([Ok(opening)]).chain(
                 futures_util::stream::once(async move {
                     stop.notified().await;
-                    Err(std::io::Error::other("provider disconnected"))
+                    Err(std::io::Error::other("gateway disconnected"))
                 }),
             );
             (

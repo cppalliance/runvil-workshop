@@ -50,7 +50,7 @@ pub struct PluginListing {
 /// Lists all five statically linked Plugins, plus any library Plugins in
 /// `directory` when supplied, then unloads them.
 ///
-/// The desktop app prints this listing for `runvil-workshop --plugins`.
+/// The desktop app prints this listing for `rv-workshop --plugins`.
 ///
 /// # Errors
 /// Returns the I/O error when `directory` is supplied and cannot be read.

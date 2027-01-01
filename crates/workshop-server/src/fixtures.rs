@@ -17,20 +17,20 @@ pub async fn spawn_provider(app: axum::Router) -> String {
     format!("http://{addr}")
 }
 
-/// Builds a router fixture and loads its direct catalog before returning.
-/// `base_url` is the OpenAI API root, including `/v1`; the fixture serves
-/// `GET /v1/models` and `POST /v1/chat/completions`. Fixtures never open
-/// the machine's credential store.
+/// Builds a router fixture and loads its gateway catalog before returning.
+/// `base_url` is the loopback Runvil Gateway root; the fixture serves
+/// `GET /v1/models` and `POST /runvil/v1/infer` authenticated with `token`.
+/// Fixtures never contact the operator's live daemon or credential store.
 ///
 /// # Errors
-/// Rejects non-loopback roots, invalid keys, setup and discovery failures.
+/// Rejects non-loopback roots, invalid tokens, setup and discovery failures.
 #[cfg(feature = "test-fixtures")]
 pub async fn state_with_direct(
     config: &Config,
     base_url: &str,
-    api_key: &str,
+    token: &str,
 ) -> Result<AppState, String> {
-    let direct = crate::direct::Direct::fixture(base_url, api_key)?;
+    let direct = crate::direct::Direct::fixture(base_url, token)?;
     let state = crate::app::compose(config, None, direct).map_err(|error| error.to_string())?;
     let direct = state
         .registry()

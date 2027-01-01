@@ -41,9 +41,10 @@ async fn gate_a_model_picked_between_turns_serves_the_next_round() {
     );
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
-        assert_eq!(requests[0]["model"], "model-a");
+        assert_eq!(requests[0].request.model().name(), "model-a");
         assert_eq!(
-            requests[1]["model"], "model-b",
+            requests[1].request.model().name(),
+            "model-b",
             "the next round is sent to the new pick"
         );
     }
@@ -85,8 +86,15 @@ async fn gate_a_refresh_restores_chat_after_a_speech_only_listing() {
         .recv_until(Duration::from_secs(10), |frame| frame["type"] == "models")
         .await;
     assert_eq!(initial["models"][0]["id"], "openai/initial");
-    let speech = json!({"id": "whisper-base-en", "kind": "transcription"});
-    server.set_listing(json!({"data": [speech]}));
+    let speech = runvil_types::ModelDescriptor::new(
+        runvil_types::ModelId::new("openai", "whisper-base-en").expect("valid id"),
+        "Speech",
+        None,
+        None,
+    )
+    .with_kind(runvil_types::ModelWorkload::Transcription)
+    .with_provider("openai");
+    server.set_listing(provider_models_with_descriptors(vec![speech.clone()]));
     let error = server.refresh(StatusCode::SERVICE_UNAVAILABLE).await;
     assert_eq!(error["error"]["code"], "models_unavailable");
     let speech_only = workbench
@@ -107,7 +115,25 @@ async fn gate_a_refresh_restores_chat_after_a_speech_only_listing() {
     next_wait(&mut socket).await;
     let chat = server.state.agents().active(&session).expect("ready chat");
     assert!(server.captured.lock().expect("captures").is_empty());
-    server.set_listing(json!({"data": [speech, {"id":"team/model","kind":"chat"}]}));
+    let chat_a = runvil_types::ModelDescriptor::new(
+        runvil_types::ModelId::new("openai", "team/model").expect("valid id"),
+        "Chat",
+        None,
+        None,
+    )
+    .with_kind(runvil_types::ModelWorkload::Chat)
+    .with_provider("openai");
+    let chat_b = runvil_types::ModelDescriptor::new(
+        runvil_types::ModelId::new("openai-responses", "team/model").expect("valid id"),
+        "Chat",
+        None,
+        None,
+    )
+    .with_kind(runvil_types::ModelWorkload::Chat)
+    .with_provider("openai");
+    server.set_listing(provider_models_with_descriptors(vec![
+        speech, chat_a, chat_b,
+    ]));
     workbench
         .send_json(&json!({"type":"refresh_models","id":7}))
         .await;
@@ -132,7 +158,7 @@ async fn gate_a_refresh_restores_chat_after_a_speech_only_listing() {
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
         assert_eq!(requests.len(), 1, "exactly one completion was dispatched");
-        assert_eq!(requests[0]["model"], "team/model");
+        assert_eq!(requests[0].request.model().name(), "team/model");
     }
     workbench.close().await;
     socket.close().await;

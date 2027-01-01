@@ -1,17 +1,18 @@
 //! Shared helpers for the workshop server integration tests: an in-process
 //! spawn fixture over [`workshop_server::spawn`], a router-level fixture
-//! over composed state, a loopback OpenAI provider, a typed JSON
+//! over composed state, a loopback Runvil Gateway fixture, a typed JSON
 //! WebSocket client over tokio-tungstenite, and the
 //! `/agents/ws` connect-and-launch pair.
 
-// clippy.toml's allow-expect-in-tests covers #[test] functions and
-// #[cfg(test)] modules only, not integration-test helpers; failing a test
-// by panicking with the invariant named is exactly what these are for.
+// clippy.toml's allow-expect-in-tests covers #[test] functions only, not
+// integration-test helpers; failing a test by panicking with the invariant
+// named is exactly what these are for.
 #![expect(
     clippy::expect_used,
     reason = "test helpers fail by panicking with the invariant named"
 )]
 
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,8 +20,17 @@ use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::MethodRouter;
+use axum::routing::{MethodRouter, get};
 use futures_util::{SinkExt, StreamExt};
+use runvil_context::{InferenceResponse, SharedItem};
+use runvil_host::client::{
+    InferWireEvent, InferWireRequest, ModelsListResponse, ROUTE_INFER, ROUTE_MODELS,
+    encode_sse_event,
+};
+use runvil_types::{
+    BlockContent, InferenceStopReason, MessageBlock, MessageRole, ModelCatalog, ModelDescriptor,
+    ModelId, ModelWorkload, StreamBlockPosition, StreamDelta, StreamEvent, ToolCall, ToolReplyPart,
+};
 use serde_json::json;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -125,8 +135,7 @@ pub(crate) fn test_config(state_dir: &Path) -> Config {
 }
 
 /// Composes state from `config` and binds the full workshop router over
-/// it without starting background tasks. The fixture build uses an
-/// empty credential store.
+/// it without starting background tasks. The fixture build uses no daemon.
 pub(crate) async fn spawn_router(config: &Config) -> (AppState, String) {
     let state = AppState::new(config).expect("state builds in tests");
     let base = serve_router(&state).await;
@@ -147,16 +156,16 @@ pub(crate) fn chat_config(state_dir: &Path) -> Config {
 
 pub(crate) const PROVIDER_KEY: &str = "mock-direct-key";
 
-/// Start the full router with an in-memory login and real model discovery.
+/// Start the full router pointed at a loopback gateway fixture and run discovery.
 pub(crate) async fn spawn_direct_router(config: &Config, base_url: &str) -> (AppState, String) {
     let state = state_with_direct(config, base_url, PROVIDER_KEY)
         .await
-        .expect("the fixture provider lists chat models");
+        .expect("the fixture gateway lists chat models");
     let base = serve_router(&state).await;
     (state, base)
 }
 
-/// Both discovery and inference must authenticate with the fixture login.
+/// Both discovery and inference must authenticate with the fixture daemon token.
 async fn authorize_provider(
     request: axum::extract::Request,
     next: middleware::Next,
@@ -174,92 +183,179 @@ async fn authorize_provider(
     }
 }
 
-/// Serve only OpenAI's model listing and chat completions on loopback.
-pub(crate) async fn spawn_provider(models: MethodRouter, completions: MethodRouter) -> String {
-    let provider = Router::new()
-        .route("/v1/models", models)
-        .route("/v1/chat/completions", completions)
+/// Serve a Runvil Gateway on loopback: unauthenticated `GET /health` plus
+/// bearer-authenticated `GET /v1/models` and `POST /runvil/v1/infer`.
+pub(crate) async fn spawn_provider(models: MethodRouter, infer: MethodRouter) -> String {
+    let pid = std::process::id();
+    let authed = Router::new()
+        .route(ROUTE_MODELS, models)
+        .route(ROUTE_INFER, infer)
         .layer(middleware::from_fn(authorize_provider));
-    let origin = workshop_server::fixtures::spawn_provider(provider).await;
-    format!("{origin}/v1")
+    let gateway = Router::new()
+        .route(
+            "/health",
+            get(move || async move {
+                axum::Json(json!({
+                    "status": "ok",
+                    "version": "99.0.0",
+                    "build_id": "fixture",
+                    "pid": pid,
+                    "active_jobs": 0,
+                    "uptime_secs": 1,
+                }))
+            }),
+        )
+        .merge(authed);
+    workshop_server::fixtures::spawn_provider(gateway).await
 }
 
-/// The provider lists upstream names. Workshop adds the route prefix.
+/// Builds a gateway `ModelsListResponse` containing both `openai/<id>` and
+/// `openai-responses/<id>` chat descriptors for each upstream model name.
 pub(crate) fn provider_models(ids: &[&str]) -> serde_json::Value {
-    let data: Vec<_> = ids
-        .iter()
-        .map(|id| json!({"id": id, "object": "model", "context": 200_000}))
-        .collect();
-    json!({"object": "list", "data": data})
+    let mut descriptors = Vec::with_capacity(ids.len() * 2);
+    for id in ids {
+        for server in ["openai", "openai-responses"] {
+            descriptors.push(
+                ModelDescriptor::new(
+                    ModelId::new(server, *id).expect("valid fixture model id"),
+                    format!("Chat {id}"),
+                    NonZeroU32::new(200_000),
+                    None,
+                )
+                .with_kind(ModelWorkload::Chat)
+                .with_provider("openai"),
+            );
+        }
+    }
+    provider_models_with_descriptors(descriptors)
 }
 
-/// One SSE data line holding `event`.
-pub(crate) fn sse_line(event: &serde_json::Value) -> String {
-    format!("data: {event}\n\n")
-}
-
-/// One streaming chunk in OpenAI's format, attributed to `model`.
-pub(crate) fn sse_chunk(
-    model: &str,
-    delta: &serde_json::Value,
-    finish: &serde_json::Value,
+/// Builds a gateway `ModelsListResponse` JSON value from explicit descriptors.
+pub(crate) fn provider_models_with_descriptors(
+    descriptors: Vec<ModelDescriptor>,
 ) -> serde_json::Value {
-    json!({
-        "id": "chatcmpl-fixture",
-        "object": "chat.completion.chunk",
-        "created": 1,
-        "model": model,
-        "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }],
+    let catalog = ModelCatalog::new(descriptors).expect("fixture catalog");
+    serde_json::to_value(ModelsListResponse::from_catalog(&catalog)).expect("models list JSON")
+}
+
+/// Encodes one [`InferWireEvent`] as a gateway SSE frame.
+pub(crate) fn gateway_sse_event(event: &InferWireEvent) -> String {
+    encode_sse_event(event).expect("gateway SSE event encodes")
+}
+
+/// Extracts the visible text or tool reply text from one [`SharedItem`].
+pub(crate) fn item_text(item: &SharedItem) -> String {
+    if item.role() == MessageRole::Tool {
+        for block in &item.blocks {
+            if let BlockContent::ToolReply(reply) = &block.kind {
+                return reply
+                    .content
+                    .iter()
+                    .map(|part| match part {
+                        ToolReplyPart::Text { text } => text.as_str(),
+                        ToolReplyPart::Image(_) => "[image]",
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+            }
+        }
+    }
+    item.visible_text()
+}
+
+/// Extracts the tool call id from a tool-role [`SharedItem`].
+pub(crate) fn item_tool_call_id(item: &SharedItem) -> Option<&str> {
+    item.blocks.iter().find_map(|block| match &block.kind {
+        BlockContent::ToolReply(reply) => Some(reply.call_id.as_str()),
+        _ => None,
     })
 }
 
-/// Streams `echo:<text>` as an SSE completion attributed to `model`: a
-/// reasoning chunk, the content split across two chunks, the finish
-/// chunk, and the `[DONE]` sentinel - so a turn provably yields multiple
-/// live deltas.
+/// Joins any consecutive trailing user items with `"\n\n"`, or returns the
+/// last item's text when the request does not end with a user message.
+pub(crate) fn trailing_input_text(request: &InferWireRequest) -> String {
+    let messages = request.request.messages();
+    let last = messages
+        .last()
+        .expect("request carries at least one message");
+    if last.role() != MessageRole::User {
+        return item_text(last);
+    }
+    let start = messages
+        .iter()
+        .rposition(|item| item.role() != MessageRole::User)
+        .map_or(0, |index| index + 1);
+    messages[start..]
+        .iter()
+        .map(SharedItem::visible_text)
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Streams `echo:<text>` as a gateway SSE response attributed to `model`:
+/// a reasoning delta, the content split across two text deltas, and the
+/// terminal `InferenceResponse` - so a turn provably yields multiple live deltas.
 pub(crate) fn echo_stream(model: &str, text: &str) -> Response {
-    let null = serde_json::Value::Null;
     let reply = format!("echo:{text}");
     let mut middle = reply.len() / 2;
     while !reply.is_char_boundary(middle) {
         middle -= 1;
     }
     let (first, second) = reply.split_at(middle);
+    let response = InferenceResponse::new(
+        model,
+        vec![SharedItem::new(
+            MessageRole::Assistant,
+            vec![
+                MessageBlock::new(BlockContent::Reasoning {
+                    text: Some("mm".to_owned()),
+                }),
+                MessageBlock::text(reply.clone()),
+            ],
+        )],
+        InferenceStopReason::Stop,
+    )
+    .expect("valid echo response");
     let mut sse = String::new();
     for event in [
-        sse_chunk(model, &json!({ "role": "assistant" }), &null),
-        sse_chunk(model, &json!({ "reasoning_content": "mm" }), &null),
-        sse_chunk(model, &json!({ "content": first }), &null),
-        sse_chunk(model, &json!({ "content": second }), &null),
-        sse_chunk(model, &json!({}), &json!("stop")),
+        InferWireEvent::Event(StreamEvent::BlockDelta {
+            at: StreamBlockPosition {
+                message: 0,
+                block: 0,
+            },
+            piece: StreamDelta::Reasoning("mm".to_owned()),
+        }),
+        InferWireEvent::Event(StreamEvent::BlockDelta {
+            at: StreamBlockPosition {
+                message: 0,
+                block: 1,
+            },
+            piece: StreamDelta::Text(first.to_owned()),
+        }),
+        InferWireEvent::Event(StreamEvent::BlockDelta {
+            at: StreamBlockPosition {
+                message: 0,
+                block: 1,
+            },
+            piece: StreamDelta::Text(second.to_owned()),
+        }),
+        InferWireEvent::Response(Box::new(response)),
     ] {
-        sse.push_str(&sse_line(&event));
+        sse.push_str(&gateway_sse_event(&event));
     }
-    sse.push_str("data: [DONE]\n\n");
     ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
 }
 
-/// A single function call, streamed in the provider's Chat Completions format.
+/// A single function call, streamed in the gateway SSE format.
 pub(crate) fn call_round(
     model: &str,
     id: &str,
     name: &str,
     arguments: &serde_json::Value,
 ) -> Response {
-    let null = serde_json::Value::Null;
-    let call = json!({ "tool_calls": [{
-        "index": 0, "id": id, "type": "function",
-        "function": { "name": name, "arguments": arguments.to_string() },
-    }] });
-    let mut sse = String::new();
-    for event in [
-        sse_chunk(model, &json!({ "role": "assistant" }), &null),
-        sse_chunk(model, &call, &null),
-        sse_chunk(model, &json!({}), &json!("tool_calls")),
-    ] {
-        sse.push_str(&sse_line(&event));
-    }
-    sse.push_str("data: [DONE]\n\n");
+    let call = ToolCall::from_parts(id, name, arguments.clone()).expect("valid fixture tool call");
+    let response = InferenceResponse::tool_calls(model, vec![call]).expect("valid tool response");
+    let sse = gateway_sse_event(&InferWireEvent::Response(Box::new(response)));
     ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
 }
 

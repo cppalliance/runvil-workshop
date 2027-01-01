@@ -9,7 +9,7 @@ publish = false
 description = "Runvil Workshop desktop app: runs the workshop server in-process and opens the workshop window"
 
 [[bin]]
-name = "runvil-workshop"
+name = "rv-workshop"
 path = "src/main.rs"
 
 [dependencies]

@@ -16,8 +16,9 @@ type Call = (&'static str, serde_json::Value);
 /// request after the last call streams `echo:done`. Every request body is
 /// captured.
 fn scripted_completions(captured: &CapturedRequests, calls: &[Call], body: &str) -> Response {
-    let request: serde_json::Value = serde_json::from_str(body).expect("the request is JSON");
-    assert_eq!(request["model"], "test-model");
+    let request: InferWireRequest =
+        serde_json::from_str(body).expect("the request is valid InferWireRequest JSON");
+    assert_eq!(request.request.model().name(), "test-model");
     let round = {
         let mut captured = captured.lock().expect("the capture lock is healthy");
         captured.push(request);
@@ -57,26 +58,29 @@ fn tool_results(turn: &Turn) -> Vec<String> {
 
 /// The tool message each request after the first ends with, in order:
 /// what the model reads as the answer to the call of its last reply.
-fn shown_answers(requests: &[serde_json::Value]) -> Vec<String> {
+fn shown_answers(requests: &[InferWireRequest]) -> Vec<String> {
     requests
         .iter()
         .skip(1)
         .enumerate()
         .map(|(index, request)| {
-            let messages = request["messages"]
-                .as_array()
-                .expect("a request holds messages");
-            let [.., assistant, last] = messages.as_slice() else {
+            let messages = request.request.messages();
+            let [.., assistant, last] = messages else {
                 panic!("a tool answer must follow its call");
             };
-            assert_eq!(assistant["role"], "assistant");
-            assert_eq!(assistant["tool_calls"][0]["id"], format!("call_{index}"));
-            assert_eq!(last["role"], "tool", "the request ends with a tool message");
-            assert_eq!(last["tool_call_id"], assistant["tool_calls"][0]["id"]);
-            last["content"]
-                .as_str()
-                .expect("a tool message holds text")
-                .to_owned()
+            assert_eq!(assistant.role(), MessageRole::Assistant);
+            let call = assistant
+                .tool_calls()
+                .next()
+                .expect("assistant message carries a tool call");
+            assert_eq!(call.id, format!("call_{index}"));
+            assert_eq!(
+                last.role(),
+                MessageRole::Tool,
+                "the request ends with a tool message"
+            );
+            assert_eq!(item_tool_call_id(last), Some(call.id.as_str()));
+            item_text(last)
         })
         .collect()
 }

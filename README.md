@@ -17,7 +17,7 @@ The [Runvil releases](https://github.com/cppalliance/runvil/releases) provide in
 2. Open Workshop, refresh the model list, and select a chat model.
 3. Send a message from the chat panel.
 
-Workshop uses the Runvil credentials for your account and sends inference requests directly to the selected provider. After changing providers or credentials with `runvil login`, refresh the model list again.
+Workshop routes model discovery and inference through the shared local Runvil daemon (`runvil serve`), starting it automatically when needed, so all Runvil tools share one model catalog, rate limiter, and credential store without Workshop holding raw model API keys. After changing providers or credentials with `runvil login`, refresh the model list again.
 
 ## Dictate a message
 
@@ -37,8 +37,8 @@ cargo workshop
 ```
 
 - `npm ci` installs the UI's dependencies and the pinned Tauri CLI.
-- `cargo workshop` builds `target/debug/runvil-workshop` (`runvil-workshop.exe` on Windows) with the bashkit, mcp, std, terminal, and web Plugins linked statically.
-- `target/debug/runvil-workshop --plugins` lists the Plugins Workshop loads and their versions.
+- `cargo workshop` builds `target/debug/rv-workshop` (`rv-workshop.exe` on Windows) with the bashkit, mcp, std, terminal, and web Plugins linked statically.
+- `target/debug/rv-workshop --plugins` lists the Plugins Workshop loads and their versions.
 
 `cargo workshop bundle` builds one platform's Tauri bundle in release. The installers in `cppalliance/runvil` are built from that bundle. [crates/build-workshop/README.md](crates/build-workshop/README.md) describes both commands.
 
@@ -48,7 +48,7 @@ Workshop uses the following libraries and Plugins:
 
 | Code | Repository | Pinned by |
 |---|---|---|
-| Local dictation, direct inference, conversation context, credentials, Plugin loading, file access, prompt inspection, C Plugin contract, and the statically linked bashkit, mcp, std, terminal, and web Plugins | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
+| Local dictation, gateway inference, daemon discovery, conversation context, credentials, Plugin loading, file access, prompt inspection, C Plugin contract, and the statically linked bashkit, mcp, std, terminal, and web Plugins | [cppalliance/runvil-core](https://github.com/cppalliance/runvil-core) | commit, in the root `Cargo.toml` |
 
 ## Contributing
 

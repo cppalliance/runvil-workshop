@@ -8,7 +8,7 @@
 //! opens on the person's screen. Both tests are ignored unless asked for.
 //!
 //! ```text
-//! RUNVIL_E2E_WORKSHOP_BIN=<path to runvil-workshop> \
+//! RUNVIL_E2E_WORKSHOP_BIN=<path to rv-workshop> \
 //!     cargo nextest run -p workshop-server -E 'test(live_window::)' --run-ignored ignored-only
 //! ```
 

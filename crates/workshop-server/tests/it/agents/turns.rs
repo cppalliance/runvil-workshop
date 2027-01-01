@@ -228,22 +228,22 @@ async fn a_message_sent_during_a_tool_call_queues_a_turn_after_the_tool_exchange
         .expect("the request capture lock is healthy")
         .clone();
     assert_eq!(requests.len(), 3);
-    let sent = requests[2]["messages"]
-        .as_array()
-        .expect("queued turn history");
-    let roles: Vec<_> = sent
-        .iter()
-        .filter_map(|message| message["role"].as_str())
-        .collect();
+    let sent = requests[2].request.messages();
+    let roles: Vec<_> = sent.iter().map(|message| message.role().as_str()).collect();
     assert_eq!(
         roles,
         ["user", "assistant", "tool", "assistant", "user"],
         "the search call finished and its result went first: {sent:?}"
     );
-    assert_eq!(sent[2]["tool_call_id"], "call_1");
-    assert_eq!(sent[2]["content"], first.events[0]["event"]["content"]);
-    assert_eq!(sent[3]["content"], "echo:done");
-    assert_eq!(sent[4]["content"], "also check the tests");
+    assert_eq!(item_tool_call_id(&sent[2]), Some("call_1"));
+    assert_eq!(
+        item_text(&sent[2]),
+        first.events[0]["event"]["content"]
+            .as_str()
+            .expect("tool content")
+    );
+    assert_eq!(item_text(&sent[3]), "echo:done");
+    assert_eq!(item_text(&sent[4]), "also check the tests");
     socket.close().await;
 }
 

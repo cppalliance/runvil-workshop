@@ -36,7 +36,7 @@ async fn a_live_chat_survives_failed_discovery_and_recovers_after_refresh() {
     {
         let requests = server.captured.lock().expect("captures");
         assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0]["model"], "replacement");
+        assert_eq!(requests[0].request.model().name(), "replacement");
     }
     assert_eq!(
         server.state.agents().active(&session),
@@ -126,8 +126,8 @@ async fn gate_selection_loss_uses_the_new_default_and_preserves_history() {
     {
         let requests = server.captured.lock().expect("the capture lock is healthy");
         assert_eq!(requests.len(), 2);
-        assert_eq!(requests[0]["model"], "fallback");
-        assert_eq!(requests[1]["model"], "test-model");
+        assert_eq!(requests[0].request.model().name(), "fallback");
+        assert_eq!(requests[1].request.model().name(), "test-model");
         assert_eq!(
             role_content_pairs(&requests[1]),
             vec![
