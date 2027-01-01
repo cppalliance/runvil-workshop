@@ -59,9 +59,9 @@ jobs:
             triple: x86_64-apple-darwin
             bundle: macos
             files: Runvil-Workshop.app.tar.gz
-          # ubuntu-22.04 keeps the AppImage at the glibc 2.35 floor.
+          # Ubuntu 22.04 self-hosted runners keep the AppImage at the glibc 2.35 floor.
           - platform: linux
-            runner: ubuntu-22.04
+            runner: [self-hosted, Linux, X64, ubuntu-22.04, runvil]
             triple: x86_64-unknown-linux-gnu
             bundle: appimage
             files: "*.AppImage"
@@ -69,7 +69,7 @@ jobs:
           # 24.04, for the glibc 2.38 its Qt IFW needs, so this build does
           # too.
           - platform: linux-arm
-            runner: ubuntu-24.04-arm
+            runner: [self-hosted, Linux, ARM64, runvil]
             triple: aarch64-unknown-linux-gnu
             bundle: appimage
             files: "*.AppImage"
