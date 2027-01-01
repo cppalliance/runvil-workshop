@@ -35,10 +35,7 @@ mod window_state;
 
 use std::env;
 use std::error::Error;
-use std::ffi::OsStr;
 use std::io;
-#[cfg(unix)]
-use std::os::unix::process::CommandExt as _;
 use std::process::{self, ExitCode};
 use std::sync::{Mutex, PoisonError};
 
@@ -46,7 +43,7 @@ use anyhow::Context as _;
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
 use tauri::ipc::CapabilityBuilder;
-use tauri::{App, AppHandle, Manager as _, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{App, Manager as _, RunEvent, WebviewUrl, WebviewWindowBuilder};
 #[cfg(not(target_os = "windows"))]
 use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
@@ -78,10 +75,6 @@ const WINDOW_PERMISSIONS: &[&str] = &[
     "core:event:default",
     "dialog:allow-open",
     "dialog:allow-save",
-    "updater:default",
-    "process:allow-restart",
-    "allow-desktop-update-supported",
-    "allow-desktop-relaunch",
     "allow-quit",
 ];
 
@@ -146,13 +139,7 @@ fn main() -> ExitCode {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![
-            desktop_update_supported,
-            desktop_relaunch,
-            quit::quit
-        ])
+        .invoke_handler(tauri::generate_handler![quit::quit])
         .on_menu_event(quit::handle_menu_event)
         .setup(boot_and_open);
     // Off Windows, OS file drops arrive as Tauri's own drag-drop event and
@@ -189,68 +176,6 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn update_supported(os: &str, appimage: Option<&OsStr>) -> bool {
-    os != "linux" || appimage.is_some_and(|value| !value.is_empty())
-}
-
-fn appimage_relaunch_path<'a>(os: &str, appimage: Option<&'a OsStr>) -> Option<&'a OsStr> {
-    (os == "linux")
-        .then_some(appimage)
-        .flatten()
-        .filter(|value| !value.is_empty())
-}
-
-const APPIMAGE_RELAUNCH_SCRIPT: &str = r#"pid="$1"
-app="$2"
-shift 2
-attempts=0
-while kill -0 "$pid" 2>/dev/null; do
-    if [ -r "/proc/$pid/stat" ]; then
-        stat=""
-        IFS= read -r stat < "/proc/$pid/stat" || break
-        case "${stat##*) }" in
-            Z*) break ;;
-        esac
-    fi
-    attempts=$((attempts + 1))
-    if [ "$attempts" -ge 600 ]; then
-        exit 1
-    fi
-    sleep 0.1 || sleep 1
-done
-exec -- "$app" "$@""#;
-
-fn appimage_relaunch_command<I, S>(pid: u32, appimage: &OsStr, args: I) -> process::Command
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    let mut command = process::Command::new("/bin/sh");
-    command
-        .arg("-c")
-        .arg(APPIMAGE_RELAUNCH_SCRIPT)
-        .arg("runvil-relaunch")
-        .arg(pid.to_string())
-        .arg(appimage)
-        .args(args)
-        .stdin(process::Stdio::null())
-        .stdout(process::Stdio::null())
-        .stderr(process::Stdio::null());
-    // An AppImage's AppRun starts with `#!/usr/bin/env bash` and
-    // AppRun.wrapped points LD_LIBRARY_PATH at the running mount. Leaving it
-    // set makes Ubuntu 26.04's `/usr/bin/env` load the old AppImage's older
-    // libsystemd.so.0 before the new AppImage starts
-    // (https://github.com/cppalliance/runvil-workshop/issues/36).
-    // Clear it on the waiting shell so neither `/bin/sh` nor the exec'd
-    // AppImage inherits the old mount's library path.
-    command.env_remove("LD_LIBRARY_PATH");
-    // Detach from the exiting process's group so signals aimed at that
-    // group cannot kill the relaunch helper before it execs.
-    #[cfg(unix)]
-    command.process_group(0);
-    command
-}
-
 fn parse_log_filter(value: Result<String, env::VarError>) -> EnvFilter {
     match value {
         Ok(value) => match EnvFilter::try_new(&value) {
@@ -276,38 +201,6 @@ fn parse_log_filter(value: Result<String, env::VarError>) -> EnvFilter {
 
 fn log_filter() -> EnvFilter {
     parse_log_filter(env::var(EnvFilter::DEFAULT_ENV))
-}
-
-#[tauri::command]
-fn desktop_update_supported() -> bool {
-    update_supported(env::consts::OS, env::var_os("APPIMAGE").as_deref())
-}
-
-#[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "a Tauri command handler receives the app handle by value"
-)]
-fn desktop_relaunch(app: AppHandle<Wry>) -> Result<(), String> {
-    if let Some(appimage) =
-        appimage_relaunch_path(env::consts::OS, env::var_os("APPIMAGE").as_deref())
-    {
-        // Spawn a detached shell that waits for this PID to exit before
-        // exec'ing the AppImage, so the new instance cannot collide with
-        // `tauri-plugin-single-instance` or the server/state directory while
-        // `RunEvent::Exit` drains.
-        appimage_relaunch_command(process::id(), appimage, env::args_os().skip(1))
-            .spawn()
-            .map_err(|error| {
-                format!(
-                    "could not relaunch {}: {error}",
-                    std::path::Path::new(appimage).display()
-                )
-            })?;
-        app.exit(0);
-        return Ok(());
-    }
-    app.restart();
 }
 
 /// `spawn` returns once the listener is bound and the workspace restored.
@@ -458,86 +351,6 @@ mod tests {
     #[test]
     fn crate_is_named_workshop() {
         assert_eq!(env!("CARGO_PKG_NAME"), "workshop");
-    }
-
-    const UPDATE_SUPPORT_CASES: &[(&str, &str, Option<&str>, bool)] = &[
-        ("linux no env", "linux", None, false),
-        ("linux empty env", "linux", Some(""), false),
-        (
-            "linux appimage",
-            "linux",
-            Some("/tmp/Runvil.AppImage"),
-            true,
-        ),
-        ("windows", "windows", None, true),
-        ("macos", "macos", None, true),
-    ];
-
-    #[test]
-    fn linux_updates_require_an_appimage_runtime() {
-        for &(label, os, appimage, expected) in UPDATE_SUPPORT_CASES {
-            assert_eq!(
-                update_supported(os, appimage.map(OsStr::new)),
-                expected,
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn appimage_relaunch_runs_only_on_linux_and_clears_ld_library_path() {
-        let appimage = OsStr::new("/tmp/My Runvil $(id).AppImage");
-        let args = ["--flag", "value with spaces", "$(echo injected)"];
-        assert_eq!(
-            appimage_relaunch_path("linux", Some(appimage)),
-            Some(appimage)
-        );
-        assert_eq!(appimage_relaunch_path("linux", Some(OsStr::new(""))), None);
-        assert_eq!(appimage_relaunch_path("linux", None), None);
-        assert_eq!(appimage_relaunch_path("windows", Some(appimage)), None);
-        assert_eq!(appimage_relaunch_path("macos", Some(appimage)), None);
-
-        let command = appimage_relaunch_command(4242, appimage, args);
-        assert_eq!(command.get_program(), OsStr::new("/bin/sh"));
-        let actual = command.get_args().collect::<Vec<_>>();
-        let mut expected = vec![
-            OsStr::new("-c"),
-            OsStr::new(APPIMAGE_RELAUNCH_SCRIPT),
-            OsStr::new("runvil-relaunch"),
-            OsStr::new("4242"),
-            appimage,
-        ];
-        expected.extend(args.into_iter().map(OsStr::new));
-        assert_eq!(actual, expected);
-
-        assert!(
-            !APPIMAGE_RELAUNCH_SCRIPT.contains("4242"),
-            "the PID is passed as a positional argument, never interpolated"
-        );
-        assert!(
-            !APPIMAGE_RELAUNCH_SCRIPT.contains("Runvil"),
-            "the AppImage path is passed as a positional argument, never interpolated"
-        );
-        assert!(
-            !APPIMAGE_RELAUNCH_SCRIPT.contains("injected"),
-            "the original argv is passed as positional arguments, never interpolated"
-        );
-        assert!(APPIMAGE_RELAUNCH_SCRIPT.contains(r#"while kill -0 "$pid" 2>/dev/null; do"#));
-        let exit_idx = APPIMAGE_RELAUNCH_SCRIPT
-            .find("exit 1")
-            .expect("the wait loop exits on timeout");
-        let exec_idx = APPIMAGE_RELAUNCH_SCRIPT
-            .find(r#"exec -- "$app" "$@""#)
-            .expect("the helper execs the AppImage after the PID exits");
-        assert!(
-            exit_idx < exec_idx,
-            "timeout must exit without exec'ing the AppImage"
-        );
-        assert!(
-            command
-                .get_envs()
-                .any(|(key, value)| { key == OsStr::new("LD_LIBRARY_PATH") && value.is_none() })
-        );
     }
 
     #[test]

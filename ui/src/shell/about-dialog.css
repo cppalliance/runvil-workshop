@@ -99,7 +99,3 @@
   gap: var(--space-1);
   margin-block-start: var(--space-2);
 }
-
-.ws-about-dialog__check:disabled {
-  color: var(--cursor-control-disabled-text);
-}

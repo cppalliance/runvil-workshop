@@ -12,12 +12,38 @@ fn tauri_config(name: &str) -> Value {
 }
 
 #[test]
-fn each_platform_selects_its_installer_format_without_external_binaries() {
+fn base_config_sets_product_name_without_updater_or_nsis() {
     let base = tauri_config("tauri.conf.json");
+    assert_eq!(
+        base["productName"],
+        Value::String("Runvil Workshop".to_owned())
+    );
+    assert_eq!(
+        base["mainBinaryName"],
+        Value::String("rv-workshop".to_owned())
+    );
     assert_eq!(base["bundle"].get("targets"), None);
     assert_eq!(base["bundle"].get("externalBin"), None);
+    assert_eq!(base["bundle"].get("createUpdaterArtifacts"), None);
+    assert_eq!(base["bundle"].get("windows"), None);
+    assert_eq!(base.get("plugins"), None);
+
+    let workshop = repository_root().join("crates").join("workshop");
+    for retired in [
+        "tauri.unsigned.conf.json",
+        "tauri.windows.conf.json",
+        "installer.nsi",
+    ] {
+        assert!(
+            !workshop.join(retired).exists(),
+            "{retired} should be retired"
+        );
+    }
+}
+
+#[test]
+fn unix_platforms_select_their_tauri_bundle_formats_without_external_binaries() {
     for (file, target) in [
-        ("tauri.windows.conf.json", "x86_64-pc-windows-msvc"),
         ("tauri.macos.conf.json", "aarch64-apple-darwin"),
         ("tauri.linux.conf.json", "x86_64-unknown-linux-gnu"),
     ] {
@@ -25,28 +51,10 @@ fn each_platform_selects_its_installer_format_without_external_binaries() {
         let platform = Platform::from_triple(target).expect("platform");
         assert_eq!(
             config["bundle"]["targets"],
-            serde_json::json!([platform.bundle()]),
+            serde_json::json!([platform.tauri_bundle().expect("Tauri bundle format")]),
             "{file}"
         );
         assert_eq!(config["bundle"].get("externalBin"), None, "{file}");
-    }
-}
-
-#[test]
-fn windows_installer_ships_no_separate_plugin_libraries() {
-    let template = tauri_config("tauri.conf.json")["bundle"]["windows"]["nsis"]["template"]
-        .as_str()
-        .expect("NSIS template")
-        .to_owned();
-    let installer =
-        std::fs::read_to_string(repository_root().join("crates/workshop").join(template))
-            .expect("NSIS installer");
-    for prefix in [r#"File "/oname=plugins\"#, r#"Delete "$INSTDIR\plugins\"#] {
-        let files: Vec<_> = installer
-            .lines()
-            .filter(|line| line.trim().starts_with(prefix))
-            .collect();
-        assert!(files.is_empty(), "{prefix}: {files:?}");
     }
 }
 

@@ -1,5 +1,5 @@
 // Scope: Render a determinate or indeterminate inline progress bar driven by a CSS scale custom property.
-// Excludes: Callers such as `UpdateView` compute progress fractions and manage mount lifetimes.
+// Excludes: Callers compute progress fractions and manage mount lifetimes.
 
 // The inline progress bar for the Workshop family's UIs: a thin track whose
 // fill scales by the --progress custom property, so updates are

@@ -35,7 +35,6 @@
 @import "./shell/command-center.css";
 @import "./shell/model-picker-trigger.css";
 @import "./shell/token-ring.css";
-@import "./shell/update-view.css";
 @import "./shell/about-dialog.css";
 @import "./menus/window-menu.css";
 @import "./menus/quick-input.css";
@@ -117,15 +116,11 @@
   --ws-typeahead-width: var(--ws-size-240);
   --ws-typeahead-max-height: var(--ws-size-280);
 
-  /* Chrome: about dialog (a 380px card), model picker, update view */
+  /* Chrome: about dialog (a 380px card), model picker */
   --ws-about-width: var(--ws-size-380);
   --ws-about-icon-size: var(--ws-size-48);
   --ws-about-label-width: var(--ws-size-60);
   --ws-model-trigger-max-width: var(--ws-size-200);
-  --ws-update-banner-offset: var(--ws-size-22);
-  --ws-update-banner-width: var(--ws-size-360);
-  --ws-update-screen-width: var(--ws-size-560);
-  --ws-update-log-max-height: var(--ws-size-180);
 
   /* Quick input: a frame min(62vw, 820px) wide and at most 80vw, 35px under
      the top; 22px rows padded 0 7px with a 0 5px margin; the box 26px tall

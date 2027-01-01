@@ -156,7 +156,6 @@ fn environment() -> TestEnvironment {
             cargo: PathBuf::from("selected-cargo"),
             node: PathBuf::from("selected-node"),
             tauri_cli,
-            signing_key: None,
         },
     }
 }
@@ -195,11 +194,6 @@ fn cargo_build(environment: &BuildEnvironment, args: &[&str]) -> CommandSpec {
         envs: target_root_env(environment),
         ..command(environment, "selected-cargo", args, OutputMode::Inherit)
     }
-}
-
-/// Sets the key the release secrets set.
-fn set_signing_key(environment: &mut BuildEnvironment) {
-    environment.signing_key = Some(OsString::from("dW50cnVzdGVkIGNvbW1lbnQ6"));
 }
 
 #[test]

@@ -100,7 +100,6 @@ struct BuildEnvironment {
     cargo: PathBuf,
     node: PathBuf,
     tauri_cli: PathBuf,
-    signing_key: Option<OsString>,
 }
 
 /// `tests/cancellation.rs` runs the build in a temporary workspace.
@@ -145,15 +144,12 @@ impl BuildEnvironment {
             .join("@tauri-apps")
             .join("cli")
             .join("tauri.js");
-        let signing_key =
-            std::env::var_os("TAURI_SIGNING_PRIVATE_KEY").filter(|key| !key.is_empty());
         Ok(Self {
             workspace_root,
             target_root,
             cargo,
             node: PathBuf::from("node"),
             tauri_cli,
-            signing_key,
         })
     }
 

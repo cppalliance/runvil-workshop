@@ -4,32 +4,22 @@
 use super::*;
 use crate::bundle::{Platform, System};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 fn release(environment: &BuildEnvironment, target: &str) -> PathBuf {
     environment.target_root.join(target).join("release")
 }
 
-/// Tauri's bundle directory named `directory` for `target`, which the
+/// The platform's bundle directory named `directory` for `target`, which the
 /// bundle mode prints.
 fn bundle_directory(environment: &BuildEnvironment, target: &str, directory: &str) -> PathBuf {
     release(environment, target).join("bundle").join(directory)
-}
-
-/// The signature Tauri writes beside the updater file `path` under
-/// `--sign`.
-fn signature(path: &Path) -> PathBuf {
-    let mut signature = path.as_os_str().to_owned();
-    signature.push(".sig");
-    PathBuf::from(signature)
 }
 
 pub(super) fn node_found() -> FakeResponse {
     success("v22.0.0\n")
 }
 
-/// A Tauri build that writes `files` into the bundle directory.
-pub(super) fn bundled(files: Vec<PathBuf>, response: FakeResponse) -> FakeResponse {
+/// A build command that writes `files` into the target tree.
+pub(super) fn writes(files: Vec<PathBuf>, response: FakeResponse) -> FakeResponse {
     act(
         move || {
             for file in files {
@@ -40,15 +30,14 @@ pub(super) fn bundled(files: Vec<PathBuf>, response: FakeResponse) -> FakeRespon
     )
 }
 
-/// The commands a bundle build of `target` runs once the target is known:
-/// the `node` check and the Tauri build of the bundle format `format`.
-fn expected_commands(
+/// The commands a Tauri bundle build of `target` runs once the target is known:
+/// the `node` check and the Tauri CLI build of the bundle format `format`.
+fn expected_tauri_commands(
     environment: &BuildEnvironment,
     target: &str,
     format: &str,
-    sign: bool,
 ) -> Vec<CommandSpec> {
-    let mut tauri = vec![
+    let tauri = [
         environment.tauri_cli.to_str().expect("UTF-8 CLI"),
         "build",
         "--ci",
@@ -57,9 +46,6 @@ fn expected_commands(
         "--bundles",
         format,
     ];
-    if !sign {
-        tauri.extend(["--config", "tauri.unsigned.conf.json"]);
-    }
     vec![
         command(
             environment,
@@ -75,10 +61,9 @@ fn expected_commands(
     ]
 }
 
-pub(super) fn request(target: &str, sign: bool) -> BundleRequest {
+pub(super) fn request(target: &str) -> BundleRequest {
     BundleRequest {
         target: Some(target.to_owned()),
-        sign,
     }
 }
 
@@ -113,86 +98,78 @@ fn maps_each_supported_triple_to_its_platform() {
 }
 
 #[test]
-fn windows_unsigned_builds_the_setup_on_the_unsigned_config() {
+fn windows_builds_and_stages_plain_release_binary_without_tauri_cli() {
+    let test_environment = environment();
+    let environment = &test_environment.environment;
+    // Windows builds rv-workshop.exe directly via Cargo, so a missing Tauri CLI
+    // must not block it.
+    std::fs::remove_file(&environment.tauri_cli).expect("remove CLI");
+    let target = "x86_64-pc-windows-msvc";
+    let binary = release(environment, target).join("rv-workshop.exe");
+    let directory = bundle_directory(environment, target, "windows");
+    let stale = directory.join("Runvil_0.0.1_x64-setup.exe");
+    write_file(&stale, b"stale");
+    let mut runner = FakeRunner::with_responses(vec![writes(vec![binary.clone()], success(""))]);
+
+    build_bundle(&request(target), environment, &mut runner).expect("bundle");
+
+    assert_eq!(
+        runner.commands,
+        vec![cargo_build(
+            environment,
+            &[
+                "build",
+                "--locked",
+                "--release",
+                "-p",
+                "workshop",
+                "--target",
+                target,
+            ]
+        )]
+    );
+    let staged = directory.join("rv-workshop.exe");
+    assert!(staged.is_file());
+    assert_eq!(std::fs::read(&staged).expect("staged binary"), b"bundle");
+    assert!(!stale.exists(), "an earlier build's file was left");
+    assert_eq!(std::fs::read_dir(&directory).expect("bundle").count(), 1);
+}
+
+#[test]
+fn windows_fails_when_cargo_produces_no_binary() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-pc-windows-msvc";
-    let nsis = bundle_directory(environment, target, "nsis");
-    let setup = nsis.join(format!("Runvil_{VERSION}_x64-setup.exe"));
-    // A setup left by an earlier build at another version must not stay
-    // beside this build's.
-    let stale = nsis.join("Runvil_0.0.1_x64-setup.exe");
-    write_file(&stale, b"stale");
-    let mut runner = FakeRunner::with_responses(vec![
-        node_found(),
-        bundled(vec![setup.clone()], success("")),
-    ]);
+    let mut runner = FakeRunner::with_responses(vec![success("")]);
 
-    build_bundle(&request(target, false), environment, &mut runner).expect("bundle");
+    let error = build_bundle(&request(target), environment, &mut runner)
+        .expect_err("missing rv-workshop.exe");
 
-    assert_eq!(
-        runner.commands,
-        expected_commands(environment, target, "nsis", false)
-    );
-    assert!(setup.is_file());
-    assert!(!stale.exists(), "an earlier build's setup was left");
-    assert_eq!(std::fs::read_dir(&nsis).expect("bundle").count(), 1);
+    assert!(error.contains("rv-workshop.exe"), "{error}");
 }
 
 #[test]
-fn windows_signed_leaves_the_setup_and_its_signature_in_the_bundle_directory() {
-    let mut test_environment = environment();
-    set_signing_key(&mut test_environment.environment);
-    let environment = &test_environment.environment;
-    let target = "x86_64-pc-windows-msvc";
-    let nsis = bundle_directory(environment, target, "nsis");
-    let setup = nsis.join(format!("Runvil_{VERSION}_x64-setup.exe"));
-    let mut runner = FakeRunner::with_responses(vec![
-        node_found(),
-        bundled(vec![signature(&setup), setup.clone()], success("")),
-    ]);
-
-    build_bundle(&request(target, true), environment, &mut runner).expect("bundle");
-
-    assert_eq!(
-        runner.commands,
-        expected_commands(environment, target, "nsis", true)
-    );
-    assert!(setup.is_file());
-    assert!(signature(&setup).is_file());
-    assert_eq!(std::fs::read_dir(&nsis).expect("bundle").count(), 2);
-}
-
-#[test]
-fn linux_unsigned_from_the_host_bundles_the_appimage() {
+fn linux_from_the_host_bundles_the_appimage_without_unsigned_config() {
     let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "x86_64-unknown-linux-gnu";
     let directory = bundle_directory(environment, target, "appimage");
-    let appimage = directory.join(format!("Runvil_{VERSION}_amd64.AppImage"));
+    let appimage = directory.join("Runvil-Workshop.AppImage");
     let stale = directory.join("Runvil_0.0.1_amd64.AppImage");
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
         success(&format!("cargo 1.89.0\nhost: {target}\n")),
         node_found(),
-        bundled(
+        writes(
             vec![
                 appimage.clone(),
-                directory.join("Runvil.AppDir").join("AppRun"),
+                directory.join("Runvil Workshop.AppDir").join("AppRun"),
             ],
             success(""),
         ),
     ]);
 
-    build_bundle(
-        &BundleRequest {
-            target: None,
-            sign: false,
-        },
-        environment,
-        &mut runner,
-    )
-    .expect("bundle");
+    build_bundle(&BundleRequest { target: None }, environment, &mut runner).expect("bundle");
 
     let mut expected = vec![command(
         environment,
@@ -200,43 +177,41 @@ fn linux_unsigned_from_the_host_bundles_the_appimage() {
         &["-vV"],
         OutputMode::Capture,
     )];
-    expected.extend(expected_commands(environment, target, "appimage", false));
+    expected.extend(expected_tauri_commands(environment, target, "appimage"));
     assert_eq!(runner.commands, expected);
     assert!(appimage.is_file());
     assert!(!stale.exists(), "an earlier build's AppImage was left");
 }
 
 #[test]
-fn linux_signed_leaves_the_appimage_and_its_signature_in_the_bundle_directory() {
-    let mut test_environment = environment();
-    set_signing_key(&mut test_environment.environment);
+fn linux_arm64_bundles_the_appimage() {
+    let test_environment = environment();
     let environment = &test_environment.environment;
     let target = "aarch64-unknown-linux-gnu";
-    let appimage = bundle_directory(environment, target, "appimage")
-        .join(format!("Runvil_{VERSION}_aarch64.AppImage"));
+    let appimage =
+        bundle_directory(environment, target, "appimage").join("Runvil-Workshop.AppImage");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        bundled(vec![signature(&appimage), appimage.clone()], success("")),
+        writes(vec![appimage.clone()], success("")),
     ]);
 
-    build_bundle(&request(target, true), environment, &mut runner).expect("bundle");
+    build_bundle(&request(target), environment, &mut runner).expect("bundle");
 
     assert_eq!(
         runner.commands,
-        expected_commands(environment, target, "appimage", true)
+        expected_tauri_commands(environment, target, "appimage")
     );
     assert!(appimage.is_file());
-    assert!(signature(&appimage).is_file());
 }
 
 #[test]
-fn macos_unsigned_bundles_the_app() {
+fn macos_bundles_runvil_workshop_app_without_unsigned_config() {
     let test_environment = environment();
     let environment = &test_environment.environment;
-    let target = "x86_64-apple-darwin";
+    let target = "aarch64-apple-darwin";
     let directory = bundle_directory(environment, target, "macos");
     let workshop = directory
-        .join("Runvil.app")
+        .join("Runvil Workshop.app")
         .join("Contents")
         .join("MacOS")
         .join("rv-workshop");
@@ -244,66 +219,29 @@ fn macos_unsigned_bundles_the_app() {
     write_file(&stale, b"stale");
     let mut runner = FakeRunner::with_responses(vec![
         node_found(),
-        bundled(vec![workshop.clone()], success("")),
+        writes(vec![workshop.clone()], success("")),
     ]);
 
-    build_bundle(&request(target, false), environment, &mut runner).expect("bundle");
+    build_bundle(&request(target), environment, &mut runner).expect("bundle");
 
     assert_eq!(
         runner.commands,
-        expected_commands(environment, target, "app", false)
+        expected_tauri_commands(environment, target, "app")
     );
     assert!(workshop.is_file());
-    assert!(!stale.exists(), "an earlier build's updater file was left");
+    assert!(!stale.exists(), "an earlier build's file was left");
 }
 
 #[test]
-fn macos_signed_leaves_the_app_and_its_signed_updater_file_in_the_bundle_directory() {
-    let mut test_environment = environment();
-    set_signing_key(&mut test_environment.environment);
-    let environment = &test_environment.environment;
-    let target = "aarch64-apple-darwin";
-    let directory = bundle_directory(environment, target, "macos");
-    let workshop = directory
-        .join("Runvil.app")
-        .join("Contents")
-        .join("MacOS")
-        .join("rv-workshop");
-    let updater = directory.join("Runvil.app.tar.gz");
-    let mut runner = FakeRunner::with_responses(vec![
-        node_found(),
-        bundled(
-            vec![workshop.clone(), signature(&updater), updater.clone()],
-            success(""),
-        ),
-    ]);
-
-    build_bundle(&request(target, true), environment, &mut runner).expect("bundle");
-
-    assert_eq!(
-        runner.commands,
-        expected_commands(environment, target, "app", true)
-    );
-    assert!(workshop.is_file());
-    assert!(updater.is_file());
-    assert!(signature(&updater).is_file());
-}
-
-#[test]
-fn preflight_failures_run_no_command() {
-    let mut test_environment = environment();
+fn tauri_preflight_failure_runs_no_command() {
+    let test_environment = environment();
     let target = "x86_64-unknown-linux-gnu";
     let mut runner = FakeRunner::default();
-    let mut refusal = |environment: &BuildEnvironment, case: &str| {
-        build_bundle(&request(target, true), environment, &mut runner).expect_err(case)
-    };
-
-    let error = refusal(&test_environment.environment, "no signing key");
-    assert!(error.contains("TAURI_SIGNING_PRIVATE_KEY set"), "{error}");
-
-    set_signing_key(&mut test_environment.environment);
     std::fs::remove_file(&test_environment.environment.tauri_cli).expect("remove CLI");
-    let error = refusal(&test_environment.environment, "no CLI");
+
+    let error = build_bundle(&request(target), &test_environment.environment, &mut runner)
+        .expect_err("no CLI");
+
     assert!(error.contains("npm ci --prefix ui"), "{error}");
     assert_eq!(runner.commands, []);
 }

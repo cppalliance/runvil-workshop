@@ -1,10 +1,9 @@
-//! `cargo workshop bundle`: builds Workshop for one target in release and
-//! bundles it with the pinned Tauri CLI. The output is Tauri's bundle
-//! directory for the platform, `<triple>/release/bundle/<nsis|macos|appimage>`
-//! in the target directory: the NSIS setup on Windows, `Runvil.app` on
-//! macOS, and the AppImage on Linux, each with Workshop's updater file and
-//! its signature under `--sign`. The installers are built from this bundle
-//! in `cppalliance/runvil`.
+//! `cargo workshop bundle`: builds Workshop for one target in release.
+//! On Windows it compiles the plain `rv-workshop.exe` release binary with
+//! Cargo and stages it in `<triple>/release/bundle/windows`; on macOS and
+//! Linux it bundles `Runvil Workshop.app` or the AppImage with the pinned
+//! Tauri CLI under `<triple>/release/bundle/<macos|appimage>`. The Runvil
+//! Suite installers are built from this bundle in `cppalliance/runvil`.
 
 use std::ffi::OsString;
 use std::fs;
@@ -15,11 +14,9 @@ use super::args::BundleRequest;
 use super::pipeline::{resolve_target, run_checked};
 use super::{BuildEnvironment, CommandRunner, CommandSpec, OutputMode};
 
-/// Applied to unsigned builds: it turns off `createUpdaterArtifacts`, which
-/// would otherwise demand the release key.
-const UNSIGNED_CONFIG: &str = "tauri.unsigned.conf.json";
-/// Check Node before clearing any previous bundle.
+/// Check Node before clearing any previous Tauri bundle.
 const NODE_CHECK: &str = "`node --version` (the Tauri CLI runs on `node` from PATH)";
+const WINDOWS_BINARY_NAME: &str = "rv-workshop.exe";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum System {
@@ -52,20 +49,21 @@ impl Platform {
         }
     }
 
-    /// The Tauri bundle format, which is also its output directory's name
-    /// except for `app`.
-    pub(super) fn bundle(self) -> &'static str {
+    /// The Tauri bundle format for macOS and Linux, or `None` on Windows
+    /// where `bundle` builds the plain `rv-workshop.exe` release binary.
+    pub(super) fn tauri_bundle(self) -> Option<&'static str> {
         match self.system {
-            System::Windows => "nsis",
-            System::MacOs => "app",
-            System::Linux => "appimage",
+            System::Windows => None,
+            System::MacOs => Some("app"),
+            System::Linux => Some("appimage"),
         }
     }
 
     fn bundle_directory(self) -> &'static str {
         match self.system {
+            System::Windows => "windows",
             System::MacOs => "macos",
-            System::Windows | System::Linux => self.bundle(),
+            System::Linux => "appimage",
         }
     }
 }
@@ -75,60 +73,86 @@ pub(super) fn build_bundle(
     environment: &BuildEnvironment,
     runner: &mut impl CommandRunner,
 ) -> Result<(), String> {
-    preflight(request, environment)?;
     let target = resolve_target(request.target.as_deref(), environment, runner)?;
     let platform = Platform::from_triple(&target)?;
-    run_checked(runner, &node_check_command(environment), NODE_CHECK)?;
     let release = environment.target_root.join(&target).join("release");
     let bundle_directory = release.join("bundle").join(platform.bundle_directory());
-    // A bundle left by an earlier build, possibly at another version, must
-    // not sit beside this build's in the directory this mode prints.
-    remove_directory(&bundle_directory)?;
-    let bundle = tauri_build_command(environment, &target, platform, request.sign);
-    run_checked(runner, &bundle, "Workshop bundle")?;
+    if let Some(format) = platform.tauri_bundle() {
+        preflight_tauri(environment)?;
+        run_checked(runner, &node_check_command(environment), NODE_CHECK)?;
+        // A bundle left by an earlier build, possibly at another version, must
+        // not sit beside this build's in the directory this mode prints.
+        remove_directory(&bundle_directory)?;
+        let bundle = tauri_build_command(environment, &target, format);
+        run_checked(runner, &bundle, "Workshop bundle")?;
+    } else {
+        let build = windows_release_command(environment, &target);
+        run_checked(runner, &build, "Workshop bundle")?;
+        stage_windows_binary(&release, &bundle_directory)?;
+    }
     println!("bundle: {}", bundle_directory.display());
     Ok(())
 }
 
-fn preflight(request: &BundleRequest, environment: &BuildEnvironment) -> Result<(), String> {
+fn preflight_tauri(environment: &BuildEnvironment) -> Result<(), String> {
     if !environment.tauri_cli.is_file() {
         return Err(format!(
             "the Tauri CLI is missing at {}; run `npm ci --prefix ui` first",
             environment.tauri_cli.display()
         ));
     }
-    if request.sign && environment.signing_key.is_none() {
-        return Err(
-            "`--sign` needs TAURI_SIGNING_PRIVATE_KEY set to the release minisign key; it is \
-             unset or empty"
-                .to_owned(),
-        );
-    }
     Ok(())
 }
 
-/// The Tauri build of Workshop's bundle for `target`.
-fn tauri_build_command(
-    environment: &BuildEnvironment,
-    target: &str,
-    platform: Platform,
-    sign: bool,
-) -> CommandSpec {
-    let mut args = vec![environment.tauri_cli.clone().into_os_string()];
-    args.extend(
-        [
+/// The Cargo release build of `rv-workshop.exe` for Windows.
+fn windows_release_command(environment: &BuildEnvironment, target: &str) -> CommandSpec {
+    CommandSpec {
+        program: environment.cargo.clone(),
+        args: [
             "build",
-            "--ci",
+            "--locked",
+            "--release",
+            "-p",
+            "workshop",
             "--target",
             target,
-            "--bundles",
-            platform.bundle(),
         ]
-        .map(OsString::from),
-    );
-    if !sign {
-        args.extend(["--config", UNSIGNED_CONFIG].map(OsString::from));
+        .map(OsString::from)
+        .to_vec(),
+        current_dir: environment.workspace_root.clone(),
+        envs: environment.cargo_envs(),
+        output_mode: OutputMode::Inherit,
     }
+}
+
+/// Stages the freshly built `rv-workshop.exe` into a clean bundle directory
+/// so stale outputs from earlier builds never linger beside it.
+fn stage_windows_binary(release: &Path, bundle_directory: &Path) -> Result<(), String> {
+    let source = release.join(WINDOWS_BINARY_NAME);
+    if !source.is_file() {
+        return Err(format!(
+            "Workshop build did not produce {}",
+            source.display()
+        ));
+    }
+    remove_directory(bundle_directory)?;
+    fs::create_dir_all(bundle_directory)
+        .map_err(|error| format!("cannot create {}: {error}", bundle_directory.display()))?;
+    let destination = bundle_directory.join(WINDOWS_BINARY_NAME);
+    fs::copy(&source, &destination).map_err(|error| {
+        format!(
+            "cannot copy {} to {}: {error}",
+            source.display(),
+            destination.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// The Tauri build of Workshop's bundle for macOS or Linux.
+fn tauri_build_command(environment: &BuildEnvironment, target: &str, format: &str) -> CommandSpec {
+    let mut args = vec![environment.tauri_cli.clone().into_os_string()];
+    args.extend(["build", "--ci", "--target", target, "--bundles", format].map(OsString::from));
     CommandSpec {
         program: environment.node.clone(),
         args,

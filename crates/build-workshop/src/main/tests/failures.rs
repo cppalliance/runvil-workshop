@@ -42,15 +42,8 @@ fn malformed_host_output_fails_before_bundling() {
     let environment = &test_environment.environment;
     let mut runner = FakeRunner::with_responses(vec![success("cargo 1.89.0\n")]);
 
-    let error = build_bundle(
-        &BundleRequest {
-            target: None,
-            sign: false,
-        },
-        environment,
-        &mut runner,
-    )
-    .expect_err("missing host");
+    let error = build_bundle(&BundleRequest { target: None }, environment, &mut runner)
+        .expect_err("missing host");
 
     assert!(error.contains("Cargo host triple"), "{error}");
     assert_eq!(runner.commands.len(), 1);
@@ -59,15 +52,15 @@ fn malformed_host_output_fails_before_bundling() {
 #[test]
 fn cancellation_during_preflight_preserves_the_previous_bundle() {
     let test = environment();
-    let target = "x86_64-pc-windows-msvc";
+    let target = "x86_64-unknown-linux-gnu";
     let previous = test
         .environment
         .target_root
         .join(target)
-        .join("release/bundle/nsis/setup.exe");
+        .join("release/bundle/appimage/Runvil-Workshop.AppImage");
     write_file(&previous, b"previous");
     let mut runner = FakeRunner::with_responses(vec![FakeResponse::CompletedAndCanceled]);
-    let error = build_bundle(&request(target, false), &test.environment, &mut runner)
+    let error = build_bundle(&request(target), &test.environment, &mut runner)
         .expect_err("canceled preflight");
     assert!(error.contains("canceled after child completion"), "{error}");
     assert!(previous.is_file());
@@ -75,7 +68,28 @@ fn cancellation_during_preflight_preserves_the_previous_bundle() {
 }
 
 #[test]
-fn bundle_failures_report_the_failed_command_before_checking_libraries() {
+fn windows_failed_bundle_preserves_the_previous_staged_binary() {
+    let test = environment();
+    let target = "x86_64-pc-windows-msvc";
+    let previous = test
+        .environment
+        .target_root
+        .join(target)
+        .join("release/bundle/windows/rv-workshop.exe");
+    write_file(&previous, b"previous");
+    let mut runner = FakeRunner::with_responses(vec![failure("compile error")]);
+    let error = build_bundle(&request(target), &test.environment, &mut runner)
+        .expect_err("failed Windows bundle");
+    assert!(
+        error.contains("Workshop bundle failed: compile error"),
+        "{error}"
+    );
+    assert!(previous.is_file());
+    assert_eq!(runner.commands.len(), 1);
+}
+
+#[test]
+fn bundle_failures_report_the_failed_command() {
     for (response, expected) in [
         (
             failure("bundle broke"),
@@ -97,7 +111,7 @@ fn bundle_failures_report_the_failed_command_before_checking_libraries() {
         let test = environment();
         let mut runner = FakeRunner::with_responses(vec![node_found(), response]);
         let error = build_bundle(
-            &request("x86_64-unknown-linux-gnu", false),
+            &request("x86_64-unknown-linux-gnu"),
             &test.environment,
             &mut runner,
         )
@@ -113,7 +127,7 @@ fn an_unsupported_target_fails_before_building() {
     let mut runner = FakeRunner::default();
 
     let error = build_bundle(
-        &request("x86_64-unknown-freebsd", false),
+        &request("x86_64-unknown-freebsd"),
         &test_environment.environment,
         &mut runner,
     )
@@ -133,8 +147,7 @@ fn a_missing_node_fails_before_the_bundle() {
         "program not found",
     )]);
 
-    let error =
-        build_bundle(&request(target, false), environment, &mut runner).expect_err("missing node");
+    let error = build_bundle(&request(target), environment, &mut runner).expect_err("missing node");
 
     assert!(
         error.contains("the Tauri CLI runs on `node` from PATH) could not start"),

@@ -25,8 +25,6 @@ import type { ParseError } from "@workshop/platform/context-key-expr";
 import type { Result } from "../transport/error-catalog";
 import { KeybindingsRegistry } from "@workshop/platform/keybinding-registry";
 import { MenuId } from "@workshop/platform/menu-registry";
-import { getServiceOrNull } from "@workshop/platform/service-registry";
-import { UPDATES } from "./update-service";
 import { showAboutDialog } from "./about-dialog";
 import { quitDesktop } from "./native-dialogs";
 import { closeWindow, toggleFullScreen } from "./window-chrome";
@@ -123,7 +121,7 @@ addAction({
   f1: true,
   menu: [{ id: MenuId.MenubarHelpMenu, group: "z_about" }],
   run: () => {
-    showAboutDialog(getServiceOrNull(UPDATES) ?? undefined);
+    showAboutDialog();
   },
 });
 

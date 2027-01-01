@@ -1,14 +1,11 @@
 name: Bundle
 run-name: Workshop bundles (${{ github.event_name == 'pull_request' && 'pull request' || 'dispatched' }})
 
-# Builds Workshop's Tauri bundle for the five targets (Windows x64, macOS
+# Builds Workshop's release bundle for the five targets (Windows x64, macOS
 # ARM and Intel, Linux x64 and ARM64) with `cargo workshop bundle`.
-# cppalliance/runvil builds each platform's installer from such a bundle,
-# installs it on a fresh machine of that kind, and publishes the release;
+# cppalliance/runvil packages Runvil Suite installers from these bundles,
+# installs them on a fresh machine of each kind, and publishes releases;
 # nothing here is installed or published.
-#
-# Every build runs with --sign. The key is a run key that prepare generates
-# and nothing trusts, so this workflow reads no secret.
 
 on:
   workflow_dispatch:
@@ -32,90 +29,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  prepare:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    outputs:
-      execution-sha: ${{ steps.identity.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Report the execution identity
-        id: identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          sha=$(git rev-parse HEAD)
-          [ "$sha" = "$GITHUB_SHA" ] || { echo "checkout $sha does not match event SHA $GITHUB_SHA"; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Execution SHA: $sha" | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-
-      # Nothing trusts this key: released Workshops embed only the release
-      # key, and tauri build only warns when the key does not match
-      # plugins.updater.pubkey. So fork pull requests build signed too, and
-      # the key showing in a log or the artifact list costs nothing.
-      - name: Generate the run key
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm ci --prefix ui
-          mkdir -p "$RUNNER_TEMP/run-key"
-          node ui/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w "$RUNNER_TEMP/run-key/run.key"
-          test -s "$RUNNER_TEMP/run-key/run.key"
-          test -s "$RUNNER_TEMP/run-key/run.key.pub"
-
-      - name: Upload the run key
-        uses: actions/upload-artifact@v4
-        with:
-          name: run-signing-key
-          path: ${{ runner.temp }}/run-key
-          if-no-files-found: error
-          # As long as the bundles, so a rerun of a failed build still
-          # finds it.
-          retention-days: 7
-
   build:
     name: build (${{ matrix.platform }})
-    needs: prepare
-    # The slowest installer build so far took about 20 minutes; a hung one
+    # The slowest bundle build so far took about 20 minutes; a hung one
     # should not hold the run for GitHub's 6-hour default.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # `bundle` is Tauri's bundle directory for the platform, and `files`
-        # matches what the build leaves there for an installer: the setup,
-        # the app's updater archive, or the AppImage, each with its
-        # signature.
+        # `bundle` is the platform's bundle directory, and `files` matches
+        # what `cargo workshop bundle` leaves there for Runvil Suite:
+        # rv-workshop.exe on Windows, Runvil Workshop.app on macOS, or the
+        # AppImage on Linux.
         include:
           - platform: windows
             runner: [self-hosted, Windows, X64, runvil]
             triple: x86_64-pc-windows-msvc
-            bundle: nsis
-            files: Runvil_*-setup.exe*
+            bundle: windows
+            files: rv-workshop.exe
           - platform: macos-arm
             runner: macos-latest
             triple: aarch64-apple-darwin
             bundle: macos
-            files: Runvil.app.tar.gz*
+            files: Runvil Workshop.app
           - platform: macos-intel
             runner: macos-latest
             triple: x86_64-apple-darwin
             bundle: macos
-            files: Runvil.app.tar.gz*
+            files: Runvil Workshop.app
           # ubuntu-22.04 keeps the AppImage at the glibc 2.35 floor.
           - platform: linux
             runner: ubuntu-22.04
             triple: x86_64-unknown-linux-gnu
             bundle: appimage
-            files: Runvil_*.AppImage*
+            files: "*.AppImage"
           # The installer build in cppalliance/runvil runs Linux ARM64 on
           # 24.04, for the glibc 2.38 its Qt IFW needs, so this build does
           # too.
@@ -123,20 +70,10 @@ jobs:
             runner: ubuntu-24.04-arm
             triple: aarch64-unknown-linux-gnu
             bundle: appimage
-            files: Runvil_*.AppImage*
+            files: "*.AppImage"
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.execution-sha }}
-
-      - name: Report the execution SHA
-        shell: bash
-        run: |
-          actual=$(git rev-parse HEAD)
-          expected="${{ needs.prepare.outputs.execution-sha }}"
-          [ "$actual" = "$expected" ] || { echo "checkout $actual does not match execution SHA $expected"; exit 1; }
-          echo "Execution SHA: $actual"
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         if: runner.environment == 'github-hosted'
@@ -157,7 +94,7 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      # The workshop install brings the pinned Tauri CLI.
+      # Provides esbuild for the UI build and the pinned Tauri CLI for macOS/Linux.
       - name: Install UI dependencies
         shell: bash
         run: npm ci --prefix ui
@@ -187,33 +124,17 @@ jobs:
           # https://github.com/AppImage/AppImageKit/wiki/FUSE
           echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
 
-      - name: Download the run key
-        uses: actions/download-artifact@v4
-        with:
-          name: run-signing-key
-          path: ${{ runner.temp }}/run-key
-
-      - name: Build the signed bundle
+      - name: Build the bundle
         shell: bash
-        run: |
-          set -euo pipefail
-          TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/run-key/run.key")
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
-          export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-          cargo workshop bundle --target ${{ matrix.triple }} --sign
+        run: cargo workshop bundle --target ${{ matrix.triple }}
 
-      - name: Verify the Windows setup includes Workshop
+      - name: Verify the Windows bundle includes Workshop
         if: matrix.platform == 'windows'
         shell: bash
         run: |
           set -euo pipefail
           test -s target/${{ matrix.triple }}/release/rv-workshop.exe
-          setup_count=0
-          for setup in target/${{ matrix.triple }}/release/bundle/nsis/Runvil_*_x64-setup.exe; do
-            test -s "$setup"
-            setup_count=$((setup_count + 1))
-          done
-          [ "$setup_count" -eq 1 ] || { echo "Expected 1 Windows setup file, found $setup_count"; exit 1; }
+          test -s target/${{ matrix.triple }}/release/bundle/windows/rv-workshop.exe
 
       - name: Clean tree
         shell: bash

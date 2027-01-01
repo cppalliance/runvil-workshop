@@ -3,22 +3,20 @@
 use super::{BuildRequest, Profile};
 
 pub(super) const USAGE: &str = "\
-Build Workshop, or bundle it for one platform with the Tauri CLI. `bundle`
-builds the release profile and prints Tauri's bundle directory,
-target/<triple>/release/bundle/<nsis|macos|appimage>, which holds the NSIS
-setup on Windows, Runvil.app on macOS, or the AppImage on Linux. The
-installers are built from that bundle in cppalliance/runvil. Both modes
-include the std, bashkit, and web Plugin libraries.
+Build Workshop, or bundle it for one platform. `bundle` builds the release
+profile and prints the platform's bundle directory,
+target/<triple>/release/bundle/<windows|macos|appimage>, which holds
+rv-workshop.exe on Windows, Runvil Workshop.app on macOS, or the AppImage on
+Linux. The Runvil Suite installers are built from that bundle in
+cppalliance/runvil. Both modes statically link all five first-party Plugins.
 
 USAGE:
     cargo workshop [--release] [--target <triple>]
-    cargo workshop bundle [--target <triple>] [--sign]
+    cargo workshop bundle [--target <triple>]
 
 OPTIONS:
     --release           Build Workshop with Cargo's release profile
     --target <triple>   Build for this target triple instead of the host
-    --sign              Sign the updater files with TAURI_SIGNING_PRIVATE_KEY
-                        and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (unset is empty)
     -h, --help          Print this help
 ";
 
@@ -31,14 +29,12 @@ pub(super) enum Request {
 #[derive(Debug, Eq, PartialEq)]
 pub(super) struct BundleRequest {
     pub(super) target: Option<String>,
-    pub(super) sign: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Flag {
     Release,
     Target,
-    Sign,
 }
 
 impl Flag {
@@ -46,7 +42,6 @@ impl Flag {
         match self {
             Self::Release => "--release",
             Self::Target => "--target",
-            Self::Sign => "--sign",
         }
     }
 }
@@ -55,7 +50,6 @@ impl Flag {
 struct Options {
     release: bool,
     target: Option<String>,
-    sign: bool,
 }
 
 impl Options {
@@ -74,7 +68,6 @@ impl Options {
             }
             match flag {
                 Flag::Release => options.release = true,
-                Flag::Sign => options.sign = true,
                 Flag::Target => {
                     let value = args
                         .get(index + 1)
@@ -98,7 +91,6 @@ impl Options {
         match flag {
             Flag::Release => self.release,
             Flag::Target => self.target.is_some(),
-            Flag::Sign => self.sign,
         }
     }
 }
@@ -112,10 +104,9 @@ pub(super) fn parse_arguments(args: &[String]) -> Result<Request, anyhow::Error>
                 "`bundle` always builds the release profile; drop `--release`",
             ));
         }
-        let options = Options::parse(rest, &[Flag::Target, Flag::Sign])?;
+        let options = Options::parse(rest, &[Flag::Target])?;
         return Ok(Request::Bundle(BundleRequest {
             target: options.target,
-            sign: options.sign,
         }));
     }
     let options = Options::parse(args, &[Flag::Release, Flag::Target])?;

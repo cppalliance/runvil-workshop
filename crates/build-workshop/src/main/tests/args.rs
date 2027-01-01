@@ -30,37 +30,33 @@ fn parses_only_the_documented_profile_and_target_options() {
 }
 
 #[test]
-fn parses_the_bundle_mode_with_a_target_and_signature() {
+fn parses_the_bundle_mode_with_an_optional_target() {
     assert_eq!(
         parse_arguments(&arguments(&["bundle"])).expect("bundle"),
-        Request::Bundle(BundleRequest {
-            target: None,
-            sign: false,
-        })
+        Request::Bundle(BundleRequest { target: None })
     );
     assert_eq!(
         parse_arguments(&arguments(&[
             "bundle",
-            "--sign",
             "--target",
             "x86_64-pc-windows-msvc",
         ]))
-        .expect("signed bundle"),
+        .expect("targeted bundle"),
         Request::Bundle(BundleRequest {
             target: Some("x86_64-pc-windows-msvc".to_owned()),
-            sign: true,
         })
     );
 }
 
 #[test]
-fn rejects_product_features_and_other_unsupported_arguments() {
+fn rejects_product_features_signing_and_other_unsupported_arguments() {
     for args in [
         arguments(&["--features", "local"]),
         arguments(&["--profile", "dist"]),
         arguments(&["installer"]),
         arguments(&["manifest"]),
         arguments(&["--sign"]),
+        arguments(&["bundle", "--sign"]),
         arguments(&["bundle", "--source", "custom"]),
     ] {
         let error = parse_arguments(&args)
@@ -83,8 +79,15 @@ fn rejects_duplicate_incomplete_or_malformed_options() {
             "x86_64-unknown-linux-gnu",
         ]),
         arguments(&["--target", "../outside"]),
-        arguments(&["bundle", "--sign", "--sign"]),
-        arguments(&["bundle", "--target", "--sign"]),
+        arguments(&["bundle", "--target"]),
+        arguments(&[
+            "bundle",
+            "--target",
+            "x86_64-pc-windows-msvc",
+            "--target",
+            "aarch64-apple-darwin",
+        ]),
+        arguments(&["bundle", "--target", "--unknown"]),
     ] {
         assert!(parse_arguments(&args).is_err(), "{args:?}");
     }

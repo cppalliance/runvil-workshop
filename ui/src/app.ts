@@ -23,13 +23,11 @@ import { TOAST_STACK } from "./shell/toast-service";
 import { toastCommandFailures } from "./shell/command-failure-toasts";
 import { TREE_STATE, TreeStateService } from "./workspace/tree-state-service";
 import { createUiStorage, UI_STORAGE } from "./transport/ui-storage";
-import { UPDATES, UpdateService } from "./shell/update-service";
 import { WorkshopSocket } from "./transport/workshop-socket";
 import { CommandCenter } from "./shell/command-center";
 import { ActivityIndicator } from "./status/activity-indicator";
 import { MicMeter } from "./status/mic-meter";
 import { StatusBar } from "./status/status-bar";
-import { UpdateView } from "./shell/update-view";
 import { setupWindowChrome } from "./shell/window-chrome";
 // Panel types register through this import's contribution modules, which
 // must evaluate before the layout boots: keep it static.
@@ -153,20 +151,15 @@ registerService(
 // socket, composed inside the panel. The status bar builds its own
 // view (@workshop/look) and appends it as the body's full-width footer.
 const statusBar = disposables.add(new StatusBar());
-const updates = disposables.add(new UpdateService());
-// Help > About resolves it for its update button.
-registerService(UPDATES, () => updates);
-// The shared toast stack shows the update notifications, the views'
-// confirmations (a copied message), a status-bar error, and a failed
-// command; it registers so those views reach it without importing the app.
+// The shared toast stack shows the views' confirmations (a copied message),
+// a status-bar error, and a failed command; it registers so those views
+// reach it without importing the app.
 // It sits 25px from the bottom by default, which clears the status bar.
 const toasts = createToastStack();
 document.body.append(toasts.element);
 disposables.add(toDisposable(() => toasts.element.remove()));
 registerService(TOAST_STACK, () => toasts);
 disposables.add(toastCommandFailures(Commands, toasts));
-disposables.add(new UpdateView(updates, toasts));
-updates.startAutoCheck();
 // The custom title bar stays hidden in a plain browser; it only appears
 // when the desktop app sets its initialization flag.
 disposables.add(setupWindowChrome());

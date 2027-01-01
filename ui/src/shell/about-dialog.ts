@@ -1,9 +1,9 @@
-// Scope: Render the focus-trapped Help > About modal with version copy buttons and desktop update controls.
-// Excludes: `update-service.ts` manages update checks and installation; `clipboard.ts` performs clipboard writes.
+// Scope: Render the focus-trapped Help > About modal with version and build-date copy buttons.
+// Excludes: `clipboard.ts` performs clipboard writes; `chrome.contribution.ts` registers the Help > About command.
 
 // The Help menu's About dialog: a 380px card with the product icon, the
 // application version - and the build date, when the build defines one -
-// each with its own copy button, the license, and the update button.
+// each with its own copy button, and the license.
 // "Copy version info" is the primary button: it holds focus on open and
 // Enter runs it, putting the version (and date) on the clipboard the way
 // Cursor's About dialog does. Every copy confirmation - a row's check
@@ -14,7 +14,6 @@
 
 import { ICON_CHECK, ICON_COPY } from "@workshop/look/icons";
 import { DisposableStore, toDisposable, type IDisposable } from "@workshop/platform/lifecycle";
-import type { UpdateService } from "./update-service";
 import { copyToClipboard } from "./clipboard";
 
 // The crate version, substituted by the esbuild define in build.mjs and
@@ -35,9 +34,8 @@ const FOCUSABLE_SELECTOR =
   'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
- * One labelled value with a copy button; `value` is replaced as the snapshot
- * changes. `onCopy` resolves true once the copy landed; the button's check
- * icon shows only then.
+ * One labelled value with a copy button. `onCopy` resolves true once the copy
+ * landed; the button's check icon shows only then.
  */
 function buildRow(
   field: string,
@@ -74,7 +72,7 @@ function buildRow(
  * disposable that dismisses the dialog - Escape and the Close button
  * dispose it too.
  */
-export function showAboutDialog(updates?: UpdateService): IDisposable {
+export function showAboutDialog(): IDisposable {
   if (document.querySelector(".ws-about-dialog")) {
     // The open dialog owns its own teardown; there is nothing to release.
     return toDisposable(() => {});
@@ -101,10 +99,10 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
   title.className = "ws-about-dialog__title";
   title.textContent = "Runvil";
 
-  let currentVersion = APP_VERSION;
   const versionRow = buildRow("version", "Version", "Copy version", () =>
-    copyToClipboard(currentVersion),
+    copyToClipboard(APP_VERSION),
   );
+  versionRow.value.textContent = APP_VERSION;
   // The date row exists only when the build defines a date.
   const dateRow =
     APP_DATE === null
@@ -118,10 +116,6 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
   license.className = "ws-about-dialog__line";
   license.textContent = `License: ${LICENSE}`;
 
-  const check = document.createElement("button");
-  check.type = "button";
-  check.className = "ws-about-dialog__check button button-secondary";
-
   const primary = document.createElement("button");
   primary.type = "button";
   primary.className = "ws-about-dialog__primary button button-primary";
@@ -134,41 +128,7 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
 
   const actions = document.createElement("div");
   actions.className = "ws-about-dialog__actions";
-  actions.append(check, close, primary);
-
-  // Cursor's update-button labels, one per update phase.
-  const renderUpdate = (): void => {
-    const snapshot = updates?.snapshot;
-    currentVersion = snapshot?.currentVersion || APP_VERSION;
-    versionRow.value.textContent = currentVersion;
-    if (!snapshot || snapshot.phase === "browser") {
-      check.textContent = "Desktop updates unavailable";
-      check.disabled = true;
-    } else if (snapshot.phase === "unsupported") {
-      check.textContent = "Updates are managed by your package manager";
-      check.disabled = true;
-    } else if (snapshot.phase === "checking") {
-      check.textContent = "Checking for Updates...";
-      check.disabled = true;
-    } else if (
-      snapshot.phase === "downloading" ||
-      snapshot.phase === "installing" ||
-      snapshot.phase === "restarting"
-    ) {
-      // A new check would close the update handle the install is using.
-      check.textContent = "Installing Update...";
-      check.disabled = true;
-    } else if (snapshot.phase === "available" || snapshot.phase === "dismissed") {
-      check.textContent = "Download Update";
-      check.disabled = false;
-    } else if (snapshot.phase === "error") {
-      check.textContent = "Retry update check";
-      check.disabled = false;
-    } else {
-      check.textContent = "Check for Updates...";
-      check.disabled = false;
-    }
-  };
+  actions.append(close, primary);
 
   dialog.append(icon, title, versionRow.row);
   if (dateRow !== null) {
@@ -178,9 +138,6 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
   overlay.appendChild(dialog);
 
   const store = new DisposableStore();
-  if (updates) {
-    store.add(updates.onDidChange(renderUpdate));
-  }
 
   function dismiss(): void {
     store.dispose();
@@ -193,8 +150,8 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
   async function copyVersionInfo(): Promise<void> {
     const info =
       APP_DATE === null
-        ? `Version: ${currentVersion}`
-        : `Version: ${currentVersion}\nDate: ${APP_DATE}`;
+        ? `Version: ${APP_VERSION}`
+        : `Version: ${APP_VERSION}\nDate: ${APP_DATE}`;
     if (await copyToClipboard(info)) {
       primary.textContent = "Copied";
     }
@@ -207,9 +164,8 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
       return;
     }
     if (event.key === "Enter") {
-      // Enter belongs to whichever other button holds focus (Close, the
-      // update button, a copy button); anywhere else it is the primary
-      // action, Copy version info.
+      // Enter belongs to whichever other button holds focus (Close or a copy
+      // button); anywhere else it is the primary action, Copy version info.
       const active = document.activeElement;
       const onOtherButton =
         active instanceof HTMLElement &&
@@ -259,16 +215,6 @@ export function showAboutDialog(updates?: UpdateService): IDisposable {
   primary.addEventListener("click", () => {
     void copyVersionInfo();
   });
-  check.addEventListener("click", () => {
-    const snapshot = updates?.snapshot;
-    if (snapshot?.phase === "available" || snapshot?.phase === "dismissed") {
-      updates?.showAvailable();
-      dismiss();
-    } else {
-      void updates?.checkNow();
-    }
-  });
-  renderUpdate();
   document.addEventListener("keydown", onKeydown, true);
   document.body.appendChild(overlay);
   primary.focus();

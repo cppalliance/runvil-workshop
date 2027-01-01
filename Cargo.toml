@@ -110,20 +110,6 @@ tauri = "~2.11"
 tauri-build = "2.6.3"
 tauri-plugin-dialog = "2.7.3"
 tauri-plugin-opener = "2.5.5"
-tauri-plugin-process = "2.3.1"
-# default-features off drops the Tauri plugin's `rustls-tls` default, which is
-# the one dependency in the tree that pins rustls to the `ring` backend (and
-# installs it as the process-global CryptoProvider). The plugin's `rustls-tls`
-# default would put `ring` into the Workshop binary. The plugin's reqwest
-# calls still get TLS: cargo unifies reqwest's features per binary and the
-# workspace pin above enables `rustls` (aws-lc-rs), so the Workshop links one
-# crypto backend. `system-proxy` is the plugin's other default, kept as it
-# was. The `zip` default stays off: it only unpacks the older v1Compatible
-# update bundles (the Windows `.zip` and the Linux `.AppImage.tar.gz`), and
-# the desktop app's `"createUpdaterArtifacts": true` ships the signed
-# installers themselves (the NSIS `-setup.exe` and the raw `.AppImage`). The
-# macOS `.app.tar.gz` path uses `tar` and `flate2` with no feature.
-tauri-plugin-updater = { version = "2.11.0", default-features = false, features = ["system-proxy"] }
 tauri-plugin-single-instance = "2.4.4"
 
 # The dylint libraries `cargo dylint --all` runs. The lints live in their
