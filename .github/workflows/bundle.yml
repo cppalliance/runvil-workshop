@@ -18,6 +18,7 @@ on:
       - crates/workshop/**
       - crates/workshop-server/Cargo.toml
       - crates/workshop-tools/Cargo.toml
+      - icons/**
       - ui/package.json
       - ui/package-lock.json
 
