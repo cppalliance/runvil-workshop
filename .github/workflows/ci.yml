@@ -51,7 +51,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@4dc1969decfa71b34f25aa7f3dd4656654d9ad1e # nextest
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+        with:
+          binary: cargo-nextest
+          tool: cargo-nextest
 
       - name: Cache cargo
         if: runner.environment == 'github-hosted'
@@ -109,7 +112,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@4dc1969decfa71b34f25aa7f3dd4656654d9ad1e # nextest
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+        with:
+          binary: cargo-nextest
+          tool: cargo-nextest
 
       - name: Cache cargo
         if: runner.environment == 'github-hosted'
@@ -166,7 +172,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@4dc1969decfa71b34f25aa7f3dd4656654d9ad1e # nextest
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+        with:
+          binary: cargo-nextest
+          tool: cargo-nextest
 
       - name: Cache cargo
         if: runner.environment == 'github-hosted'
@@ -250,39 +259,10 @@ jobs:
           npm test --workspaces --if-present
 
   supply-chain:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: taiki-e/install-action@3f74d7c16a4242f1c95561e98edc25d36adb4375 # v2
-        with:
-          tool: cargo-deny, cargo-audit
-
-      - name: cargo deny
-        run: cargo deny check
-
-      - name: cargo audit
-        run: cargo audit
-
-      # The Workshop binary links exactly one rustls crypto backend,
-      # aws-lc-rs. This fails when `ring` re-enters its normal-edge closure
-      # (through a reqwest bump or a Tauri plugin default) and when
-      # `cargo tree` itself cannot run; only a successful, ring-free result
-      # passes.
-      - name: One rustls crypto backend in the Workshop
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! out="$(cargo tree --locked -p workshop -e normal -i ring --depth 0 2>&1)"; then
-            echo "cargo tree failed:"
-            printf '%s\n' "$out"
-            exit 1
-          fi
-          if printf '%s\n' "$out" | grep -v '^warning: nothing to print' | grep -q '^ring v'; then
-            echo "ring is linked into the workshop; aws-lc-rs is the only permitted rustls backend"
-            printf '%s\n' "$out"
-            exit 1
-          fi
+    uses: cppalliance/.github/.github/workflows/runvil-supply-chain.yml@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+    with:
+      runs-on: '["self-hosted","Linux","X64","runvil"]'
+      check-single-rustls: true
 
   # The custom lints, the dylint library in cppalliance/dylints at the
   # rev the root Cargo.toml's [workspace.metadata.dylint] pins. `cargo
@@ -302,10 +282,17 @@ jobs:
       - uses: actions/checkout@v4
 
       # The same release as the `dylint_linting` the library depends on.
-      - name: Install cargo-dylint and dylint-link
-        uses: taiki-e/install-action@3f74d7c16a4242f1c95561e98edc25d36adb4375 # v2
+      - name: Install cargo-dylint
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
         with:
-          tool: cargo-dylint@6.3.2, dylint-link@6.3.2
+          binary: cargo-dylint
+          tool: cargo-dylint@6.3.2
+
+      - name: Install dylint-link
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+        with:
+          binary: dylint-link
+          tool: dylint-link@6.3.2
 
       - name: Cache cargo
         if: runner.environment == 'github-hosted'
@@ -510,7 +497,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@4dc1969decfa71b34f25aa7f3dd4656654d9ad1e # nextest
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@3064effb2bc886b0ba8d4421274ab35d2ebfd573
+        with:
+          binary: cargo-nextest
+          tool: cargo-nextest
 
       - name: Cache cargo
         if: runner.environment == 'github-hosted'
