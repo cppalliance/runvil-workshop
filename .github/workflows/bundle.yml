@@ -61,7 +61,7 @@ jobs:
             files: Runvil-Workshop.app.tar.gz
           # Ubuntu 22.04 self-hosted runners keep the AppImage at the glibc 2.35 floor.
           - platform: linux
-            runner: [self-hosted, Linux, X64, ubuntu-22.04, runvil]
+            runner: [self-hosted, Linux, X64, runvil-ubuntu22]
             triple: x86_64-unknown-linux-gnu
             bundle: appimage
             files: "*.AppImage"
