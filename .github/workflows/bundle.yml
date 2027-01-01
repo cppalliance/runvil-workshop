@@ -38,8 +38,9 @@ jobs:
       fail-fast: false
       matrix:
         # `bundle` is the platform's bundle directory, and `files` matches
-        # what `cargo workshop bundle` leaves there for Runvil Suite:
-        # rv-workshop.exe on Windows, Runvil Workshop.app on macOS, or the
+        # what this job uploads from there: rv-workshop.exe on Windows, a
+        # tarball of Runvil Workshop.app on macOS (to preserve POSIX modes,
+        # symlinks, and extended attributes across upload-artifact), or the
         # AppImage on Linux.
         include:
           - platform: windows
@@ -51,12 +52,12 @@ jobs:
             runner: macos-latest
             triple: aarch64-apple-darwin
             bundle: macos
-            files: Runvil Workshop.app
+            files: Runvil-Workshop.app.tar.gz
           - platform: macos-intel
             runner: macos-latest
             triple: x86_64-apple-darwin
             bundle: macos
-            files: Runvil Workshop.app
+            files: Runvil-Workshop.app.tar.gz
           # ubuntu-22.04 keeps the AppImage at the glibc 2.35 floor.
           - platform: linux
             runner: ubuntu-22.04
@@ -144,6 +145,15 @@ jobs:
             git status --porcelain
             exit 1
           fi
+
+      - name: Archive the macOS app bundle
+        if: startsWith(matrix.platform, 'macos')
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="target/${{ matrix.triple }}/release/bundle/macos"
+          tar -C "$bundle_dir" -czf "$bundle_dir/Runvil-Workshop.app.tar.gz" "Runvil Workshop.app"
+          test -s "$bundle_dir/Runvil-Workshop.app.tar.gz"
 
       - name: Upload the bundle's files
         uses: actions/upload-artifact@v4
