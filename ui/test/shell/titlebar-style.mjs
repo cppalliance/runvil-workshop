@@ -289,14 +289,14 @@ check(
   declares(popoverBody, "border-radius", "var(--ws-menu-radius)") &&
     /(?:^|[\s;])outline:\s*var\(--ws-border-width\) solid/.test(popoverBody) &&
     !/(?:^|[\s;])border:/.test(popoverBody) &&
-    declares(popoverBody, "overflow-y", "auto"),
+    declares(popoverBody, "overflow", "hidden auto"),
 );
 check("the menu radius token is 5px", /--ws-menu-radius:\s*var\(--ws-size-5\)/.test(await readFile(path.join(uiDir, "..", "src", "app.css"), "utf8")));
 check("a top-level dropdown has no fade", !/(?:^|[\s;])animation:/.test(popoverBody));
 check(
   "flyouts and context menus keep the 83ms fade",
-  declares(bodyOf(menuRules, ".ws-window-titlebar__popover--flyout"), "animation", "fadeIn 0.083s linear") &&
-    declares(bodyOf(menuRules, ".ws-window-titlebar__popover--context"), "animation", "fadeIn 0.083s linear"),
+  declares(bodyOf(menuRules, ".ws-window-titlebar__popover--flyout"), "animation", "fade-in 0.083s linear") &&
+    declares(bodyOf(menuRules, ".ws-window-titlebar__popover--context"), "animation", "fade-in 0.083s linear"),
 );
 check(
   "reduced motion drops the fade",

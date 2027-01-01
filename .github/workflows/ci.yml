@@ -14,97 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  fmt:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Format
-        run: cargo fmt --all --check
-
-  clippy:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Cache cargo
-        if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Install UI dependencies
-        run: npm ci --prefix ui
-
-      - name: Clippy
-        env:
-          CARGO_BUILD_WARNINGS: deny
-        run: cargo clippy --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-targets --all-features
-
-  test:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install cargo-nextest
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
-        with:
-          binary: cargo-nextest
-          tool: cargo-nextest
-
-      - name: Cache cargo
-        if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Install UI dependencies
-        run: npm ci --prefix ui
-
-      - name: Test (concurrent via nextest)
-        run: cargo nextest run --locked --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-features
-
-      # No build step may write into the repository (the UI bundles build
-      # into OUT_DIR now); catch a regression here rather than in a diff.
-      - name: Clean tree
-        shell: bash
-        run: |
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "the build dirtied the repository:"
-            git status --porcelain
-            exit 1
-          fi
-
-  docs:
-    runs-on: [self-hosted, Linux, X64, runvil]
-    env:
-      RUSTDOCFLAGS: -D warnings
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Cache cargo
-        if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-          cache-dependency-path: ui/package-lock.json
-
-      - name: Install UI dependencies
-        run: npm ci --prefix ui
-
-      - name: Docs
-        run: cargo doc --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api
+  rust-checks:
+    uses: cppalliance/.github/.github/workflows/runvil-rust-checks.yml@1368bfde58fe1430801e40442bb6ffbd1ed4678d
+    with:
+      enable-clippy-windows: false
+      enable-test-windows: false
+      install-ui-deps: true
+      node-version: '22'
+      clippy-args: --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-targets --all-features
+      test-args: --locked --workspace --exclude workshop --exclude workshop-server --exclude workshop-server-api --all-features
+      doc-args: --workspace --no-deps --all-features --exclude workshop --exclude workshop-server --exclude workshop-server-api
 
   check-workshop:
     runs-on: [self-hosted, Windows, X64, runvil]
@@ -112,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           binary: cargo-nextest
           tool: cargo-nextest
@@ -172,7 +91,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           binary: cargo-nextest
           tool: cargo-nextest
@@ -183,7 +102,7 @@ jobs:
 
       - name: Install Tauri system packages
         timeout-minutes: 20
-        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@1368bfde58fe1430801e40442bb6ffbd1ed4678d
 
       - uses: actions/setup-node@v4
         with:
@@ -261,7 +180,7 @@ jobs:
           npm test --workspaces --if-present
 
   supply-chain:
-    uses: cppalliance/.github/.github/workflows/runvil-supply-chain.yml@7cfbcd61ac16f80e335140f27faa5525e2574530
+    uses: cppalliance/.github/.github/workflows/runvil-supply-chain.yml@1368bfde58fe1430801e40442bb6ffbd1ed4678d
     with:
       runs-on: '["self-hosted","Linux","X64","runvil"]'
       check-single-rustls: true
@@ -285,13 +204,13 @@ jobs:
 
       # The same release as the `dylint_linting` the library depends on.
       - name: Install cargo-dylint
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           binary: cargo-dylint
           tool: cargo-dylint@6.3.2
 
       - name: Install dylint-link
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           binary: dylint-link
           tool: dylint-link@6.3.2
@@ -302,12 +221,9 @@ jobs:
 
       - name: Install Tauri system packages
         timeout-minutes: 30
-        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           cache-prefix: dylint-apt-archives
-
-          restore-keys: dylint-apt-archives-
-
 
       - uses: actions/setup-node@v4
         with:
@@ -338,7 +254,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install cargo-nextest
-        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-ensure-cargo-tool@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           binary: cargo-nextest
           tool: cargo-nextest
@@ -349,7 +265,7 @@ jobs:
 
       - name: Install Tauri and window-test packages
         timeout-minutes: 20
-        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@7cfbcd61ac16f80e335140f27faa5525e2574530
+        uses: cppalliance/.github/.github/actions/runvil-install-tauri-apt@1368bfde58fe1430801e40442bb6ffbd1ed4678d
         with:
           extra-packages: webkit2gtk-driver xvfb xauth dbus lsof
 
@@ -397,7 +313,7 @@ jobs:
   # or that job bypasses this gate.
   ci-green:
     runs-on: [self-hosted, Linux, X64, runvil]
-    needs: [fmt, clippy, test, docs, check-workshop, check-workshop-linux, ui, supply-chain, dylint, live]
+    needs: [rust-checks, check-workshop, check-workshop-linux, ui, supply-chain, dylint, live]
     if: always()
     steps:
       - name: Verify every job succeeded

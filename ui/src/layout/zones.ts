@@ -618,7 +618,8 @@ export function openInZone(type: PanelType, params: PanelParams): IDockviewPanel
 function revealGroupOf(panel: IDockviewPanel): void {
   // Only a group that says it is hidden is revealed; a dock double that
   // reports nothing is left alone.
-  if (panel.group.api.isVisible) {
+  const group = panel.group as { api?: { isVisible?: boolean } } | undefined;
+  if (group?.api?.isVisible !== false) {
     return;
   }
   const zone = zoneState().zoneForGroupId(panel.group.id);
