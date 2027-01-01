@@ -333,14 +333,15 @@ function render(text, options) {
   let doc = "";
   while (doc.length < 5000) doc += section;
   const deltas = 30;
-  const start = performance.now();
+  const start = process.cpuUsage();
   for (let i = 1; i <= deltas; i++) {
     renderMarkdown(doc.slice(0, Math.floor((doc.length * i) / deltas)), { streaming: true });
   }
-  const elapsed = performance.now() - start;
+  const usage = process.cpuUsage(start);
+  const cpuMs = (usage.user + usage.system) / 1000;
   check(
-    `a full re-parse per delta stays cheap at chat scale (30 deltas of a ${doc.length}-char buffer in ${Math.round(elapsed)}ms)`,
-    elapsed < 5000,
+    `a full re-parse per delta stays cheap at chat scale (30 deltas of a ${doc.length}-char buffer in ${Math.round(cpuMs)}ms CPU)`,
+    cpuMs < 5000,
   );
 }
 
