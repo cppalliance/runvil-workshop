@@ -50,12 +50,12 @@ jobs:
             bundle: windows
             files: rv-workshop.exe
           - platform: macos-arm
-            runner: macos-latest
+            runner: [self-hosted, macOS, ARM64, runvil]
             triple: aarch64-apple-darwin
             bundle: macos
             files: Runvil-Workshop.app.tar.gz
           - platform: macos-intel
-            runner: macos-latest
+            runner: [self-hosted, macOS, ARM64, runvil]
             triple: x86_64-apple-darwin
             bundle: macos
             files: Runvil-Workshop.app.tar.gz
@@ -75,13 +75,21 @@ jobs:
             files: "*.AppImage"
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Add Homebrew and Cargo to PATH (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for d in "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+            [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
+          done
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         if: runner.environment == 'github-hosted'
 
       - name: Add the Rust target
-        if: runner.environment == 'github-hosted'
+        shell: bash
         run: rustup target add ${{ matrix.triple }}
 
       - name: Cache cargo
@@ -90,7 +98,7 @@ jobs:
           key: ${{ matrix.triple }}
           save-if: ${{ runner.environment == 'github-hosted' }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -157,7 +165,7 @@ jobs:
           test -s "$bundle_dir/Runvil-Workshop.app.tar.gz"
 
       - name: Upload the bundle's files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.platform }}
           path: target/${{ matrix.triple }}/release/bundle/${{ matrix.bundle }}/${{ matrix.files }}
