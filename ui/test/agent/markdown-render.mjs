@@ -343,7 +343,7 @@ function render(text, options) {
   const cpuMs = (usage.user + usage.system) / 1000;
   check(
     `a full re-parse per delta stays cheap at chat scale (30 deltas of a ${doc.length}-char buffer in ${Math.round(cpuMs)}ms CPU)`,
-    lastRoot !== null && cpuMs < 30_000,
+    lastRoot != null && cpuMs < 30_000,
   );
 }
 
