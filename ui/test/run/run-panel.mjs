@@ -828,25 +828,25 @@ const runCss = await readUi("src/run/run-panel.css");
 const runRules = rulesOf(runCss);
 const css = (selector, property, at = null) => resolve(valueIn(runRules, selector, property, at));
 const px = (selector, property) => css(selector, property);
-const MUTED = `color-mix(in oklab, ${resolve("var(--rv-text)")} 4%, transparent)`;
+const MUTED = `color-mix(in oklab, ${resolve.token("--rv-text")} 4%, transparent)`;
 
 check("the rows form a 4% tinted card", css(".ws-run-panel__rows", "background") === MUTED);
-check("the card has a --rv-radius-lg radius", css(".ws-run-panel__rows", "border-radius") === resolve("var(--rv-radius-lg)"));
+check("the card has a --rv-radius-lg radius", css(".ws-run-panel__rows", "border-radius") === resolve.token("--rv-radius-lg"));
 check("a row pads 12px", px(".ws-run-panel__row", "padding") === "12px");
 check("a row's gap is 20px", px(".ws-run-panel__row", "gap") === "20px");
 check(
   "an inset divider using --rv-line-soft sits above every row after the first",
-  css(".ws-run-panel__row + .ws-run-panel__row::before", "background") === resolve("var(--rv-line-soft)") &&
+  css(".ws-run-panel__row + .ws-run-panel__row::before", "background") === resolve.token("--rv-line-soft") &&
     css(".ws-run-panel__row + .ws-run-panel__row::before", "left") === "12px" &&
     css(".ws-run-panel__row + .ws-run-panel__row::before", "right") === "12px" &&
     css(".ws-run-panel__row + .ws-run-panel__row::before", "height") === "1px",
 );
 check("a row's label is 13px", px(".ws-run-panel__row-label", "font-size") === "13px");
-check("a row's label is the primary text", css(".ws-run-panel__row-label", "color") === resolve("var(--rv-text)"));
+check("a row's label is the primary text", css(".ws-run-panel__row-label", "color") === resolve.token("--rv-text"));
 check("a description is 13px", px(".ws-run-panel__row-description", "font-size") === "13px");
 check(
   "a description is the secondary text",
-  css(".ws-run-panel__row-description", "color") === resolve("var(--rv-sub)"),
+  css(".ws-run-panel__row-description", "color") === resolve.token("--rv-sub"),
 );
 // The container is the content column, which is never the scroller, so its
 // width excludes no scrollbar gutter: a panel 500 to 509px wide stays side by
@@ -879,10 +879,10 @@ check("the toolbar pads 8px", css(".ws-run-panel__toolbar", "padding") === "0 8p
 check("the path field is 24px tall", css(".ws-run-panel__prompt-path", "height") === "24px");
 check("the path field text is 12px", css(".ws-run-panel__prompt-path", "font-size") === "12px");
 check("the path field has a 2px radius", css(".ws-run-panel__prompt-path", "border-radius") === "2px");
-check("the path field fill is --rv-deep", css(".ws-run-panel__prompt-path", "background") === resolve("var(--rv-deep)"));
+check("the path field fill is --rv-deep", css(".ws-run-panel__prompt-path", "background") === resolve.token("--rv-deep"));
 check(
   "the path field border is 1px --rv-line",
-  css(".ws-run-panel__prompt-path", "border") === `1px solid ${resolve("var(--rv-line)")}`,
+  css(".ws-run-panel__prompt-path", "border") === `1px solid ${resolve.token("--rv-line")}`,
 );
 check(
   "the Prompt label is for screen readers only",
@@ -892,15 +892,15 @@ check(
 );
 check("a state line is 22px tall", css(".ws-run-panel__message", "line-height") === "22px");
 check("a state line pads 20px on the left", css(".ws-run-panel__message", "padding-left") === "20px");
-check(
-  "an inline link is underlined, in the link color",
-  css(".ws-run-panel__link", "text-decoration") === "underline" &&
-    css(".ws-run-panel__link", "color") === resolve("var(--rv-accent)") &&
-    css(".ws-run-panel__link", "display") === "inline",
-);
+  check(
+    "an inline link is underlined, in the link color",
+    css(".ws-run-panel__link", "text-decoration") === "underline" &&
+      css(".ws-run-panel__link", "color") === resolve.token("--rv-accent") &&
+      css(".ws-run-panel__link", "display") === "inline",
+  );
 check(
   "the drag-over overlay is --rv-hover and lets the drop through",
-  css(".ws-run-panel--drag-over::after", "background") === resolve("var(--rv-hover)") &&
+  css(".ws-run-panel--drag-over::after", "background") === resolve.token("--rv-hover") &&
     css(".ws-run-panel--drag-over::after", "pointer-events") === "none",
 );
 check(

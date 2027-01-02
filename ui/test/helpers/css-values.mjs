@@ -89,11 +89,8 @@ export function valueIn(rules, selector, property, at = null) {
  * lowercases the result so a hex color compares however the sheet cases it.
  */
 export async function resolver() {
-  const rvTokens = await readUi("node_modules/@runvil/look/src/tokens.css");
-  // Take only the dark :root block so light overrides do not overwrite default token checks.
-  const rvDark = rvTokens.split(':root[data-theme="light"]')[0] ?? rvTokens;
   const sheets = [
-    rvDark,
+    await readUi("node_modules/@runvil/look/src/tokens.css"),
     await readLook("tokens.css"),
     await readLook("sizes.css"),
     await readLook("semantic.css"),
@@ -101,8 +98,11 @@ export async function resolver() {
   ];
   const tokens = new Map();
   for (const sheet of sheets) {
-    for (const match of stripComments(sheet).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-      tokens.set(match[1], match[2].replace(/\s+/g, " ").trim());
+    for (const rule of rulesOf(sheet)) {
+      if (rule.selectors.every((sel) => sel === ':root[data-theme="light"]')) continue;
+      for (const match of rule.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)(?:;|$)/g)) {
+        tokens.set(match[1], match[2].replace(/\s+/g, " ").trim());
+      }
     }
   }
   const resolve = (value, depth = 0) => {
@@ -139,5 +139,15 @@ export async function resolver() {
     return out.toLowerCase();
   };
   resolve.tokens = tokens;
+  resolve.token = (name) => {
+    if (!tokens.has(name)) {
+      throw new Error(`Token ${name} is not defined in loaded token sheets`);
+    }
+    const resolved = resolve(`var(${name})`);
+    if (resolved.includes("var(")) {
+      throw new Error(`Token ${name} did not fully resolve: ${resolved}`);
+    }
+    return resolved;
+  };
   return resolve;
 }

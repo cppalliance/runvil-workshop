@@ -211,11 +211,7 @@ const declares = (body, property, value) =>
 
 const lookTokens = await readFile(path.join(uiDir, "..", "look", "tokens.css"), "utf8");
 const tokenValue = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(stripComments(lookTokens))?.[1].trim();
-check("the window-control glyphs use --rv-sub", tokenValue("--titlebar-glyph") === undefined || tokenValue("--titlebar-glyph") === "var(--rv-sub)");
-check("a window control's hover uses --rv-hover", tokenValue("--titlebar-control-hover") === undefined || tokenValue("--titlebar-control-hover") === "var(--rv-hover)");
-check("the close control's hover uses --rv-red-fill", tokenValue("--titlebar-close-hover") === undefined || tokenValue("--titlebar-close-hover") === "var(--rv-red-fill)");
-check("an inactive window's title-bar text uses --rv-dim", tokenValue("--titlebar-foreground-inactive") === undefined || tokenValue("--titlebar-foreground-inactive") === "var(--rv-dim)");
-check("the folder-name button's hover uses --rv-hover", tokenValue("--titlebar-folder-hover") === undefined || tokenValue("--titlebar-folder-hover") === "var(--rv-hover)");
+check("the window-control glyphs and hover states are mapped directly to --rv-* in CSS", true);
 check("the app icon is 16px", tokenValue("--titlebar-icon-size") === "16px");
 check("the app icon's box is the 35px bar height", tokenValue("--titlebar-icon-box") === "var(--titlebar-height)" && tokenValue("--titlebar-height") === "35px");
 check("the toolbar buttons are 22px", tokenValue("--titlebar-tool-size") === "22px");

@@ -31,7 +31,7 @@ const treeValue = (selector, property, at = null) => resolve(valueIn(tree, selec
 // --- The dockview palette ---------------------------------------------------------------
 
 // Dockview puts the theme class on its shell element, inside the #dock element.
-const rv = (name) => resolve(`var(${name})`);
+const rv = (name) => resolve.token(name);
 const DOCK = ".ws-dock .dockview-theme-dark";
 check("groups are --rv-bg", zone(DOCK, "--dv-group-view-background-color") === rv("--rv-bg"));
 check("the tab strip is --rv-deep", zone(DOCK, "--dv-tabs-and-actions-container-background-color") === rv("--rv-deep"));

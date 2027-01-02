@@ -18,7 +18,7 @@ const token = (name) => resolve(`var(${name})`);
 
 check("a workbench field is 26px tall", token("--ws-workbench-input-height") === "26px");
 check("a workbench field has a 2px radius", token("--ws-workbench-input-radius") === "2px");
-check("a workbench field has a 1px Amber & Steel border", token("--ws-workbench-input-border") === `1px solid ${resolve("var(--rv-line)")}`);
+check("a workbench field has a 1px Amber & Steel border", token("--ws-workbench-input-border") === `1px solid ${resolve.token("--rv-line")}`);
 check("a workbench select pads 2px 23px 2px 8px", token("--ws-workbench-select-padding") === "2px 23px 2px 8px");
 check("a workbench select's caret is 16px", token("--ws-workbench-select-caret-size") === "16px");
 check("a workbench select's caret sits 6px from the right", token("--ws-workbench-select-caret-inset") === "6px");

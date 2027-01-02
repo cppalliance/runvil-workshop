@@ -272,7 +272,7 @@ check(
   const value = (selector, property, at = null) => resolve(valueIn(rules, selector, property, at));
   check("the watermark is at most 500px wide", value(".ws-watermark", "max-inline-size") === "500px");
   check("the watermark sits at half opacity", value(".ws-watermark", "opacity") === "0.5");
-  check("the watermark text uses --rv-dim", value(".ws-watermark", "color") === resolve("var(--rv-dim)"));
+  check("the watermark text uses --rv-dim", value(".ws-watermark", "color") === resolve.token("--rv-dim"));
   check("the watermark measures its own width for the row cutoff", value(".ws-watermark", "container-type") === "inline-size");
   check("the product mark is 100px", value(".ws-watermark__mark", "inline-size") === "100px");
   check(

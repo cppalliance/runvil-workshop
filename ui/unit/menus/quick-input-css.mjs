@@ -29,7 +29,7 @@ const FRAME = ".ws-quick-input";
 check("the frame sits 35px from the top", value(FRAME, "top") === "35px");
 check("the frame is min(62vw, 820px) wide", value(FRAME, "width") === "min(62vw, 820px)");
 check("the frame is at most 80vw wide", value(FRAME, "max-width") === "80vw");
-const rv = (name) => resolve(`var(${name})`);
+const rv = (name) => resolve.token(name);
 check("the frame has a rounded radius", value(FRAME, "border-radius") === rv("--rv-radius-md"));
 check("the frame has no border", value(FRAME, "border") === "none");
 check(
