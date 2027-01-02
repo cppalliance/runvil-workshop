@@ -39,10 +39,7 @@ impl Transcript {
     /// The entries with an index of at least `from`, in order.
     pub(crate) fn since(&self, from: u64) -> Vec<SessionEvent> {
         let start = usize::try_from(from).unwrap_or(usize::MAX);
-        self.lock()
-            .get(start..)
-            .map(<[_]>::to_vec)
-            .unwrap_or_default()
+        self.lock().get(start..).map_or_default(<[_]>::to_vec)
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<SessionEvent>> {

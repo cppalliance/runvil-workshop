@@ -931,8 +931,7 @@ fn copy_dir_recursive(from: &Path, to: &Path) -> io::Result<()> {
 /// The file stem of `path`, the display name a file falls back to.
 pub(crate) fn stem_of(path: &Path) -> String {
     path.file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|stem| stem.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

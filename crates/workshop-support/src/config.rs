@@ -272,8 +272,7 @@ fn check_mounts(mounts: &[MountConfig]) -> Result<(), ConfigError> {
 
 /// Renders the optional parse-failure path as a ` (path)` suffix or empty.
 fn parse_location(path: Option<&Path>) -> String {
-    path.map(|p| format!(" ({})", p.display()))
-        .unwrap_or_default()
+    path.map_or_default(|p| format!(" ({})", p.display()))
 }
 
 fn expand(

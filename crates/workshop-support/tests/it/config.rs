@@ -202,9 +202,9 @@ fn an_agents_mounts_entry_that_cannot_be_mounted_is_refused() {
     let source = source.to_str().expect("the temp directory is Unicode");
     let refused = |mounts: &str| match Config::from_toml_str(mounts) {
         Err(error @ ConfigError::Mount { .. }) => error.to_string(),
-        Err(error @ ConfigError::Parse { .. }) => std::error::Error::source(&error)
-            .map(ToString::to_string)
-            .unwrap_or_default(),
+        Err(error @ ConfigError::Parse { .. }) => {
+            std::error::Error::source(&error).map_or_default(ToString::to_string)
+        }
         other => format!("{other:?}"),
     };
     let found = [

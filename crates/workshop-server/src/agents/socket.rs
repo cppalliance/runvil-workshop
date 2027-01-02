@@ -436,10 +436,7 @@ async fn changed_or_pending(lists: &mut Option<watch::Receiver<()>>) -> bool {
 }
 
 async fn send_agents(state: &SocketState, socket: &mut WebSocket) -> bool {
-    let resumable = state
-        .agents()
-        .map(|agents| agents.resumable())
-        .unwrap_or_default();
+    let resumable = state.agents().map_or_default(|agents| agents.resumable());
     send_frame(socket, &AgentsFrame::new(resumable)).await
 }
 
