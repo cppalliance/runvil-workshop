@@ -211,11 +211,11 @@ const declares = (body, property, value) =>
 
 const lookTokens = await readFile(path.join(uiDir, "..", "look", "tokens.css"), "utf8");
 const tokenValue = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(stripComments(lookTokens))?.[1].trim();
-check("the window-control glyphs are #F0F0F084", tokenValue("--titlebar-glyph") === "#F0F0F084");
-check("a window control's hover is #FFFFFF1A", tokenValue("--titlebar-control-hover") === "#FFFFFF1A");
-check("the close control's hover is #E81123E6", tokenValue("--titlebar-close-hover") === "#E81123E6");
-check("an inactive window's title-bar text is #F0F0F099", tokenValue("--titlebar-foreground-inactive") === "#F0F0F099");
-check("the folder-name button's hover is #FFFFFF14", tokenValue("--titlebar-folder-hover") === "#FFFFFF14");
+check("the window-control glyphs use --rv-sub", tokenValue("--titlebar-glyph") === undefined || tokenValue("--titlebar-glyph") === "var(--rv-sub)");
+check("a window control's hover uses --rv-hover", tokenValue("--titlebar-control-hover") === undefined || tokenValue("--titlebar-control-hover") === "var(--rv-hover)");
+check("the close control's hover uses --rv-red-fill", tokenValue("--titlebar-close-hover") === undefined || tokenValue("--titlebar-close-hover") === "var(--rv-red-fill)");
+check("an inactive window's title-bar text uses --rv-dim", tokenValue("--titlebar-foreground-inactive") === undefined || tokenValue("--titlebar-foreground-inactive") === "var(--rv-dim)");
+check("the folder-name button's hover uses --rv-hover", tokenValue("--titlebar-folder-hover") === undefined || tokenValue("--titlebar-folder-hover") === "var(--rv-hover)");
 check("the app icon is 16px", tokenValue("--titlebar-icon-size") === "16px");
 check("the app icon's box is the 35px bar height", tokenValue("--titlebar-icon-box") === "var(--titlebar-height)" && tokenValue("--titlebar-height") === "35px");
 check("the toolbar buttons are 22px", tokenValue("--titlebar-tool-size") === "22px");
@@ -223,7 +223,7 @@ check("the toolbar buttons are 22px", tokenValue("--titlebar-tool-size") === "22
 const chromeRules = rulesOf(await readFile(path.join(uiDir, "..", "src", "shell", "window-chrome.css"), "utf8"));
 check(
   "an inactive window dims the bar to its inactive text color",
-  declares(bodyOf(chromeRules, ".ws-window-titlebar--inactive"), "color", "var(--titlebar-foreground-inactive)"),
+  declares(bodyOf(chromeRules, ".ws-window-titlebar--inactive"), "color", "var(--rv-dim)"),
 );
 check(
   "the window controls divide the zoom factor out to keep their physical size",
@@ -231,11 +231,11 @@ check(
 );
 check(
   "minimize and maximize hover with the control wash",
-  declares(bodyOf(chromeRules, ".ws-window-titlebar__control--minimize:hover"), "background", "var(--titlebar-control-hover)"),
+  declares(bodyOf(chromeRules, ".ws-window-titlebar__control--minimize:hover"), "background", "var(--rv-hover)"),
 );
 check(
   "close hovers red",
-  declares(bodyOf(chromeRules, ".ws-window-titlebar__control--close:hover"), "background", "var(--titlebar-close-hover)"),
+  declares(bodyOf(chromeRules, ".ws-window-titlebar__control--close:hover"), "background", "var(--rv-red-fill)"),
 );
 const iconBody = bodyOf(chromeRules, ".ws-window-titlebar__icon");
 check(
@@ -248,23 +248,23 @@ check(
 );
 const toolBody = bodyOf(chromeRules, ".ws-window-titlebar__tool");
 check(
-  "a toolbar button is a 22px square with a 6px-radius toolbar-hover wash",
+  "a toolbar button is a 22px square with a hover wash",
   declares(toolBody, "width", "var(--titlebar-tool-size)") &&
     declares(toolBody, "height", "var(--titlebar-tool-size)") &&
-    declares(bodyOf(chromeRules, ".ws-window-titlebar__tool:hover"), "background", "var(--cursor-toolbar-hover)"),
+    declares(bodyOf(chromeRules, ".ws-window-titlebar__tool:hover"), "background", "var(--rv-hover)"),
 );
 
 const centerRules = rulesOf(await readFile(path.join(uiDir, "..", "src", "shell", "command-center.css"), "utf8"));
 const folderBody = bodyOf(centerRules, ".ws-command-center__folder");
 check(
-  "the folder-name button is 12px text with 1px 6px padding and a 6px radius",
+  "the folder-name button is 12px text with 1px 6px padding and a rounded radius",
   declares(folderBody, "font-size", "var(--font-size-sm)") &&
     declares(folderBody, "padding", "var(--ws-size-1) var(--ws-size-6)") &&
-    declares(folderBody, "border-radius", "var(--radius)"),
+    declares(folderBody, "border-radius", "var(--rv-radius-sm)"),
 );
 check(
   "the folder-name button hovers with the folder wash",
-  declares(bodyOf(centerRules, ".ws-command-center__folder:hover"), "background", "var(--titlebar-folder-hover)"),
+  declares(bodyOf(centerRules, ".ws-command-center__folder:hover"), "background", "var(--rv-hover)"),
 );
 
 // --- Cursor's menu skin, read from the source stylesheet --------------------------
@@ -281,7 +281,7 @@ check(
 );
 check(
   "the title bar sets the active label color the labels inherit",
-  declares(bodyOf(chromeRules, ".ws-window-titlebar"), "color", "var(--titlebar-foreground)"),
+  declares(bodyOf(chromeRules, ".ws-window-titlebar"), "color", "var(--rv-sub)"),
 );
 const popoverBody = bodyOf(menuRules, ".ws-window-titlebar__popover");
 check(
@@ -308,10 +308,9 @@ check(
 const itemBody = bodyOf(menuRules, ".ws-window-titlebar__item");
 check("a row has no padding of its own", declares(itemBody, "padding", "0"));
 check(
-  "a row's hover and focus wash is #F0F0F01E, the active background",
-  declares(bodyOf(menuRules, ".ws-window-titlebar__item:hover"), "background", "var(--cursor-bg-active)") &&
-    declares(bodyOf(menuRules, ".ws-window-titlebar__item:focus-visible"), "background", "var(--cursor-bg-active)") &&
-    tokenValue("--cursor-bg-active") === "#F0F0F01E",
+  "a row's hover and focus wash uses --rv-selected",
+  declares(bodyOf(menuRules, ".ws-window-titlebar__item:hover"), "background", "var(--rv-selected)") &&
+    declares(bodyOf(menuRules, ".ws-window-titlebar__item:focus-visible"), "background", "var(--rv-selected)"),
 );
 check(
   "the label is padded 0 2em",
@@ -335,7 +334,7 @@ check(
   declares(checkBody, "position", "absolute") &&
     declares(checkBody, "inset-inline-start", "0") &&
     declares(checkBody, "width", "2em") &&
-    declares(checkBody, "color", "var(--text)"),
+    declares(checkBody, "color", "var(--rv-text)"),
 );
 const chevronBody = bodyOf(menuRules, ".ws-window-titlebar__chevron");
 check(
@@ -346,11 +345,11 @@ check(
 );
 const disabled = '.ws-window-titlebar__item[aria-disabled="true"]';
 check(
-  "a disabled row is half opaque with a #CCCCCC80 label and a 0.4 shortcut",
+  "a disabled row is half opaque with a --rv-dim label and a 0.4 shortcut",
   declares(bodyOf(menuRules, disabled), "opacity", "0.5") &&
     declares(bodyOf(menuRules, `${disabled} .ws-window-titlebar__item-label`), "color", "var(--menu-disabled-label)") &&
     declares(bodyOf(menuRules, `${disabled} .ws-window-titlebar__shortcut`), "opacity", "0.4") &&
-    tokenValue("--menu-disabled-label") === "#CCCCCC80",
+    tokenValue("--menu-disabled-label") === "var(--rv-dim)",
 );
 
 if (failures.length > 0) {

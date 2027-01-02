@@ -220,7 +220,7 @@ await assertNoLeaks(lifecycle, async () => {
     "utf8",
   );
   check("the ring is 15px", /--token-ring-size:\s*15px/.test(lookTokens) && /inline-size:\s*var\(--token-ring-size\)/.test(css));
-  check("the ring's track is the 8% stroke", /--token-ring-track:\s*var\(--cursor-stroke-tertiary\)/.test(lookTokens));
+  check("the ring's track uses --rv-line", /--token-ring-track:\s*var\(--rv-line\)/.test(css) || /stroke:\s*var\(--rv-line\)/.test(css));
   check("the ring sits in a 20px box: the 2.5px margin around the 15px gauge", /margin:\s*var\(--ws-token-ring-margin\)/.test(css));
   check("the progress arc has round line caps", /stroke-linecap:\s*round/.test(css));
   check("a ring with no data stays hidden", /\.ws-token-ring\[hidden\]\s*\{\s*display:\s*none/.test(css));

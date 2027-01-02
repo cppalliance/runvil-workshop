@@ -401,8 +401,8 @@ await assertNoLeaks(lifecycle, () => {
   {
     const codeIcon = renderChip({ id: "a.ts", label: "a.ts", data: null }).querySelector(".ws-mention-chip__icon svg");
     check(
-      "a codicon is drawn at the pill's 12px size, decorative",
-      codeIcon?.getAttribute("viewBox") === "0 0 16 16" &&
+      "a Phosphor icon is drawn at the pill's 12px size, decorative",
+      codeIcon?.getAttribute("viewBox") === "0 0 256 256" &&
         codeIcon.getAttribute("width") === "12" &&
         codeIcon.getAttribute("height") === "12" &&
         codeIcon.getAttribute("aria-hidden") === "true" &&
@@ -437,9 +437,9 @@ await assertNoLeaks(lifecycle, () => {
     return match === null ? "" : match[1].replace(/\s+/g, " ");
   };
   const pill = rule(".ws-mention-chip");
-  check("the pill has a 6px radius", /border-radius:\s*var\(--radius\)/.test(pill) && /--radius:\s*6px/.test(lookTokens));
+  check("the pill has a --rv-radius-sm radius", /border-radius:\s*var\(--rv-radius-sm\)/.test(pill));
   check("the pill pads 1px 4px", /padding:\s*var\(--ws-size-1\) var\(--space-1\)/.test(pill));
-  check("the pill's fill is the blue at 24%", /--mention-bg:\s*color-mix\(in srgb, var\(--cursor-blue\) 24%, transparent\)/.test(lookTokens) && /background:\s*var\(--mention-bg\)/.test(pill));
+  check("the pill's fill uses --rv-accent-soft", /background:\s*var\(--rv-accent-soft\)/.test(pill));
   check(
     "the label is at most 200px wide",
     /max-inline-size:\s*var\(--ws-prompt-chip-label-max-width\)/.test(rule(".ws-mention-chip__label")) &&

@@ -262,11 +262,11 @@ function render(text, options) {
     const value = slotValue(slot);
     check(`--shiki-${slot} is declared and resolves to a color`, typeof value === "string" && /^#[0-9a-f]{6,8}$|^transparent$/.test(value));
   }
-  check("the foreground is #F0F0F0", slotValue("foreground") === "#f0f0f0");
-  check("comments are #F0F0F099", slotValue("token-comment") === "#f0f0f099");
-  check("the skin's --syntax-fg is #F0F0F0", resolve("var(--syntax-fg)") === "#f0f0f0");
-  check("the skin's --syntax-comment is #F0F0F099", resolve("var(--syntax-comment)") === "#f0f0f099");
-  check("the block background is the skin's #181818", slotValue("background") === "#181818");
+  check("the foreground is --rv-text", slotValue("foreground") === resolve("var(--rv-text)"));
+  check("comments are --rv-dim", slotValue("token-comment") === resolve("var(--rv-dim)"));
+  check("the skin's --rv-text resolves", resolve("var(--rv-text)") === "#f2efe9");
+  check("the skin's --rv-dim resolves", resolve("var(--rv-dim)") === "#9aa0aa");
+  check("the block background is --rv-deep", slotValue("background") === resolve("var(--rv-deep)"));
 
   // The theme draws on no slot the stylesheet leaves out, across the kinds of token a block holds.
   const samples = [

@@ -353,15 +353,15 @@ await assertNoLeaks(lifecycle, async () => {
     check("the label reads at 0.8", /opacity:\s*0\.8/.test(rule(".ws-mode-chip__label")));
     check("the chevron is 14px", /inline-size:\s*var\(--ws-size-14\)/.test(rule(".ws-mode-chip__chevron svg")));
     check(
-      "Plan tints yellow, Ask green, Debug red, Multitask violet, each a 24% fill under text of the same color",
+      "Plan, Ask, Debug, Multitask modes tint with Amber & Steel tokens at 24% fill",
       [
-        ["plan", "yellow"],
-        ["ask", "green"],
-        ["debug", "red"],
-        ["multitask", "multitask"],
-      ].every(([mode, color]) => {
+        ["plan", "--rv-accent"],
+        ["ask", "--rv-green"],
+        ["debug", "--rv-red"],
+        ["multitask", "--rv-syntax-5"],
+      ].every(([mode, token]) => {
         const body = rule(`.ws-mode-chip[data-mode="${mode}"]`);
-        return body.includes(`color: var(--cursor-${color})`) && body.includes(`var(--cursor-${color}) 24%`);
+        return body.includes(`color: var(${token})`) && body.includes(`var(${token}) 24%`);
       }),
     );
     check(

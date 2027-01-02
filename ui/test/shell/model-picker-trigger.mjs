@@ -317,13 +317,13 @@ await assertNoLeaks(lifecycle, async () => {
   };
   const trigger = rule(".ws-model-picker-trigger");
   check("the button is 20px tall", /block-size:\s*var\(--model-trigger-height\)/.test(trigger) && /--model-trigger-height:\s*20px/.test(lookTokens));
-  check("the button has a 4px radius", /border-radius:\s*var\(--model-trigger-radius\)/.test(trigger) && /--model-trigger-radius:\s*4px/.test(lookTokens));
+  check("the button has a 4px radius", /border-radius:\s*var\(--model-trigger-radius\)/.test(trigger) && /--model-trigger-radius:\s*var\(--rv-radius-xs\)/.test(lookTokens));
   check("the button pads 6px at its sides", /padding-inline:\s*var\(--space-1-5\)/.test(trigger));
   check(
     "the text is 13px/18px in the secondary tier",
     /font-size:\s*var\(--font-size-base\)/.test(trigger) &&
       /line-height:\s*var\(--line-height-base\)/.test(trigger) &&
-      /color:\s*var\(--cursor-text-secondary\)/.test(trigger),
+      /color:\s*var\(--rv-sub\)/.test(trigger),
   );
   check(
     "hover fills 8%",

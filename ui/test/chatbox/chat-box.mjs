@@ -1654,13 +1654,12 @@ await assertNoLeaks(lifecycle, async () => {
 
   const card = rule(".ws-agent-session__bar");
   check(
-    "the card's fill is the input color at 90%, about #202020",
-    token("--prompt-input-bg") === "color-mix(in srgb, var(--bg-input) 90%, transparent)" &&
-      /background:\s*var\(--prompt-input-bg\)/.test(card),
+    "the card's fill uses --rv-deep",
+    /background:\s*var\(--rv-deep\)/.test(card),
   );
   check(
-    "the card keeps its 12px radius and 8/10/6 padding",
-    token("--agent-card-radius") === "12px" &&
+    "the card keeps its --rv-radius-lg radius and 8/10/6 padding",
+    token("--agent-card-radius") === "var(--rv-radius-lg)" &&
       /border-radius:\s*var\(--agent-card-radius\)/.test(card) &&
       /padding:\s*var\(--space-2\) var\(--space-2-5\) var\(--space-1-5\)/.test(card) &&
       token("--space-2") === "8px" &&
@@ -1668,9 +1667,9 @@ await assertNoLeaks(lifecycle, async () => {
       token("--space-1-5") === "6px",
   );
   check(
-    "the card's border and shadow ease over 100ms",
+    "the card's border and shadow ease over --rv-motion-fast",
     /transition:\s*border-color var\(--duration-fast\) ease-in-out, box-shadow var\(--duration-fast\) ease-in-out/.test(card) &&
-      token("--duration-fast") === "100ms",
+      token("--duration-fast") === "var(--rv-motion-fast)",
   );
   check(
     "the card sits 10px from each side",
@@ -1700,28 +1699,24 @@ await assertNoLeaks(lifecycle, async () => {
   );
 
   check(
-    "the action button is a round control with a #141414 glyph on the Agent fill",
-    /border-radius:\s*var\(--radius-full\)/.test(rule(".ws-agent-session__action")) &&
-      /color:\s*var\(--cursor-chrome\)/.test(rule(".ws-agent-session__action")) &&
-      /background:\s*var\(--cursor-base\)/.test(rule(".ws-agent-session__action")) &&
-      token("--cursor-chrome") === "#141414",
+    "the action button is a round control with --rv-deep glyph on --rv-text fill",
+    /border-radius:\s*var\(--rv-radius-pill\)/.test(rule(".ws-agent-session__action")) &&
+      /color:\s*var\(--rv-deep\)/.test(rule(".ws-agent-session__action")) &&
+      /background:\s*var\(--rv-text\)/.test(rule(".ws-agent-session__action")),
   );
   check(
-    "the mic is a 66% fill under a #181818 glyph",
-    /color:\s*var\(--cursor-editor\)/.test(rule('.ws-agent-session__action[data-state="mic"]')) &&
-      /background:\s*var\(--cursor-icon-secondary\)/.test(rule('.ws-agent-session__action[data-state="mic"]')) &&
-      /--cursor-icon-secondary:\s*color-mix\(in srgb, var\(--cursor-base\) 66%, transparent\)/.test(lookTokens),
+    "the mic uses --rv-sub fill under --rv-bg glyph",
+    /color:\s*var\(--rv-bg\)/.test(rule('.ws-agent-session__action[data-state="mic"]')) &&
+      /background:\s*var\(--rv-sub\)/.test(rule('.ws-agent-session__action[data-state="mic"]')),
   );
   check(
-    "Plan fills yellow and Ask green, for send and Stop alike",
-    /\[data-state="send"\]\[data-mode="plan"\],\s*\.ws-agent-session__action\[data-state="stop"\]\[data-mode="plan"\]\s*\{[^}]*background:\s*var\(--cursor-yellow\)/.test(css) &&
-      /\[data-state="send"\]\[data-mode="ask"\],\s*\.ws-agent-session__action\[data-state="stop"\]\[data-mode="ask"\]\s*\{[^}]*background:\s*var\(--cursor-green\)/.test(css) &&
-      token("--cursor-yellow") === "#F1B467" &&
-      token("--cursor-green") === "#3FA266",
+    "Plan fills amber and Ask green, for send and Stop alike",
+    /\[data-state="send"\]\[data-mode="plan"\],\s*\.ws-agent-session__action\[data-state="stop"\]\[data-mode="plan"\]\s*\{[^}]*background:\s*var\(--rv-accent\)/.test(css) &&
+      /\[data-state="send"\]\[data-mode="ask"\],\s*\.ws-agent-session__action\[data-state="stop"\]\[data-mode="ask"\]\s*\{[^}]*background:\s*var\(--rv-green\)/.test(css),
   );
   check(
-    "Debug and Multitask fill the base color at 80%",
-    /\[data-mode="debug"\][^{]*\[data-mode="multitask"\][^{]*\{[^}]*color-mix\(in srgb, var\(--cursor-base\) 80%, transparent\)/.test(css),
+    "Debug and Multitask fill --rv-text at 80%",
+    /\[data-mode="debug"\][^{]*\[data-mode="multitask"\][^{]*\{[^}]*color-mix\(in srgb, var\(--rv-text\) 80%, transparent\)/.test(css),
   );
   check(
     "a disabled button keeps its fill at opacity 0.3",

@@ -355,15 +355,15 @@ function panelValue(selector, property) {
     declares((selector) => selector.endsWith(".ws-fold-marker[data-state=folded]"), "opacity", "1"),
   );
 
-  // The look, as the theme declares it.
+  // The look, as the theme declares it (Amber & Steel via @runvil/look).
   check("text is 14px", declares(endsWith(".cm-scroller"), "font-size", "14px"));
   check("lines are 19px tall", declares(endsWith(".cm-scroller"), "line-height", "19px"));
-  check("the gutter is #181818", declares(endsWith(".cm-gutters"), "background-color", "#181818"));
+  check("the gutter uses --rv-bg", declares(endsWith(".cm-gutters"), "background-color", resolve("var(--rv-bg)")));
   check("the gutter has no right border", declares(endsWith(".cm-gutters"), "border-right", "none"));
-  check("line numbers are #F0F0F05C", declares(endsWith(".cm-gutters"), "color", "#f0f0f05c"));
+  check("line numbers use --rv-dim", declares(endsWith(".cm-gutters"), "color", resolve("var(--rv-dim)")));
   check(
-    "the active line number is #F0F0F0",
-    declares(endsWith(".cm-activeLineGutter"), "color", "#f0f0f0"),
+    "the active line number uses --rv-text",
+    declares(endsWith(".cm-activeLineGutter"), "color", resolve("var(--rv-text)")),
   );
   check(
     "the active line's gutter takes no tint",
@@ -373,25 +373,25 @@ function panelValue(selector, property) {
   check("the glyph lane is 19px", declares(endsWith(".cm-glyphMargin"), "min-width", "19px"));
   check("the fold lane is 26px", declares(endsWith(".cm-foldGutter"), "min-width", "26px"));
   check("the content has no padding", declares(endsWith(".cm-content"), "padding", "0"));
-  check("the current line is #262626", declares(endsWith(".cm-activeLine"), "background-color", "#262626"));
+  check("the current line uses --rv-raised", declares(endsWith(".cm-activeLine"), "background-color", resolve("var(--rv-raised)")));
   check(
     "the current line wash is hidden while a selection exists",
     declares((selector) => selector.includes("ws-has-selection") && selector.endsWith(".cm-activeLine"), "background-color", "transparent"),
   );
   check(
-    "a focused selection is #40404099 over the long selection-layer selector",
+    "a focused selection uses --rv-selected over the long selection-layer selector",
     declares(
       (selector) => selector.endsWith(".cm-selectionLayer .cm-selectionBackground") && selector.includes(".cm-focused"),
       "background",
-      "#40404099",
+      resolve("var(--rv-selected)"),
     ),
   );
   check(
-    "an unfocused selection is #40404077 over the long selection-layer selector",
+    "an unfocused selection uses --editor-selection-inactive over the long selection-layer selector",
     declares(
       (selector) => selector.endsWith(".cm-selectionLayer .cm-selectionBackground") && !selector.includes(".cm-focused"),
       "background",
-      "#40404077",
+      resolve("var(--editor-selection-inactive)"),
     ),
   );
   check(
@@ -399,69 +399,69 @@ function panelValue(selector, property) {
     declares((selector) => selector.endsWith(".cm-selectionBackground"), "border-radius", "3px"),
   );
   check("the cursor is a 2px bar", declares(endsWith(".cm-cursor"), "border-left-width", "2px"));
-  check("the cursor is #F0F0F0", declares(endsWith(".cm-cursor"), "border-left-color", "#f0f0f0"));
+  check("the cursor uses --rv-accent", declares(endsWith(".cm-cursor"), "border-left-color", resolve("var(--rv-accent)")));
   check("the cursor sits 1px left", declares(endsWith(".cm-cursor"), "margin-left", "-1px"));
   check("the editor draws no focus outline", declares(endsWith(".cm-focused"), "outline", "none"));
-  check("find matches are #88C0D044", declares(endsWith(".cm-searchMatch"), "background-color", "#88c0d044"));
+  check("find matches use --rv-accent-soft", declares(endsWith(".cm-searchMatch"), "background-color", resolve("var(--rv-accent-soft)")));
   check(
-    "the current find match is #88C0D066",
-    declares((selector) => selector.endsWith(".cm-searchMatch-selected"), "background-color", "#88c0d066"),
+    "the current find match uses --editor-find-match-current",
+    declares((selector) => selector.endsWith(".cm-searchMatch-selected"), "background-color", resolve("var(--editor-find-match-current)")),
   );
   check("find matches have no outline", declares(endsWith(".cm-searchMatch"), "outline", "none"));
   check(
-    "the word under the cursor is #F0F0F01E",
-    declares(endsWith(".cm-selectionMatch-main"), "background-color", "#f0f0f01e"),
+    "the word under the cursor uses --rv-hover",
+    declares(endsWith(".cm-selectionMatch-main"), "background-color", resolve("var(--rv-hover)")),
   );
   check(
-    "other occurrences of a selection are #404040CC",
-    declares(endsWith(".cm-selectionMatch"), "background-color", "#404040cc"),
+    "other occurrences of a selection use --rv-selected",
+    declares(endsWith(".cm-selectionMatch"), "background-color", resolve("var(--rv-selected)")),
   );
   check(
-    "a bracket match is a #F0F0F01E box with a transparent 1px border",
-    declares(endsWith(".cm-matchingBracket"), "background-color", "#f0f0f01e") &&
+    "a bracket match is a --rv-accent-soft box with a transparent 1px border",
+    declares(endsWith(".cm-matchingBracket"), "background-color", resolve("var(--rv-accent-soft)")) &&
       declares(endsWith(".cm-matchingBracket"), "border", "1px solid transparent"),
   );
   check(
     "a bracket match shows with the editor unfocused",
-    declares((selector) => selector.endsWith(".cm-matchingBracket") && !selector.includes(".cm-focused"), "background-color", "#f0f0f01e"),
+    declares((selector) => selector.endsWith(".cm-matchingBracket") && !selector.includes(".cm-focused"), "background-color", resolve("var(--rv-accent-soft)")),
   );
-  check("fold chevrons are #C5C5C5", declares((selector) => selector.includes("cm-foldGutter"), "color", "#c5c5c5"));
+  check("fold chevrons use --rv-sub", declares((selector) => selector.includes("cm-foldGutter"), "color", resolve("var(--rv-sub)")));
   check(
     "fold chevrons fade in over 0.5s",
     declares((selector) => selector.includes("cm-foldGutter"), "transition", "opacity 0.5s"),
   );
-  check("the folded placeholder is #808080", declares(endsWith(".cm-foldPlaceholder"), "color", "#808080"));
+  check("the folded placeholder uses --rv-dim", declares(endsWith(".cm-foldPlaceholder"), "color", resolve("var(--rv-dim)")));
   check(
-    "whitespace dots are drawn in #505050B3",
+    "whitespace dots are drawn in --rv-edge",
     rulesOf(injectedCss()).some(
       (rule) =>
         rule.selectors.some(endsWith(".cm-highlightSpace")) &&
-        resolve(declaration(rule.body, "background-image"))?.includes("#505050b3"),
+        resolve(declaration(rule.body, "background-image"))?.includes(resolve("var(--rv-edge)")),
     ),
   );
 
-  // Every syntax token reads Cursor Dark's tokenColors through an --editor-token-* value.
+  // Every syntax token reads Amber & Steel through an --editor-token-* value.
   const TOKENS = {
-    keyword: "#82d2ce",
-    operator: "#d6d6dd",
-    punctuation: "#d6d6dd",
-    string: "#e394dc",
-    number: "#ebc88d",
-    constant: "#f0f0f0",
-    comment: "#f0f0f099",
-    type: "#efb080",
-    function: "#efb080",
-    variable: "#87c3ff",
-    "constant-variable": "#aaa0fa",
-    property: "#aaa0fa",
-    attribute: "#aaa0fa",
-    tag: "#87c3ff",
-    "tag-punctuation": "#a4a4a4",
-    heading: "#88c0d0",
-    link: "#82d2ce",
-    strong: "#f8c762",
-    emphasis: "#82d2ce",
-    invalid: "#d6d6dd",
+    keyword: resolve("var(--rv-syntax-1)"),
+    operator: resolve("var(--rv-sub)"),
+    punctuation: resolve("var(--rv-sub)"),
+    string: resolve("var(--rv-syntax-3)"),
+    number: resolve("var(--rv-syntax-4)"),
+    constant: resolve("var(--rv-syntax-5)"),
+    comment: resolve("var(--rv-dim)"),
+    type: resolve("var(--rv-syntax-2)"),
+    function: resolve("var(--rv-syntax-2)"),
+    variable: resolve("var(--rv-text)"),
+    "constant-variable": resolve("var(--rv-syntax-5)"),
+    property: resolve("var(--rv-syntax-2)"),
+    attribute: resolve("var(--rv-syntax-2)"),
+    tag: resolve("var(--rv-syntax-4)"),
+    "tag-punctuation": resolve("var(--rv-dim)"),
+    heading: resolve("var(--rv-accent)"),
+    link: resolve("var(--rv-accent)"),
+    strong: resolve("var(--rv-accent-strong)"),
+    emphasis: resolve("var(--rv-syntax-2)"),
+    invalid: resolve("var(--rv-red)"),
   };
   const css = injectedCss();
   for (const [name, value] of Object.entries(TOKENS)) {
@@ -506,8 +506,8 @@ function panelValue(selector, property) {
   check("the vertical scrollbar is 14px", panelValue(bar, "width") === "14px");
   check("the horizontal scrollbar is 12px", panelValue(bar, "height") === "12px");
   check("scrollbar thumbs are square", panelValue(`${bar}-thumb`, "border-radius") === "0");
-  check("the scrollbar thumb is #F0F0F011", panelValue(`${bar}-thumb`, "background-color") === "#f0f0f011");
-  check("a hovered thumb is #F0F0F01E", panelValue(`${bar}-thumb:hover`, "background-color") === "#f0f0f01e");
+  check("the scrollbar thumb uses --rv-line", panelValue(`${bar}-thumb`, "background-color") === resolve("var(--rv-line)"));
+  check("a hovered thumb uses --rv-edge", panelValue(`${bar}-thumb:hover`, "background-color") === resolve("var(--rv-edge)"));
   check("the find widget floats", panelValue(".ws-find-widget", "position") === "absolute");
   check("the find widget is 419px wide", panelValue(".ws-find-widget", "inline-size") === "419px");
   check("the find widget sits 28px from the right", panelValue(".ws-find-widget", "inset-inline-end") === "28px");
