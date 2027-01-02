@@ -16,10 +16,10 @@
   font: inherit;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  color: var(--cursor-text-primary);
+  color: var(--rv-text);
   background: transparent;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--rv-radius-xs);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -60,23 +60,23 @@
 
 /* The mode tints: a 24% fill and text of the same color. */
 .ws-mode-chip[data-mode="plan"] {
-  color: var(--cursor-yellow);
-  background: color-mix(in srgb, var(--cursor-yellow) 24%, transparent);
+  color: var(--rv-accent);
+  background: color-mix(in srgb, var(--rv-accent) 24%, transparent);
 }
 
 .ws-mode-chip[data-mode="ask"] {
-  color: var(--cursor-green);
-  background: color-mix(in srgb, var(--cursor-green) 24%, transparent);
+  color: var(--rv-green);
+  background: color-mix(in srgb, var(--rv-green) 24%, transparent);
 }
 
 .ws-mode-chip[data-mode="debug"] {
-  color: var(--cursor-red);
-  background: color-mix(in srgb, var(--cursor-red) 24%, transparent);
+  color: var(--rv-red);
+  background: color-mix(in srgb, var(--rv-red) 24%, transparent);
 }
 
 .ws-mode-chip[data-mode="multitask"] {
-  color: var(--cursor-multitask);
-  background: color-mix(in srgb, var(--cursor-multitask) 24%, transparent);
+  color: var(--rv-syntax-5);
+  background: color-mix(in srgb, var(--rv-syntax-5) 24%, transparent);
 }
 
 /* Below 300px of composer the label gives way to the icon and chevron. */

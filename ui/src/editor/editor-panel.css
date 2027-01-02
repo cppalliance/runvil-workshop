@@ -30,9 +30,9 @@
   margin: 0;
   padding: var(--space-1-5) var(--space-3);
   font-size: var(--font-size-sm);
-  color: var(--danger-text);
-  background: var(--bg-raised);
-  border-bottom: var(--ws-border-width) solid var(--border);
+  color: var(--rv-red);
+  background: var(--rv-deep);
+  border-bottom: var(--ws-border-width) solid var(--rv-line);
 }
 
 /* Scrollbars: 14px vertical and 12px horizontal, square, in the editor's
@@ -78,12 +78,12 @@
   align-items: flex-start;
   background: var(--editor-widget-bg);
   color: var(--editor-fg);
-  font-family: var(--font-prose);
+  font-family: var(--rv-font-sans);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
-  box-shadow: var(--shadow-popup);
-  border-end-start-radius: var(--radius);
-  border-end-end-radius: var(--radius);
+  box-shadow: var(--rv-shadow-overlay);
+  border-end-start-radius: var(--rv-radius-sm);
+  border-end-end-radius: var(--rv-radius-sm);
   pointer-events: auto;
 }
 
@@ -111,13 +111,13 @@
   display: flex;
   align-items: center;
   block-size: var(--editor-find-field-height);
-  background: var(--bg-input);
-  border: var(--ws-border-width) solid var(--border);
+  background: var(--rv-deep);
+  border: var(--ws-border-width) solid var(--rv-line);
   border-radius: var(--radius-xs);
 }
 
 .ws-find-field:focus-within {
-  border-color: var(--cursor-stroke-primary);
+  border-color: var(--rv-edge);
 }
 
 .ws-find-input {
@@ -132,7 +132,7 @@
 }
 
 .ws-find-input::placeholder {
-  color: var(--input-placeholder);
+  color: var(--rv-dim);
 }
 
 .ws-find-options {
@@ -146,7 +146,7 @@
   flex: none;
   text-align: center;
   font-size: var(--font-size-sm);
-  color: var(--text-muted);
+  color: var(--rv-sub);
   white-space: nowrap;
 }
 
@@ -160,16 +160,16 @@
   padding-inline: var(--ws-size-2);
   background: transparent;
   border: var(--ws-border-width) solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
+  border-radius: var(--rv-radius-xs);
+  color: var(--rv-sub);
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
 .ws-find-button:hover {
-  background: var(--cursor-toolbar-hover);
-  color: var(--text);
+  background: var(--rv-hover);
+  color: var(--rv-text);
 }
 
 .ws-find-button:focus-visible {
@@ -179,8 +179,8 @@
 
 .ws-find-option[aria-pressed="true"] {
   background: var(--editor-find-match);
-  border-color: var(--cursor-cyan);
-  color: var(--text);
+  border-color: var(--rv-syntax-2);
+  color: var(--rv-text);
 }
 
 /* The replace toggle: a chevron that turns down while the replace row is shown. */

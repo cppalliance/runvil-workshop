@@ -145,7 +145,7 @@
      the right */
   --ws-workbench-input-height: var(--ws-size-26);
   --ws-workbench-input-radius: var(--ws-size-2);
-  --ws-workbench-input-border: var(--ws-border-width) solid var(--border);
+  --ws-workbench-input-border: var(--ws-border-width) solid var(--rv-line);
   --ws-workbench-select-padding: var(--ws-size-2) var(--ws-size-23) var(--ws-size-2) var(--ws-size-8);
   --ws-workbench-select-caret-size: var(--ws-size-16);
   --ws-workbench-select-caret-inset: var(--ws-size-6);
@@ -165,11 +165,11 @@
 
   /* STT mic recording ring and bloom */
   --ws-stt-mic-shadow:
-    0 0 0 var(--ws-size-1) var(--danger),
-    0 0 var(--ws-size-6) color-mix(in oklab, var(--danger) 55%, transparent);
+    0 0 0 var(--ws-size-1) var(--rv-red),
+    0 0 var(--ws-size-6) color-mix(in oklab, var(--rv-red) 55%, transparent);
   --ws-stt-mic-shadow-recording:
-    0 0 0 var(--ws-size-1) var(--danger),
-    0 0 var(--ws-size-8) color-mix(in oklab, var(--danger) 70%, transparent);
+    0 0 0 var(--ws-size-1) var(--rv-red),
+    0 0 var(--ws-size-8) color-mix(in oklab, var(--rv-red) 70%, transparent);
 }
 
 * {
@@ -224,9 +224,9 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-prose);
+  background: var(--rv-bg);
+  color: var(--rv-text);
+  font-family: var(--rv-font-sans);
   font-size: 13px;
   line-height: 1.55;
 }

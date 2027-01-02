@@ -56,7 +56,7 @@
   inline-size: var(--ws-collapsible-chevron-size);
   block-size: var(--ws-collapsible-chevron-size);
   margin-inline-start: var(--ws-collapsible-chevron-gap);
-  color: var(--cursor-icon-tertiary);
+  color: var(--rv-dim);
   opacity: 0;
   transition:
     opacity var(--duration-fast),
@@ -76,7 +76,7 @@
 .ws-collapsible__header:hover > .ws-collapsible__chevron,
 .ws-collapsible[data-open="true"] > .ws-collapsible__header > .ws-collapsible__chevron {
   opacity: 1;
-  color: var(--cursor-icon-secondary);
+  color: var(--rv-sub);
 }
 
 .ws-collapsible[data-open="true"] > .ws-collapsible__header > .ws-collapsible__chevron {

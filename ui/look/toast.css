@@ -26,13 +26,13 @@
 		margin: var(--toast-margin);
 		padding: var(--space-2);
 		border: none;
-		border-radius: var(--radius);
-		background: var(--cursor-bg-elevated);
-		box-shadow: var(--cursor-box-shadow-base);
+		border-radius: var(--rv-radius-sm);
+		background: var(--rv-surface);
+		box-shadow: var(--rv-shadow-panel);
 		backdrop-filter: blur(var(--toast-blur));
 		font-size: var(--font-size-sm);
 		line-height: var(--line-height-sm);
-		color: var(--text);
+		color: var(--rv-text);
 		animation: toast-slide-up var(--duration-slower) ease-out;
 	}
 
@@ -63,19 +63,19 @@
 	}
 
 	.toast-info .toast__icon {
-		color: var(--toast-icon-info);
+		color: var(--rv-accent);
 	}
 
 	.toast-success .toast__icon {
-		color: var(--toast-icon-success);
+		color: var(--rv-green);
 	}
 
 	.toast-warning .toast__icon {
-		color: var(--toast-icon-warning);
+		color: var(--rv-accent);
 	}
 
 	.toast-error .toast__icon {
-		color: var(--toast-icon-error);
+		color: var(--rv-red);
 	}
 
 	.toast__message {
@@ -97,7 +97,7 @@
 		height: 16px;
 		padding: 0;
 		border: none;
-		border-radius: var(--radius-sm);
+		border-radius: var(--rv-radius-xs);
 		background: transparent;
 		color: inherit;
 		opacity: 0;
@@ -111,7 +111,7 @@
 
 	.toast__close:hover {
 		opacity: 1;
-		background: var(--cursor-toolbar-hover);
+		background: var(--rv-hover);
 	}
 
 	.toast__close svg {

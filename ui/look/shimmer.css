@@ -24,11 +24,11 @@
 .ws-shimmer-text {
 	background-image: linear-gradient(
 		90deg,
-		var(--shimmer-base, color-mix(in srgb, var(--cursor-text-primary) 60%, transparent)) 0,
-		var(--shimmer-base, color-mix(in srgb, var(--cursor-text-primary) 60%, transparent)) 25%,
-		var(--shimmer-peak, var(--cursor-text-primary)) 60%,
-		var(--shimmer-base, color-mix(in srgb, var(--cursor-text-primary) 60%, transparent)) 75%,
-		var(--shimmer-base, color-mix(in srgb, var(--cursor-text-primary) 60%, transparent)) 100%
+		var(--shimmer-base, color-mix(in srgb, var(--rv-text) 60%, transparent)) 0,
+		var(--shimmer-base, color-mix(in srgb, var(--rv-text) 60%, transparent)) 25%,
+		var(--shimmer-peak, var(--rv-text)) 60%,
+		var(--shimmer-base, color-mix(in srgb, var(--rv-text) 60%, transparent)) 75%,
+		var(--shimmer-base, color-mix(in srgb, var(--rv-text) 60%, transparent)) 100%
 	);
 	background-size: 200% 100%;
 	background-clip: text;
@@ -39,23 +39,23 @@
 /* The transcript's tail status ("Planning next moves", "Reconnecting..."):
    secondary at 60% to secondary. */
 .ws-shimmer-text--status {
-	--shimmer-base: color-mix(in srgb, var(--cursor-text-secondary) 60%, transparent);
-	--shimmer-peak: var(--cursor-text-secondary);
+	--shimmer-base: color-mix(in srgb, var(--rv-sub) 60%, transparent);
+	--shimmer-peak: var(--rv-sub);
 	--shimmer-duration: 1s;
 }
 
 /* A thinking header: tertiary at 60% to secondary. */
 .ws-shimmer-text--thinking {
-	--shimmer-base: color-mix(in srgb, var(--cursor-text-tertiary) 60%, transparent);
-	--shimmer-peak: var(--cursor-text-secondary);
+	--shimmer-base: color-mix(in srgb, var(--rv-dim) 60%, transparent);
+	--shimmer-peak: var(--rv-sub);
 	--shimmer-duration: 1s;
 }
 
 /* A running tool's verb: secondary at 60% (tertiary inside the muted
    scope, where the tiers shift down) to the primary text at 60%. */
 .ws-shimmer-text--tool {
-	--shimmer-base: color-mix(in srgb, var(--cursor-text-secondary) 60%, transparent);
-	--shimmer-peak: color-mix(in srgb, var(--cursor-text-primary) 60%, transparent);
+	--shimmer-base: color-mix(in srgb, var(--rv-sub) 60%, transparent);
+	--shimmer-peak: color-mix(in srgb, var(--rv-text) 60%, transparent);
 	--shimmer-duration: 1s;
 }
 

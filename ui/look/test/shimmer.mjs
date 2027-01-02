@@ -157,11 +157,11 @@ check(
 );
 check(
   "the base defaults to the primary text at 60%",
-  (base["background-image"] ?? "").includes("var(--shimmer-base, color-mix(in srgb, var(--cursor-text-primary) 60%, transparent))"),
+  (base["background-image"] ?? "").includes("var(--shimmer-base, color-mix(in srgb, var(--rv-text) 60%, transparent))"),
 );
 check(
   "the peak defaults to the primary text",
-  (base["background-image"] ?? "").includes("var(--shimmer-peak, var(--cursor-text-primary))"),
+  (base["background-image"] ?? "").includes("var(--shimmer-peak, var(--rv-text))"),
 );
 check(
   "the loop reads --shimmer-duration with a 2s default",
@@ -170,16 +170,16 @@ check(
 
 const tones = {
   status: {
-    base: "color-mix(in srgb, var(--cursor-text-secondary) 60%, transparent)",
-    peak: "var(--cursor-text-secondary)",
+    base: "color-mix(in srgb, var(--rv-sub) 60%, transparent)",
+    peak: "var(--rv-sub)",
   },
   thinking: {
-    base: "color-mix(in srgb, var(--cursor-text-tertiary) 60%, transparent)",
-    peak: "var(--cursor-text-secondary)",
+    base: "color-mix(in srgb, var(--rv-dim) 60%, transparent)",
+    peak: "var(--rv-sub)",
   },
   tool: {
-    base: "color-mix(in srgb, var(--cursor-text-secondary) 60%, transparent)",
-    peak: "color-mix(in srgb, var(--cursor-text-primary) 60%, transparent)",
+    base: "color-mix(in srgb, var(--rv-sub) 60%, transparent)",
+    peak: "color-mix(in srgb, var(--rv-text) 60%, transparent)",
   },
 };
 for (const [tone, expected] of Object.entries(tones)) {

@@ -1,7 +1,5 @@
-// Stylesheet contract for the @workshop/look Amber & Steel token bridge:
-// resolves every var() reference across @runvil/look/src/tokens.css and
-// ui/look/tokens.css so no token is dangling and the dark/light palettes
-// match the shared Amber & Steel design system.
+// Stylesheet contract for @workshop/look referencing @runvil/look's --rv-*
+// tokens directly with no alias bridge.
 // Run: node test/skin-css.mjs (from ui/look).
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -56,28 +54,27 @@ const lightTokens = {
   ...collectRootTokens(rvCss, ':root[data-theme="light"]'),
 };
 
-// Every var(--...) used in ui/look/tokens.css must resolve cleanly.
+// No bare --cursor-* -> --rv-* alias bridge declarations remain in ui/look/tokens.css.
 for (const [key, raw] of Object.entries(collectRootTokens(wsCss, ":root"))) {
+  check(`${key} is not a bare --cursor-* bridge alias`, !(key.startsWith("--cursor-") && /^var\(--rv-[a-z0-9-]+\)$/.test(raw)));
   const resolved = resolve(raw, darkTokens);
   check(`${key} resolves without missing variables`, !resolved.includes("UNRESOLVED("));
 }
 
-// Amber & Steel dark palette invariants.
-check("dark --bg is steel canvas #0e1013", resolve(darkTokens["--bg"], darkTokens).toLowerCase() === "#0e1013");
-check("dark --bg-elevated is #16181c", resolve(darkTokens["--bg-elevated"], darkTokens).toLowerCase() === "#16181c");
-check("dark --accent is amber #e4b570", resolve(darkTokens["--accent"], darkTokens).toLowerCase() === "#e4b570");
-check("dark --cursor-accent aliases amber #e4b570", resolve(darkTokens["--cursor-accent"], darkTokens).toLowerCase() === "#e4b570");
-check("dark --danger is brick red #df5b4e", resolve(darkTokens["--danger"], darkTokens).toLowerCase() === "#df5b4e");
-check("dark --color-green is #66ca8b", resolve(darkTokens["--color-green"], darkTokens).toLowerCase() === "#66ca8b");
-check("dark --led-green is #57df52", resolve(darkTokens["--led-green"], darkTokens).toLowerCase() === "#57df52");
-check("dark --text is warm off-white #f2efe9", resolve(darkTokens["--text"], darkTokens).toLowerCase() === "#f2efe9");
+// Amber & Steel invariants from @runvil/look.
+check("dark --rv-bg is #0e1013", resolve(darkTokens["--rv-bg"], darkTokens).toLowerCase() === "#0e1013");
+check("dark --rv-surface is #16181c", resolve(darkTokens["--rv-surface"], darkTokens).toLowerCase() === "#16181c");
+check("dark --rv-accent is #e4b570", resolve(darkTokens["--rv-accent"], darkTokens).toLowerCase() === "#e4b570");
+check("dark --rv-red is #df5b4e", resolve(darkTokens["--rv-red"], darkTokens).toLowerCase() === "#df5b4e");
+check("dark --rv-green is #66ca8b", resolve(darkTokens["--rv-green"], darkTokens).toLowerCase() === "#66ca8b");
+check("dark --rv-led is #57df52", resolve(darkTokens["--rv-led"], darkTokens).toLowerCase() === "#57df52");
+check("dark --rv-text is #f2efe9", resolve(darkTokens["--rv-text"], darkTokens).toLowerCase() === "#f2efe9");
 check("dark --focus-outline uses amber", resolve(darkTokens["--focus-outline"], darkTokens).toLowerCase().includes("#e4b570"));
 
-// Amber & Steel light palette invariants.
-check("light --bg is warm paper #f5f3ee", resolve(lightTokens["--bg"], lightTokens).toLowerCase() === "#f5f3ee");
-check("light --accent is luminous amber #c97810", resolve(lightTokens["--accent"], lightTokens).toLowerCase() === "#c97810");
-check("light --danger is brick red #c9382a", resolve(lightTokens["--danger"], lightTokens).toLowerCase() === "#c9382a");
-check("light --color-green is emerald #18864a", resolve(lightTokens["--color-green"], lightTokens).toLowerCase() === "#18864a");
+check("light --rv-bg is #f5f3ee", resolve(lightTokens["--rv-bg"], lightTokens).toLowerCase() === "#f5f3ee");
+check("light --rv-accent is #c97810", resolve(lightTokens["--rv-accent"], lightTokens).toLowerCase() === "#c97810");
+check("light --rv-red is #c9382a", resolve(lightTokens["--rv-red"], lightTokens).toLowerCase() === "#c9382a");
+check("light --rv-green is #18864a", resolve(lightTokens["--rv-green"], lightTokens).toLowerCase() === "#18864a");
 
 if (failures.length > 0) {
   console.error(`skin-css: ${failures.length} failure(s)`);

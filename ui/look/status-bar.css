@@ -20,12 +20,12 @@
 		min-height: var(--status-bar-height);
 		display: flex;
 		align-items: center;
-		background: var(--status-bar-bg);
-		box-shadow: inset 0 1px 0 0 var(--border);
+		background: var(--rv-deep);
+		box-shadow: inset 0 1px 0 0 var(--rv-line);
 		font-size: 12px;
 		line-height: 22px;
 		font-variant-numeric: tabular-nums;
-		color: var(--status-bar-text);
+		color: var(--rv-sub);
 		user-select: none;
 		transition: background-color 0.15s ease-out;
 	}
@@ -52,7 +52,7 @@
 	}
 
 	.status-bar__text--error {
-		color: var(--status-bar-text-error);
+		color: var(--rv-red);
 	}
 
 	/* The consumer-controls region between the text and the slot. */
@@ -109,14 +109,14 @@
 		height: var(--progress-height);
 		border-radius: calc(var(--progress-height) / 2);
 		overflow: hidden;
-		background-color: var(--progress-track);
+		background-color: var(--rv-line);
 		background-image: repeating-linear-gradient(
 			-45deg,
-			var(--progress-fill) 0 12.5%,
+			var(--rv-accent) 0 12.5%,
 			transparent 12.5% 25%
 		);
 		background-size: calc(2 * var(--barberpole-period)) calc(2 * var(--barberpole-period));
-		box-shadow: 0 0 var(--progress-glow) var(--progress-fill);
+		box-shadow: 0 0 var(--progress-glow) var(--rv-accent);
 		animation: status-bar-barberpole 0.8s linear infinite;
 	}
 
@@ -147,7 +147,7 @@
 		width: var(--led-size);
 		height: var(--led-size);
 		border-radius: 50%;
-		background: var(--led-off);
+		background: var(--rv-line);
 		box-shadow:
 			inset 0 1px 1px var(--led-lens-highlight),
 			inset 0 -1px 2px var(--led-lens-shadow);
@@ -165,29 +165,29 @@
 	}
 
 	.status-bar__led--green {
-		background: radial-gradient(circle, var(--led-core) 0%, var(--led-green) 60%);
+		background: radial-gradient(circle, var(--rv-text) 0%, var(--rv-led) 60%);
 		box-shadow:
-			0 0 calc(var(--led-glow-radius) / 2) var(--led-green),
-			0 0 var(--led-glow-radius) var(--led-green),
-			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--led-green) 55%, transparent);
+			0 0 calc(var(--led-glow-radius) / 2) var(--rv-led),
+			0 0 var(--led-glow-radius) var(--rv-led),
+			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--rv-led) 55%, transparent);
 	}
 
 	.status-bar__led--amber {
-		background: radial-gradient(circle, var(--led-core) 0%, var(--led-amber) 60%);
+		background: radial-gradient(circle, var(--rv-text) 0%, var(--rv-accent) 60%);
 		box-shadow:
-			0 0 calc(var(--led-glow-radius) / 2) var(--led-amber),
-			0 0 var(--led-glow-radius) var(--led-amber),
-			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--led-amber) 55%, transparent);
+			0 0 calc(var(--led-glow-radius) / 2) var(--rv-accent),
+			0 0 var(--led-glow-radius) var(--rv-accent),
+			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--rv-accent) 55%, transparent);
 	}
 
 	/* The red lit treatment (the workshop's recording LED). Idle is the
 	   shared unlit lens of the base rule. */
 	.status-bar__led--red {
-		background: radial-gradient(circle, var(--led-core) 0%, var(--led-red) 60%);
+		background: radial-gradient(circle, var(--rv-text) 0%, var(--rv-red) 60%);
 		box-shadow:
-			0 0 calc(var(--led-glow-radius) / 2) var(--led-red),
-			0 0 var(--led-glow-radius) var(--led-red),
-			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--led-red) 55%, transparent);
+			0 0 calc(var(--led-glow-radius) / 2) var(--rv-red),
+			0 0 var(--led-glow-radius) var(--rv-red),
+			0 0 calc(var(--led-glow-radius) * 2) color-mix(in oklab, var(--rv-red) 55%, transparent);
 	}
 
 	/* A non-LED item standing among the LEDs: a bare button the owner
@@ -208,11 +208,11 @@
 	}
 
 	.status-bar__item:hover {
-		background: var(--bg-hover);
+		background: var(--rv-hover);
 	}
 
 	.status-bar__item:active {
-		background: var(--cursor-bg-active);
+		background: var(--rv-selected);
 	}
 
 	/* The level meter: a row of rounded bars centered on one line. Each
@@ -230,10 +230,10 @@
 			var(--meter-bar-width) + var(--level, 0) * (var(--meter-height) - var(--meter-bar-width))
 		);
 		border-radius: calc(var(--meter-bar-width) / 2);
-		background: var(--meter-live);
+		background: var(--rv-led);
 	}
 
 	.status-bar__meter--idle .status-bar__meter-bar {
-		background: var(--meter-idle);
+		background: var(--rv-dim);
 	}
 }

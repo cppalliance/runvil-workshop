@@ -9,7 +9,7 @@
   line-height: var(--line-height-lg);
   letter-spacing: normal;
   font-weight: normal;
-  color: var(--cursor-text-primary);
+  color: var(--rv-text);
   overflow-wrap: break-word;
 
   /* The slots Shiki's CSS-variables theme reads (markdown-render.ts), filled
@@ -19,25 +19,25 @@
      as a keyword, an attribute as a parameter, a property as the
      foreground). The foreground and comment come from the Cursor Dark
      editor theme: #F0F0F0, and #F0F0F099 in italics. */
-  --shiki-foreground: var(--syntax-fg);
-  --shiki-background: var(--syntax-bg);
-  --shiki-token-comment: var(--syntax-comment);
-  --shiki-token-string: var(--syntax-string);
-  --shiki-token-string-expression: var(--syntax-string-expression);
-  --shiki-token-constant: var(--syntax-constant);
-  --shiki-token-keyword: var(--syntax-keyword);
-  --shiki-token-variable: var(--syntax-fg);
-  --shiki-token-language-variable: var(--syntax-keyword);
-  --shiki-token-parameter: var(--syntax-parameter);
-  --shiki-token-constant-variable: var(--syntax-constant);
-  --shiki-token-property: var(--syntax-fg);
-  --shiki-token-function: var(--syntax-function);
-  --shiki-token-type: var(--syntax-constant);
-  --shiki-token-class: var(--syntax-constant);
-  --shiki-token-tag: var(--syntax-keyword);
-  --shiki-token-attribute: var(--syntax-parameter);
-  --shiki-token-punctuation: var(--syntax-punctuation);
-  --shiki-token-link: var(--syntax-link);
+  --shiki-foreground: var(--rv-text);
+  --shiki-background: var(--rv-deep);
+  --shiki-token-comment: var(--rv-dim);
+  --shiki-token-string: var(--rv-syntax-3);
+  --shiki-token-string-expression: var(--rv-syntax-3);
+  --shiki-token-constant: var(--rv-syntax-5);
+  --shiki-token-keyword: var(--rv-syntax-1);
+  --shiki-token-variable: var(--rv-text);
+  --shiki-token-language-variable: var(--rv-syntax-1);
+  --shiki-token-parameter: var(--rv-sub);
+  --shiki-token-constant-variable: var(--rv-syntax-5);
+  --shiki-token-property: var(--rv-text);
+  --shiki-token-function: var(--rv-syntax-2);
+  --shiki-token-type: var(--rv-syntax-5);
+  --shiki-token-class: var(--rv-syntax-5);
+  --shiki-token-tag: var(--rv-syntax-1);
+  --shiki-token-attribute: var(--rv-sub);
+  --shiki-token-punctuation: var(--rv-sub);
+  --shiki-token-link: var(--rv-accent);
 }
 
 .ws-markdown-content > :first-child {
@@ -110,18 +110,18 @@
 
 .ws-markdown-content h5 {
   font-size: 0.866em;
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
 }
 
 .ws-markdown-content h6 {
   font-size: 0.8em;
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
 }
 
 /* Inline code: 0.9em mono on an 8% fill, no border; the pre rule below
    undoes the pill inside fenced blocks. */
 .ws-markdown-content code {
-  font-family: var(--code-font);
+  font-family: var(--rv-font-mono);
   font-size: 0.9em;
   background: var(--cursor-bg-tertiary);
   border: none;
@@ -140,9 +140,9 @@
 .ws-markdown-content pre {
   margin: 0;
   padding: var(--space-1-5) var(--space-2-5);
-  background: var(--syntax-bg);
-  border: var(--ws-border-width) solid var(--cursor-stroke-secondary);
-  border-radius: var(--radius-xl);
+  background: var(--rv-deep);
+  border: var(--ws-border-width) solid var(--rv-edge);
+  border-radius: var(--rv-radius-lg);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   overflow-x: auto;
@@ -163,10 +163,10 @@
   inset-block-start: var(--space-1);
   inset-inline-end: var(--space-1);
   padding: var(--ws-size-2) var(--space-1-5);
-  border: var(--ws-border-width) solid var(--cursor-stroke-secondary);
-  border-radius: var(--radius-sm);
-  background: var(--syntax-bg);
-  color: var(--cursor-text-secondary);
+  border: var(--ws-border-width) solid var(--rv-edge);
+  border-radius: var(--rv-radius-xs);
+  background: var(--rv-deep);
+  color: var(--rv-sub);
   font: inherit;
   font-size: var(--font-size-xs);
   line-height: var(--line-height-xs);
@@ -181,7 +181,7 @@
 }
 
 .ws-code-block__copy:hover {
-  color: var(--cursor-text-primary);
+  color: var(--rv-text);
 }
 
 .ws-code-block__copy:focus-visible {
@@ -191,21 +191,21 @@
 
 .ws-code-block__copy--copied,
 .ws-code-block__copy--copied:hover {
-  color: var(--cursor-green);
+  color: var(--rv-green);
 }
 
 /* Links: the link color at weight 500, never underlined; hovering adds a
    24% blue fill with a 4px radius. */
 .ws-markdown-content a {
-  color: var(--cursor-text-link);
+  color: var(--rv-accent);
   font-weight: var(--font-weight-medium);
   text-decoration: none;
 }
 
 .ws-markdown-content a:hover {
   padding: var(--ws-size-2);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--cursor-blue) 24%, transparent);
+  border-radius: var(--rv-radius-xs);
+  background: color-mix(in srgb, var(--rv-syntax-2) 24%, transparent);
 }
 
 .ws-markdown-content a:focus-visible {
@@ -234,9 +234,9 @@
   margin-block: var(--space-4);
   margin-inline: 0;
   padding-inline-start: var(--space-4);
-  border-inline-start: var(--ws-markdown-quote-bar-width) solid var(--cursor-stroke-secondary);
+  border-inline-start: var(--ws-markdown-quote-bar-width) solid var(--rv-edge);
   border-radius: var(--ws-markdown-quote-bar-width);
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
 }
 
 /* A table is a 12px-radius card with 6px 10px cells. */
@@ -244,15 +244,15 @@
   margin-block: var(--space-4);
   border-collapse: separate;
   border-spacing: 0;
-  border: var(--ws-border-width) solid var(--cursor-stroke-secondary);
-  border-radius: var(--radius-xl);
+  border: var(--ws-border-width) solid var(--rv-edge);
+  border-radius: var(--rv-radius-lg);
   overflow: hidden;
 }
 
 .ws-markdown-content th,
 .ws-markdown-content td {
   padding: var(--space-1-5) var(--space-2-5);
-  border-block-end: var(--ws-border-width) solid var(--cursor-stroke-tertiary);
+  border-block-end: var(--ws-border-width) solid var(--rv-line);
   text-align: start;
 }
 
@@ -274,7 +274,7 @@
 
 .ws-markdown-content hr {
   border: none;
-  border-block-start: var(--ws-border-width) solid var(--cursor-stroke-tertiary);
+  border-block-start: var(--ws-border-width) solid var(--rv-line);
   margin-block: var(--space-4);
 }
 

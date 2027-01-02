@@ -17,7 +17,7 @@
   font: inherit;
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
   background: transparent;
   border: none;
   border-radius: var(--model-trigger-radius);
@@ -73,7 +73,7 @@
   gap: var(--space-1) var(--space-2);
   margin-block-start: var(--space-1-5);
   padding-inline: var(--space-1);
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
 }
@@ -82,7 +82,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--cursor-text-link);
+  color: var(--rv-accent);
   font: inherit;
   cursor: pointer;
 }
@@ -97,6 +97,6 @@
 }
 
 .ws-model-setup button:disabled {
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
   cursor: default;
 }

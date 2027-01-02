@@ -16,9 +16,9 @@
   display: flex;
   align-items: stretch;
   height: var(--titlebar-height);
-  background: var(--titlebar-bg);
-  border-bottom: var(--ws-border-width) solid var(--titlebar-divider);
-  color: var(--titlebar-foreground);
+  background: var(--rv-deep);
+  border-bottom: var(--ws-border-width) solid var(--rv-line);
+  color: var(--rv-sub);
   font-size: var(--titlebar-font-size);
   line-height: 1;
   user-select: none;
@@ -31,7 +31,7 @@
 /* A blurred window dims the bar to its inactive text color
    (window-chrome.ts toggles the class from the window's blur and focus). */
 .ws-window-titlebar--inactive {
-  color: var(--titlebar-foreground-inactive);
+  color: var(--rv-dim);
 }
 
 /* The program icon is decorative and noninteractive: 16px, centered in a
@@ -93,24 +93,24 @@
   width: var(--titlebar-tool-size);
   height: var(--titlebar-tool-size);
   padding: 0;
-  color: var(--titlebar-glyph);
+  color: var(--rv-sub);
   background: none;
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--rv-radius-sm);
   cursor: pointer;
   user-select: none;
 }
 
 .ws-window-titlebar__tool:hover {
-  color: var(--cursor-icon-primary);
-  background: var(--cursor-toolbar-hover);
+  color: var(--rv-text);
+  background: var(--rv-hover);
 }
 
 /* Focus takes the hover state, like the window controls: no ring. */
 .ws-window-titlebar__tool:focus-visible {
   outline: none;
-  color: var(--cursor-icon-primary);
-  background: var(--cursor-toolbar-hover);
+  color: var(--rv-text);
+  background: var(--rv-hover);
 }
 
 /* Browser mode hides the cluster via the hidden attribute; the flex
@@ -128,24 +128,24 @@
   padding: 0;
   background: none;
   border: none;
-  color: var(--titlebar-glyph);
+  color: var(--rv-sub);
   cursor: pointer;
   user-select: none;
 }
 
 .ws-window-titlebar__control:focus-visible {
   outline: none;
-  background: var(--titlebar-control-hover);
+  background: var(--rv-hover);
 }
 
 .ws-window-titlebar__control--minimize:hover,
 .ws-window-titlebar__control--maximize:hover {
-  background: var(--titlebar-control-hover);
+  background: var(--rv-hover);
 }
 
 .ws-window-titlebar__control--close:hover {
-  background: var(--titlebar-close-hover);
-  color: var(--titlebar-close-glyph-hover);
+  background: var(--rv-red-fill);
+  color: var(--rv-red-ink);
 }
 
 /* The maximize control swaps its two SVG glyphs via the hidden attribute;

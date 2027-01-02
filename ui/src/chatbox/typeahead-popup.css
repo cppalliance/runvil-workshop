@@ -15,7 +15,7 @@
   inline-size: var(--ws-typeahead-width);
   max-block-size: var(--ws-typeahead-max-height);
   letter-spacing: normal;
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 /* A no-match query hides the popup while the session stays alive. */
@@ -38,7 +38,7 @@
    long label truncates instead of the icon. */
 .ws-typeahead-popup__icon {
   flex: none;
-  color: var(--cursor-text-tertiary);
+  color: var(--rv-dim);
 }
 
 /* Shrinkable (flex-basis auto, min-inline-size 0) so the ellipsis is
@@ -76,7 +76,7 @@
 .ws-typeahead-popup__header {
   padding-block: var(--space-1);
   padding-inline: var(--space-1-5);
-  color: var(--cursor-text-tertiary);
+  color: var(--rv-dim);
   font-size: var(--font-size-xs);
   user-select: none;
 }
@@ -86,12 +86,12 @@
 .ws-typeahead-popup__loading {
   padding-block: var(--space-1);
   padding-inline: var(--space-1-5);
-  color: var(--cursor-text-tertiary);
+  color: var(--rv-dim);
   font-style: italic;
 }
 
 /* The keyboard highlight; the rows are not focusable (the editor keeps
    focus), so aria-selected on the option is the state of record. */
 .ws-typeahead-popup__item--selected {
-  background: var(--bg-hover);
+  background: var(--rv-hover);
 }

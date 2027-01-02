@@ -20,10 +20,10 @@
   box-sizing: border-box;
   inline-size: min(var(--ws-about-width), calc(100vw - 2 * var(--space-4)));
   padding: var(--space-4);
-  color: var(--cursor-text-primary);
-  background: var(--bg-elevated);
-  border: var(--ws-border-width) solid var(--cursor-stroke-secondary);
-  border-radius: var(--radius-xl);
+  color: var(--rv-text);
+  background: var(--rv-surface);
+  border: var(--ws-border-width) solid var(--rv-edge);
+  border-radius: var(--rv-radius-lg);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
 }
@@ -45,7 +45,7 @@
 }
 
 .ws-about-dialog__line {
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
 }
 
 /* Version and Date: a label, the value, and a copy button pushed to the right. */
@@ -59,7 +59,7 @@
 .ws-about-dialog__label {
   flex: none;
   inline-size: var(--ws-about-label-width);
-  color: var(--cursor-text-tertiary);
+  color: var(--rv-dim);
 }
 
 .ws-about-dialog__value {
@@ -79,16 +79,16 @@
   inline-size: var(--height-sm);
   block-size: var(--height-sm);
   padding: 0;
-  color: var(--cursor-icon-secondary);
+  color: var(--rv-sub);
   background: none;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--rv-radius-sm);
   cursor: pointer;
 }
 
 .ws-about-dialog__copy:hover {
-  color: var(--cursor-icon-primary);
-  background: var(--cursor-toolbar-hover);
+  color: var(--rv-text);
+  background: var(--rv-hover);
 }
 
 /* The action row: Copy version info (the primary button) sits last, at the right. */

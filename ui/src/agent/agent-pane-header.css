@@ -24,10 +24,10 @@
   inline-size: var(--height-sm);
   block-size: var(--height-sm);
   padding: 0;
-  color: var(--cursor-icon-tertiary);
+  color: var(--rv-dim);
   background: transparent;
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--rv-radius-sm);
   cursor: pointer;
 }
 
@@ -37,7 +37,7 @@
 }
 
 .ws-pane-header__button:hover {
-  background: var(--cursor-toolbar-hover);
+  background: var(--rv-hover);
 }
 
 .ws-pane-header__button:focus-visible {
@@ -58,8 +58,8 @@
 }
 
 .ws-chat-history > .menu-item--current {
-  background: var(--list-active-selection);
-  color: var(--list-active-selection-text);
+  background: var(--rv-selected);
+  color: var(--rv-text);
 }
 
 .ws-chat-history .menu-item__text {

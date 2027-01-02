@@ -32,9 +32,9 @@
 }
 
 .ws-tool-block {
-  background: var(--cursor-bg-elevated);
-  border: var(--ws-border-width) solid var(--cursor-stroke-tertiary);
-  border-radius: var(--radius-lg);
+  background: var(--rv-surface);
+  border: var(--ws-border-width) solid var(--rv-line);
+  border-radius: var(--rv-radius-md);
   overflow: hidden;
 }
 
@@ -43,7 +43,7 @@
   padding: var(--space-1-5) var(--space-2-5);
   max-block-size: var(--ws-tool-block-max-height);
   overflow: auto;
-  font-family: var(--code-font);
+  font-family: var(--rv-font-mono);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   color: var(--ws-tone-secondary, var(--cursor-text-secondary));
@@ -60,10 +60,10 @@
   max-block-size: var(--ws-web-card-max-height);
   overflow-y: auto;
   padding: var(--space-1);
-  background: var(--cursor-bg-elevated);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--cursor-box-shadow-base);
-  font-family: var(--font-prose);
+  background: var(--rv-surface);
+  border-radius: var(--rv-radius-md);
+  box-shadow: var(--rv-shadow-panel);
+  font-family: var(--rv-font-sans);
 }
 
 .ws-web-card__entry {
@@ -71,11 +71,11 @@
   flex-direction: column;
   min-inline-size: 0;
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--rv-radius-xs);
 }
 
 .ws-web-card__entry:hover {
-  background: var(--cursor-bg-active);
+  background: var(--rv-selected);
 }
 
 .ws-web-card__title {
@@ -84,12 +84,12 @@
   white-space: nowrap;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  color: var(--cursor-text-primary);
+  color: var(--rv-text);
   text-decoration: none;
 }
 
 a.ws-web-card__title {
-  color: var(--cursor-text-link);
+  color: var(--rv-accent);
 }
 
 .ws-web-card__url {
@@ -98,5 +98,5 @@ a.ws-web-card__title {
   white-space: nowrap;
   font-size: var(--font-size-xs);
   line-height: var(--line-height-xs);
-  color: var(--cursor-text-tertiary);
+  color: var(--rv-dim);
 }

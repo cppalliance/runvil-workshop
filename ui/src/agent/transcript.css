@@ -7,8 +7,8 @@
    three tone variables are the text tiers rows read; a muted scope below
    shifts them down. */
 .ws-transcript {
-  --ws-tone-secondary: var(--cursor-text-secondary);
-  --ws-tone-tertiary: var(--cursor-text-tertiary);
+  --ws-tone-secondary: var(--rv-sub);
+  --ws-tone-tertiary: var(--rv-dim);
   --ws-tone-quaternary: var(--cursor-text-quaternary);
 
   box-sizing: border-box;
@@ -48,12 +48,12 @@
 /* A muted scope: secondary text maps to tertiary and tertiary to
    quaternary, and a running tool's verb shimmers from the tertiary tier. */
 .ws-muted-scope {
-  --ws-tone-secondary: var(--cursor-text-tertiary);
+  --ws-tone-secondary: var(--rv-dim);
   --ws-tone-tertiary: var(--cursor-text-quaternary);
 }
 
 .ws-muted-scope .ws-shimmer-text--tool {
-  --shimmer-base: color-mix(in srgb, var(--cursor-text-tertiary) 60%, transparent);
+  --shimmer-base: color-mix(in srgb, var(--rv-dim) 60%, transparent);
 }
 
 /* --- Rows ---------------------------------------------------------------------- */
@@ -149,15 +149,15 @@
   block-size: var(--height-xs);
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--rv-radius-xs);
   background: none;
-  color: var(--cursor-icon-tertiary);
+  color: var(--rv-dim);
   cursor: pointer;
 }
 
 .ws-turn-footer__copy:hover {
   background: var(--cursor-bg-tertiary);
-  color: var(--cursor-icon-secondary);
+  color: var(--rv-sub);
 }
 
 .ws-turn-footer__copy:focus-visible {
@@ -166,7 +166,7 @@
 }
 
 .ws-turn-footer__copy[data-copied="true"] {
-  color: var(--cursor-green);
+  color: var(--rv-green);
 }
 
 @media (prefers-reduced-motion: reduce) {

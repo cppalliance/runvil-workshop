@@ -13,8 +13,8 @@
   /* 9px between the editor and the toolbar row under it. */
   gap: var(--ws-composer-toolbar-gap);
   padding: var(--space-2) var(--space-2-5) var(--space-1-5);
-  background: var(--prompt-input-bg);
-  border: var(--ws-border-width) solid var(--prompt-input-border);
+  background: var(--rv-deep);
+  border: var(--ws-border-width) solid var(--rv-edge);
   border-radius: var(--agent-card-radius);
 
   /* Border and shadow ease over 100ms. */
@@ -31,7 +31,7 @@
 }
 
 .ws-agent-session__bar:focus-within {
-  border-color: var(--prompt-input-border-focus);
+  border-color: var(--rv-accent);
 }
 
 /* The error popup, docked on the card's top edge: the warning glyph and
@@ -44,17 +44,17 @@
   grid-template-columns: auto 1fr;
   column-gap: var(--space-2);
   padding: var(--space-3);
-  border: var(--ws-border-width) solid var(--cursor-stroke-secondary);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: color-mix(in srgb, var(--cursor-base) 2.5%, var(--cursor-bg-elevated));
-  color: var(--cursor-text-primary);
+  border: var(--ws-border-width) solid var(--rv-edge);
+  border-radius: var(--rv-radius-md) var(--rv-radius-md) 0 0;
+  background: color-mix(in srgb, var(--rv-text) 2.5%, var(--rv-surface));
+  color: var(--rv-text);
 }
 
 .ws-chat-error__icon {
   grid-column: 1;
   grid-row: 1;
   display: inline-flex;
-  color: var(--cursor-yellow);
+  color: var(--rv-accent);
 }
 
 .ws-chat-error__title {
@@ -70,7 +70,7 @@
   grid-row: 2;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
   overflow-wrap: anywhere;
 }
 
@@ -118,7 +118,7 @@
   font-size: var(--font-size-lg);
   line-height: var(--line-height-lg);
   letter-spacing: normal;
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 .ws-prompt-input__editor:focus-visible {
@@ -127,7 +127,7 @@
 
 /* Non-editable is the contenteditable equivalent of disabled. */
 .ws-prompt-input__editor[contenteditable="false"] {
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 /* The global reset does not zero paragraph margins; inside the editor a
@@ -143,14 +143,14 @@
   float: inline-start;
   block-size: 0;
   pointer-events: none;
-  color: var(--input-placeholder);
+  color: var(--rv-dim);
   opacity: 0.5;
 }
 
 /* TentativeMark (src/chatbox/tentative-mark.ts): a live dictation
    take's tentative words, which the next hypothesis may still rewrite. */
 .ws-stt-tentative {
-  color: var(--text-muted);
+  color: var(--rv-sub);
   opacity: 0.5;
 }
 
@@ -166,10 +166,10 @@
   inline-size: var(--height-xs);
   block-size: var(--height-xs);
   padding: 0;
-  color: var(--cursor-chrome);
-  background: var(--cursor-base);
+  color: var(--rv-deep);
+  background: var(--rv-text);
   border: none;
-  border-radius: var(--radius-full);
+  border-radius: var(--rv-radius-pill);
   cursor: pointer;
 }
 
@@ -185,30 +185,30 @@
 
 /* The mic. */
 .ws-agent-session__action[data-state="mic"] {
-  color: var(--cursor-editor);
-  background: var(--cursor-icon-secondary);
+  color: var(--rv-bg);
+  background: var(--rv-sub);
 }
 
 .ws-agent-session__action[data-state="mic"][data-mic="preparing"] {
-  background: var(--cursor-yellow);
+  background: var(--rv-accent);
 }
 
 /* The mode fills, for the send arrow and Stop. Agent is the base above. */
 .ws-agent-session__action[data-state="send"][data-mode="plan"],
 .ws-agent-session__action[data-state="stop"][data-mode="plan"] {
-  background: var(--cursor-yellow);
+  background: var(--rv-accent);
 }
 
 .ws-agent-session__action[data-state="send"][data-mode="ask"],
 .ws-agent-session__action[data-state="stop"][data-mode="ask"] {
-  background: var(--cursor-green);
+  background: var(--rv-green);
 }
 
 .ws-agent-session__action[data-state="send"][data-mode="debug"],
 .ws-agent-session__action[data-state="stop"][data-mode="debug"],
 .ws-agent-session__action[data-state="send"][data-mode="multitask"],
 .ws-agent-session__action[data-state="stop"][data-mode="multitask"] {
-  background: color-mix(in srgb, var(--cursor-base) 80%, transparent);
+  background: color-mix(in srgb, var(--rv-text) 80%, transparent);
 }
 
 /* Disabled keeps the fill and drops to 30%. */
@@ -221,8 +221,8 @@
    ring and bloom keep recording visible without changing normal hover. The
    compound selector outranks the mic's own fill above. */
 .ws-agent-session__action.ws-stt-mic--recording {
-  color: var(--on-danger);
-  background: var(--danger);
+  color: var(--rv-red-ink);
+  background: var(--rv-red);
   border-radius: 50%;
   box-shadow: var(--ws-stt-mic-shadow);
 }
@@ -243,9 +243,9 @@
   align-items: center;
   column-gap: var(--space-1);
   padding: var(--ws-size-1) var(--space-1);
-  border-radius: var(--radius);
-  background: var(--mention-bg);
-  color: var(--mention-text);
+  border-radius: var(--rv-radius-sm);
+  background: var(--rv-accent-soft);
+  color: var(--rv-accent);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   white-space: nowrap;
@@ -271,7 +271,7 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--rv-radius-xs);
   background: transparent;
   color: inherit;
 
@@ -295,7 +295,7 @@
 
 .ws-mention-chip__remove:focus-visible {
   outline: none;
-  background: var(--bg-hover);
+  background: var(--rv-hover);
 }
 
 /* renderDraft (src/chatbox/chat-box-view.ts): the read-only
@@ -306,7 +306,7 @@
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   letter-spacing: var(--letter-spacing-base);
-  color: var(--text);
+  color: var(--rv-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

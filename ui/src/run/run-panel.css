@@ -13,9 +13,9 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  font-family: var(--font-prose);
+  font-family: var(--rv-font-sans);
   font-size: var(--font-size-base);
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 /* A droppable drag over the panel (a tree path or OS files) washes it with
@@ -25,7 +25,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: var(--bg-hover);
+  background: var(--rv-hover);
   pointer-events: none;
 }
 
@@ -39,7 +39,7 @@
   gap: var(--space-2);
   height: var(--ws-run-toolbar-height);
   padding: 0 var(--space-2);
-  border-bottom: var(--ws-border-width) solid var(--border);
+  border-bottom: var(--ws-border-width) solid var(--rv-line);
 }
 
 /* The label names the field for screen readers; the toolbar shows the field. */
@@ -60,7 +60,7 @@
   height: var(--height-sm);
   border: var(--ws-workbench-input-border);
   border-radius: var(--ws-workbench-input-radius);
-  background: var(--bg-input);
+  background: var(--rv-deep);
   font-size: var(--font-size-sm);
 }
 
@@ -97,11 +97,11 @@
   padding-left: var(--space-5);
   padding-inline-end: var(--space-3);
   line-height: var(--line-height-lg);
-  color: var(--text-muted);
+  color: var(--rv-sub);
 }
 
 .ws-run-panel__error {
-  color: var(--danger-text);
+  color: var(--rv-red);
   white-space: pre-wrap;
 }
 
@@ -112,14 +112,14 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--cursor-text-link);
+  color: var(--rv-accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .ws-run-panel__link:hover {
-  color: var(--cursor-accent-hover);
+  color: var(--rv-accent-strong);
 }
 
 .ws-run-panel__link:focus-visible {
@@ -133,7 +133,7 @@
   display: flex;
   flex-direction: column;
   margin: var(--space-3);
-  border-radius: var(--radius-xl);
+  border-radius: var(--rv-radius-lg);
   background: var(--cursor-bg-quinary);
 }
 
@@ -152,7 +152,7 @@
   left: var(--space-3);
   right: var(--space-3);
   height: var(--ws-border-width);
-  background: var(--cursor-stroke-quaternary);
+  background: var(--rv-line-soft);
 }
 
 /* The text column: the label (with the required marker) over the optional
@@ -179,18 +179,18 @@
   font-size: var(--font-size-base);
   font-weight: 400;
   line-height: var(--line-height-base);
-  color: var(--cursor-text-primary);
+  color: var(--rv-text);
 }
 
 .ws-run-panel__row-description {
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
-  color: var(--cursor-text-secondary);
+  color: var(--rv-sub);
 }
 
 .ws-run-panel__required {
   flex: none;
-  color: var(--danger-text);
+  color: var(--rv-red);
 }
 
 /* The controls column sits on the other side of the row. */

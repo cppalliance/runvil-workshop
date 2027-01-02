@@ -21,9 +21,9 @@
   height: 100%;
   overflow: auto;
   padding: 0;
-  font-family: var(--font-prose);
+  font-family: var(--rv-font-sans);
   font-size: var(--font-size-base);
-  color: var(--text-muted);
+  color: var(--rv-sub);
 }
 
 .ws-workshop-tree:hover {
@@ -40,7 +40,7 @@
   box-sizing: border-box;
   block-size: var(--ws-control-height-compact);
   padding-inline: var(--ws-size-4);
-  background-color: var(--cursor-chrome);
+  background-color: var(--rv-deep);
 }
 
 .ws-workshop-tree__section {
@@ -67,7 +67,7 @@
   flex: none;
   inline-size: var(--ws-size-16);
   block-size: var(--ws-size-16);
-  color: var(--text-faint);
+  color: var(--rv-dim);
 }
 
 .ws-workshop-tree__section[aria-expanded="false"] .ws-workshop-tree__section-chevron {
@@ -80,7 +80,7 @@
   white-space: nowrap;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--text-faint);
+  color: var(--rv-dim);
 }
 
 .ws-workshop-tree__actions {
@@ -104,20 +104,20 @@
   border: none;
   border-radius: var(--ws-size-5);
   background: none;
-  color: var(--text-muted);
+  color: var(--rv-sub);
   cursor: pointer;
 }
 
 .ws-workshop-tree__add:hover {
-  background-color: var(--cursor-toolbar-hover);
-  color: var(--text);
+  background-color: var(--rv-hover);
+  color: var(--rv-text);
 }
 
 .ws-workshop-tree__add:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-outline-offset);
-  background-color: var(--cursor-toolbar-hover);
-  color: var(--text);
+  background-color: var(--rv-hover);
+  color: var(--rv-text);
 }
 
 .ws-workshop-tree__list,
@@ -161,7 +161,7 @@
   padding-inline-end: var(--space-2);
   border: none;
   background: none;
-  color: var(--text-muted);
+  color: var(--rv-sub);
   font: inherit;
   line-height: var(--ws-control-height-compact);
   text-align: start;
@@ -169,11 +169,11 @@
 }
 
 .ws-workshop-tree__row:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--rv-hover);
 }
 
 .ws-workshop-tree__row:focus-visible {
-  background-color: var(--cursor-bg-focused);
+  background-color: var(--rv-selected);
   outline: var(--focus-outline);
   outline-offset: var(--focus-outline-offset);
 }
@@ -211,14 +211,14 @@
    never color alone. */
 .ws-workshop-tree__row--missing .ws-workshop-tree__name {
   text-decoration: line-through;
-  color: var(--danger-text);
+  color: var(--rv-red);
 }
 
 .ws-workshop-tree__missing {
   flex: none;
   margin-inline-start: var(--space-1-5);
   font-size: var(--font-size-xs);
-  color: var(--danger-text);
+  color: var(--rv-red);
 }
 
 /* The empty tree: Cursor's sentence over an Open Folder button. */
@@ -229,7 +229,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   font-size: var(--font-size-base);
-  color: var(--text-muted);
+  color: var(--rv-sub);
 }
 
 .ws-workshop-tree__empty[hidden] {
@@ -245,7 +245,7 @@
   margin: var(--space-2);
   list-style: none;
   font-size: var(--font-size-sm);
-  color: var(--danger-text);
+  color: var(--rv-red);
 }
 
 /* The pill a dragged file carries: #F0F0F01E, a 10px radius, 12px text. The
@@ -256,9 +256,9 @@
   inset-inline-start: 0;
   padding: var(--ws-size-2) var(--ws-size-8);
   border-radius: var(--ws-size-10);
-  background-color: var(--cursor-bg-active);
-  color: var(--text);
-  font-family: var(--font-prose);
+  background-color: var(--rv-selected);
+  color: var(--rv-text);
+  font-family: var(--rv-font-sans);
   font-size: var(--font-size-sm);
   white-space: nowrap;
   pointer-events: none;

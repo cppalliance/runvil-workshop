@@ -29,7 +29,7 @@
   color: inherit;
   background: none;
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--rv-radius-sm);
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -48,14 +48,14 @@
 
 .ws-command-center__folder:hover,
 .ws-command-center__item:hover {
-  background: var(--titlebar-folder-hover);
+  background: var(--rv-hover);
 }
 
 /* Focus takes the hover state, like the window controls: no ring. */
 .ws-command-center__folder:focus-visible,
 .ws-command-center__item:focus-visible {
   outline: none;
-  background: var(--titlebar-folder-hover);
+  background: var(--rv-hover);
 }
 
 /* The window title truncates with an ellipsis inside the clamped button. */

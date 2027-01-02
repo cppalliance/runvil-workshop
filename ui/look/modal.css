@@ -23,9 +23,9 @@
 	.modal-dialog {
 		width: min(28rem, calc(100vw - 2rem));
 		padding: 1.25rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-xl);
-		background: var(--cursor-chrome);
+		border: 1px solid var(--rv-line);
+		border-radius: var(--rv-radius-lg);
+		background: var(--rv-deep);
 		box-shadow: 0 16px 48px rgb(0 0 0 / 50%);
 	}
 
@@ -56,11 +56,11 @@
 		min-width: 300px;
 		max-width: min(560px, 92vw);
 		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-lg);
-		background: var(--cursor-editor);
+		border: 1px solid var(--rv-line);
+		border-radius: var(--rv-radius-md);
+		background: var(--rv-bg);
 		box-shadow: 0 4px 20px rgb(0 0 0 / 15%);
-		color: var(--cursor-text-primary);
+		color: var(--rv-text);
 		font-size: var(--font-size-sm);
 	}
 
@@ -72,7 +72,7 @@
 
 	.modal-dialog--confirmation > p {
 		margin: var(--space-1) 0 0;
-		color: var(--cursor-text-secondary);
+		color: var(--rv-sub);
 	}
 
 	.modal-dialog--confirmation .modal-actions {
@@ -95,11 +95,11 @@
 		width: 320px;
 		max-width: calc(100vw - 2rem);
 		padding: 0;
-		border: 1px solid var(--cursor-stroke-secondary);
-		border-radius: var(--radius-xl);
-		background: var(--cursor-editor);
+		border: 1px solid var(--rv-edge);
+		border-radius: var(--rv-radius-lg);
+		background: var(--rv-bg);
 		box-shadow: none;
-		color: var(--cursor-text-primary);
+		color: var(--rv-text);
 		animation: modal-form-open var(--duration-slower) var(--ease-out-cubic) both;
 	}
 
@@ -113,7 +113,7 @@
 	.modal-dialog--form > p {
 		margin: 0;
 		padding: var(--space-3) var(--space-4) 0;
-		color: var(--cursor-text-secondary);
+		color: var(--rv-sub);
 		font-size: var(--font-size-base);
 	}
 
@@ -125,7 +125,7 @@
 	}
 
 	.modal-dialog--form > div:not(.modal-actions) label {
-		color: var(--cursor-text-secondary);
+		color: var(--rv-sub);
 		font-size: var(--font-size-sm);
 	}
 
@@ -142,7 +142,7 @@
 		gap: var(--space-2);
 		margin: 0;
 		padding: 10px;
-		border-top: 1px solid var(--cursor-stroke-tertiary);
+		border-top: 1px solid var(--rv-line);
 	}
 
 	@keyframes modal-form-open {

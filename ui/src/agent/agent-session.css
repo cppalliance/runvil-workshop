@@ -3,9 +3,9 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--cursor-editor);
-  color: var(--text);
-  font-family: var(--font-prose);
+  background: var(--rv-bg);
+  color: var(--rv-text);
+  font-family: var(--rv-font-sans);
 }
 
 .ws-agent-session {
@@ -23,7 +23,7 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  background: var(--cursor-editor);
+  background: var(--rv-bg);
 }
 
 /* --- The input affordance ------------------------------------------------ */

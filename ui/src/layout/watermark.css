@@ -19,7 +19,7 @@
   block-size: 100%;
   max-inline-size: var(--ws-size-500);
   margin-inline: auto;
-  color: var(--input-placeholder);
+  color: var(--rv-dim);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   opacity: 0.5;
@@ -67,7 +67,7 @@
   display: inline-block;
   min-inline-size: var(--ws-size-18);
   padding: 0 var(--ws-size-4);
-  border: var(--ws-border-width) solid var(--border);
+  border: var(--ws-border-width) solid var(--rv-line);
   border-radius: var(--ws-size-4);
   background: var(--cursor-bg-quinary);
   font: inherit;

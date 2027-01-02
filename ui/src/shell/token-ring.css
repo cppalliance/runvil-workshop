@@ -25,11 +25,11 @@
 }
 
 .ws-token-ring-background {
-  stroke: var(--token-ring-track);
+  stroke: var(--rv-line);
 }
 
 .ws-token-ring-progress {
-  stroke: var(--token-ring-fill);
+  stroke: var(--rv-accent);
   stroke-linecap: round;
 
   /* SVG arcs start at three o'clock; rotate so the fill grows from twelve. */

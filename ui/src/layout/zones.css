@@ -60,36 +60,36 @@
    300ms, fading in over 100ms; icon hovers #5A5D5E50. An editor tab in a
    group that is not the active one washes #2A2A2AB3 on hover. */
 .ws-dock .dockview-theme-dark {
-  --dv-group-view-background-color: var(--cursor-editor);
-  --dv-tabs-and-actions-container-background-color: var(--cursor-chrome);
+  --dv-group-view-background-color: var(--rv-bg);
+  --dv-tabs-and-actions-container-background-color: var(--rv-deep);
   --dv-tabs-and-actions-container-height: var(--ws-size-35);
   --dv-tabs-and-actions-container-font-size: var(--font-size-base);
   --dv-tab-font-size: var(--font-size-base);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--cursor-editor);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--cursor-chrome);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--cursor-editor);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--cursor-chrome);
-  --dv-activegroup-visiblepanel-tab-color: var(--text-muted);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--text-muted);
-  --dv-activegroup-hiddenpanel-tab-color: var(--text-faint);
-  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-faint);
-  --dv-tab-divider-color: var(--border);
-  --dv-separator-border: var(--border);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--rv-bg);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--rv-deep);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--rv-bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--rv-deep);
+  --dv-activegroup-visiblepanel-tab-color: var(--rv-sub);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--rv-sub);
+  --dv-activegroup-hiddenpanel-tab-color: var(--rv-dim);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--rv-dim);
+  --dv-tab-divider-color: var(--rv-line);
+  --dv-separator-border: var(--rv-line);
   --dv-sash-color: transparent;
-  --dv-active-sash-color: var(--cursor-stroke-focused);
+  --dv-active-sash-color: var(--rv-accent-edge);
   --dv-active-sash-transition-delay: var(--duration-slower);
   --dv-active-sash-transition-duration: var(--duration-fast);
-  --dv-drag-over-background-color: var(--bg-hover);
-  --dv-drag-over-border-color: var(--cursor-base);
-  --dv-icon-hover-background-color: var(--cursor-toolbar-hover);
+  --dv-drag-over-background-color: var(--rv-hover);
+  --dv-drag-over-border-color: var(--rv-text);
+  --dv-icon-hover-background-color: var(--rv-hover);
   --ws-tab-hover-wash: var(--tab-unfocused-hover);
 }
 
 /* The Workshop's active editor group reads #F0F0F0 whatever Dockview thinks is
    active; it and the side zones take no hover wash. */
 .ws-dock [data-ws-active-group] {
-  --dv-activegroup-visiblepanel-tab-color: var(--text);
-  --dv-inactivegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-visiblepanel-tab-color: var(--rv-text);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--rv-text);
 }
 
 .ws-dock [data-ws-active-group],
@@ -101,7 +101,7 @@
 /* An empty editor group is #141414 with no tab strip: its watermark is all it
    shows. */
 [data-ws-zone="main"][data-ws-empty] {
-  --dv-group-view-background-color: var(--cursor-chrome);
+  --dv-group-view-background-color: var(--rv-deep);
 }
 
 [data-ws-zone="main"][data-ws-empty] .dv-tabs-and-actions-container {
@@ -116,7 +116,7 @@
    button takes the 10px on its right. An editor tab in a group that is not
    the Workshop's active one washes on hover. */
 [data-ws-zone="main"] .dv-tabs-and-actions-container {
-  box-shadow: inset 0 calc(-1 * var(--ws-border-width)) 0 var(--border);
+  box-shadow: inset 0 calc(-1 * var(--ws-border-width)) 0 var(--rv-line);
 }
 
 .ws-dock [data-ws-zone="main"] .dv-tabs-container .dv-tab:not(:first-child)::before {
@@ -126,11 +126,11 @@
 [data-ws-zone="main"] .dv-tab {
   padding: 0;
   min-inline-size: var(--ws-size-120);
-  border-inline-end: var(--ws-border-width) solid var(--border);
+  border-inline-end: var(--ws-border-width) solid var(--rv-line);
 }
 
 [data-ws-zone="main"] .dv-tab.dv-active-tab {
-  box-shadow: inset 0 calc(-1 * var(--ws-border-width)) 0 var(--cursor-editor);
+  box-shadow: inset 0 calc(-1 * var(--ws-border-width)) 0 var(--rv-bg);
 }
 
 [data-ws-zone="main"] .dv-tab:hover {
@@ -168,7 +168,7 @@
 }
 
 [data-ws-zone="main"] .dv-tab .dv-default-tab .dv-default-tab-action:hover {
-  background-color: var(--cursor-toolbar-hover);
+  background-color: var(--rv-hover);
   border-radius: var(--ws-size-5);
 }
 
@@ -193,7 +193,7 @@
   inline-size: var(--ws-size-8);
   block-size: var(--ws-size-8);
   margin-block-start: calc(var(--ws-size-8) / -2);
-  border-radius: var(--radius-full);
+  border-radius: var(--rv-radius-pill);
   background: currentcolor;
   pointer-events: none;
 }
@@ -241,11 +241,11 @@
   border-radius: var(--ws-size-4);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  color: var(--text-muted);
+  color: var(--rv-sub);
 }
 
 [data-ws-zone="left"] .dv-tab .dv-default-tab:hover {
-  background-color: var(--bg-hover);
+  background-color: var(--rv-hover);
 }
 
 /* The right zone's group (data-ws-zone="right", stamped by zones.ts): the
@@ -264,7 +264,7 @@
 
 [data-ws-zone="right"] .dv-tabs-and-actions-container {
   block-size: var(--ws-pane-header-height);
-  background: var(--cursor-editor);
+  background: var(--rv-bg);
 }
 
 [data-ws-zone="right"] .dv-tab {
@@ -281,7 +281,7 @@
 
 [data-ws-zone="right"] .dv-tab .dv-default-tab {
   padding: var(--ws-chat-tab-padding);
-  border-radius: var(--radius);
+  border-radius: var(--rv-radius-sm);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   font-weight: normal;
@@ -289,11 +289,11 @@
 
 [data-ws-zone="right"] .dv-tab.dv-active-tab .dv-default-tab {
   background: var(--cursor-bg-quaternary);
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 [data-ws-zone="right"] .dv-tab.dv-inactive-tab .dv-default-tab {
-  color: var(--text-muted);
+  color: var(--rv-sub);
 }
 
 [data-ws-zone="right"] .dv-tab .dv-default-tab-content {
@@ -330,6 +330,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--danger-text);
+  color: var(--rv-red);
   font-size: var(--font-size-sm);
 }

@@ -9,25 +9,8 @@
 
 :root {
   /* Base primitives mapped to @runvil/look */
-  --cursor-base: var(--rv-text);
-  --cursor-chrome: var(--rv-deep);
-  --cursor-editor: var(--rv-bg);
-  --cursor-sidebar: var(--rv-deep);
-  --cursor-focus: var(--rv-accent);
 
   /* Brand & semantic accents (Amber & Steel, no blue IDE chrome) */
-  --cursor-accent: var(--rv-accent);
-  --cursor-brand: var(--rv-accent);
-  --cursor-blue: var(--rv-syntax-2);
-  --cursor-cyan: var(--rv-syntax-2);
-  --cursor-green: var(--rv-green);
-  --cursor-red: var(--rv-red);
-  --cursor-danger: var(--rv-red);
-  --cursor-yellow: var(--rv-accent);
-  --cursor-magenta: var(--rv-syntax-4);
-  --cursor-orange: var(--rv-accent);
-  --cursor-purple: var(--rv-syntax-5);
-  --cursor-multitask: var(--rv-syntax-5);
 
   /* Derived surfaces */
   --cursor-bg-quinary: color-mix(in oklab, var(--rv-text) 4%, transparent);
@@ -35,63 +18,22 @@
   --cursor-bg-tertiary: color-mix(in oklab, var(--rv-text) 8%, transparent);
   --cursor-bg-secondary: color-mix(in oklab, var(--rv-text) 14%, transparent);
   --cursor-bg-primary: color-mix(in oklab, var(--rv-text) 20%, transparent);
-  --cursor-bg-active: var(--rv-selected);
-  --cursor-bg-focused: var(--rv-selected);
-  --cursor-toolbar-hover: var(--rv-hover);
-  --cursor-bg-card: var(--rv-deep);
-  --cursor-bg-elevated: var(--rv-surface);
-  --cursor-bg-input-surface: var(--rv-deep);
-  --cursor-bg-input-field: var(--rv-deep);
-  --cursor-accent-hover: var(--rv-accent-strong);
-  --cursor-accent-subtle: var(--rv-accent-soft);
-  --cursor-control-disabled-bg: var(--rv-hover);
-  --cursor-control-disabled-text: var(--rv-dim);
 
   /* Derived strokes */
-  --cursor-stroke-quaternary: var(--rv-line-soft);
-  --cursor-stroke-tertiary: var(--rv-line);
-  --cursor-stroke-secondary: var(--rv-edge);
-  --cursor-stroke-primary: var(--rv-edge);
-  --cursor-stroke-focused: var(--rv-accent-edge);
 
   /* Derived text */
-  --cursor-text-primary: var(--rv-text);
-  --cursor-text-secondary: var(--rv-sub);
-  --cursor-text-tertiary: var(--rv-dim);
   --cursor-text-quaternary: color-mix(in oklab, var(--rv-dim) 70%, transparent);
-  --cursor-text-link: var(--rv-accent);
-  --cursor-text-invert: var(--rv-accent-ink);
 
   /* Derived icons */
-  --cursor-icon-primary: var(--rv-text);
-  --cursor-icon-secondary: var(--rv-sub);
-  --cursor-icon-tertiary: var(--rv-dim);
   --cursor-icon-quaternary: color-mix(in oklab, var(--rv-dim) 65%, transparent);
 
   /* Shadows */
-  --cursor-shadow-primary: var(--rv-shadow-lg);
-  --cursor-shadow-secondary: var(--rv-shadow);
   --cursor-shadow-tertiary: color-mix(in oklab, var(--rv-shadow) 50%, transparent);
-  --cursor-box-shadow-base: var(--rv-shadow-panel);
-  --cursor-box-shadow-xl: var(--rv-shadow-overlay);
 
   /* Desk surfaces */
-  --bg: var(--rv-bg);
-  --bg-raised: var(--rv-deep);
-  --bg-hover: var(--rv-hover);
-  --bg-card: var(--rv-deep);
-  --bg-input: var(--rv-deep);
-  --bg-elevated: var(--rv-surface);
 
   /* Text and borders */
-  --text: var(--rv-text);
-  --text-muted: var(--rv-sub);
-  --text-faint: var(--rv-dim);
-  --text-tertiary: var(--rv-dim);
   --text-quaternary: color-mix(in oklab, var(--rv-dim) 75%, transparent);
-  --input-placeholder: var(--rv-dim);
-  --border: var(--rv-line);
-  --border-subtle: var(--rv-line-soft);
 
   /* Dock and tree */
   --tab-unfocused-hover: var(--rv-hover);
@@ -99,23 +41,10 @@
   --tree-indent-guide-active: var(--rv-edge);
 
   /* Accent and semantics */
-  --accent: var(--rv-accent);
   --accent-dim: color-mix(in oklab, var(--rv-accent) 76%, var(--rv-bg));
-  --accent-bright: var(--rv-accent-strong);
-  --danger: var(--rv-red);
-  --danger-text: var(--rv-red);
-  --on-danger: var(--rv-red-ink);
   --hover-glow: var(--rv-accent);
-  --color-red: var(--rv-red);
-  --color-green: var(--rv-green);
-  --color-yellow: var(--rv-accent);
-  --color-cyan: var(--rv-syntax-2);
-  --color-blue: var(--rv-syntax-2);
-  --color-purple: var(--rv-syntax-5);
 
   /* Type */
-  --font-prose: var(--rv-font-sans);
-  --code-font: var(--rv-font-mono);
   --font-size-xs: 11px;
   --font-size-sm: 12px;
   --font-size-base: 13px;
@@ -154,11 +83,6 @@
 
   /* Radius */
   --radius-xs: 2px;
-  --radius: var(--rv-radius-sm);
-  --radius-sm: var(--rv-radius-xs);
-  --radius-lg: var(--rv-radius-md);
-  --radius-xl: var(--rv-radius-lg);
-  --radius-full: var(--rv-radius-pill);
 
   /* Control heights */
   --height-xs: 20px;
@@ -170,21 +94,8 @@
   --shadow-primary: var(--rv-shadow-lg);
   --shadow-secondary: var(--rv-shadow);
   --shadow-tertiary: color-mix(in oklab, var(--rv-shadow) 50%, transparent);
-  --shadow-popup: var(--rv-shadow-overlay);
 
   /* Syntax highlighting (Shiki / markdown code blocks) */
-  --syntax-bg: var(--rv-deep);
-  --syntax-fg: var(--rv-text);
-  --syntax-keyword: var(--rv-syntax-1);
-  --syntax-string: var(--rv-syntax-3);
-  --syntax-string-expression: var(--rv-syntax-3);
-  --syntax-function: var(--rv-syntax-2);
-  --syntax-number: var(--rv-syntax-4);
-  --syntax-comment: var(--rv-dim);
-  --syntax-constant: var(--rv-syntax-5);
-  --syntax-link: var(--rv-accent);
-  --syntax-parameter: var(--rv-sub);
-  --syntax-punctuation: var(--rv-sub);
 
   /* Editor (CodeMirror) */
   --editor-bg: var(--rv-bg);
@@ -259,21 +170,12 @@
   --ease-out-quint: var(--rv-ease);
 
   /* Component tokens */
-  --mention-bg: var(--rv-accent-soft);
-  --mention-text: var(--rv-accent);
-  --tool-card-bg: var(--rv-deep);
-  --tool-card-border: var(--rv-line);
   --tool-card-header-height: 28px;
-  --prompt-input-bg: var(--rv-deep);
-  --prompt-input-border: var(--rv-edge);
-  --prompt-input-border-focus: var(--rv-accent);
   --prompt-input-min-height: 22px;
   --prompt-input-max-height: 240px;
   --prompt-input-radius: var(--rv-radius-md);
   --model-trigger-height: 20px;
   --model-trigger-radius: var(--rv-radius-xs);
-  --token-ring-track: var(--rv-line);
-  --token-ring-fill: var(--rv-accent);
   --agent-max-width: 840px;
   --agent-card-radius: var(--rv-radius-lg);
   --feed-padding-inline: 12px;
@@ -290,16 +192,9 @@
   --toast-blur: 40px;
   --toast-inset-block-end: 25px;
   --toast-inset-inline-start: 3px;
-  --toast-icon-info: var(--rv-accent);
-  --toast-icon-success: var(--rv-green);
-  --toast-icon-warning: var(--rv-accent);
-  --toast-icon-error: var(--rv-red);
 
   /* Status bar */
   --status-bar-height: 22px;
-  --status-bar-bg: var(--rv-deep);
-  --status-bar-text: var(--rv-sub);
-  --status-bar-text-error: var(--rv-red);
   --status-bar-padding-inline: 7px;
   --status-bar-gap: 3px;
   --status-bar-item-padding-inline: 5px;
@@ -307,17 +202,10 @@
   /* Progress & barberpole */
   --progress-width: 144px;
   --progress-height: 6px;
-  --progress-fill: var(--rv-accent);
-  --progress-track: var(--rv-line);
   --progress-glow: 4px;
 
   /* Status bar activity LED */
   --led-size: 10px;
-  --led-green: var(--rv-led);
-  --led-amber: var(--rv-accent);
-  --led-red: var(--rv-red);
-  --led-off: var(--rv-line);
-  --led-core: var(--rv-text);
   --led-glow-radius: 6px;
   --led-pulse-ms: 250ms;
   --led-fade-in-ms: 60ms;
@@ -328,23 +216,10 @@
   --meter-height: 12px;
   --meter-bar-width: 2px;
   --meter-bar-gap: 1px;
-  --meter-live: var(--rv-led);
-  --meter-idle: var(--rv-dim);
 
   /* Window title bar */
   --titlebar-height: 35px;
-  --titlebar-bg: var(--rv-deep);
-  --titlebar-foreground: var(--rv-sub);
-  --titlebar-foreground-inactive: var(--rv-dim);
-  --titlebar-divider: var(--rv-line);
-  --titlebar-accent: var(--rv-accent);
-  --titlebar-glyph: var(--rv-sub);
-  --titlebar-hover: var(--rv-hover);
-  --titlebar-control-hover: var(--rv-hover);
-  --titlebar-folder-hover: var(--rv-hover);
   --titlebar-control-width: 46px;
-  --titlebar-close-hover: var(--rv-red-fill);
-  --titlebar-close-glyph-hover: var(--rv-red-ink);
   --titlebar-icon-size: 16px;
   --titlebar-icon-box: var(--titlebar-height);
   --titlebar-tool-size: 22px;
@@ -366,9 +241,6 @@
   --keybinding-label-border: var(--rv-edge);
   --keybinding-label-border-bottom: var(--rv-edge);
   --quick-input-separator: var(--rv-line);
-  --list-highlight: var(--rv-accent);
-  --list-active-selection: var(--rv-selected);
-  --list-active-selection-text: var(--rv-text);
 
   /* Focus */
   --focus-outline: 1px solid var(--rv-accent);

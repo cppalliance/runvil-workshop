@@ -20,9 +20,9 @@
 		height: var(--height-sm);
 		padding-inline: var(--space-2);
 		border: 1px solid transparent;
-		border-radius: var(--radius);
+		border-radius: var(--rv-radius-sm);
 		background: transparent;
-		color: var(--cursor-text-primary);
+		color: var(--rv-text);
 		font-size: var(--font-size-base);
 		font-weight: 400;
 		white-space: nowrap;
@@ -33,24 +33,24 @@
 
 	.button:disabled {
 		border-color: transparent;
-		background: var(--cursor-control-disabled-bg);
-		color: var(--cursor-control-disabled-text);
+		background: var(--rv-hover);
+		color: var(--rv-dim);
 		pointer-events: none;
 	}
 
 	.button-sm {
 		height: var(--height-xs);
-		border-radius: var(--radius-sm);
+		border-radius: var(--rv-radius-xs);
 	}
 
 	/* Dark label on Cursor's accent; hover mixes 10% white into it. */
 	.button-primary {
-		background: var(--cursor-accent);
-		color: var(--cursor-text-invert);
+		background: var(--rv-accent);
+		color: var(--rv-accent-ink);
 	}
 
 	.button-primary:hover {
-		background: var(--cursor-accent-hover);
+		background: var(--rv-accent-strong);
 	}
 
 	.button-secondary {
@@ -70,7 +70,7 @@
 	}
 
 	.button-outline {
-		border-color: var(--cursor-stroke-secondary);
+		border-color: var(--rv-edge);
 		background: transparent;
 	}
 
@@ -79,13 +79,13 @@
 	}
 
 	.button-danger {
-		border-color: var(--danger);
-		background: color-mix(in srgb, var(--danger) 10%, transparent);
-		color: var(--danger-text);
+		border-color: var(--rv-red);
+		background: color-mix(in srgb, var(--rv-red) 10%, transparent);
+		color: var(--rv-red);
 	}
 
 	.button-danger:hover {
-		background: color-mix(in srgb, var(--danger) 15%, transparent);
+		background: color-mix(in srgb, var(--rv-red) 15%, transparent);
 	}
 
 	/* Text input: 24px tall, 4px 5px padding, a 1px border at 12% that rises
@@ -94,17 +94,17 @@
 	.input {
 		height: var(--height-sm);
 		padding: var(--space-1) 5px;
-		border: 1px solid var(--cursor-stroke-secondary);
-		border-radius: var(--radius);
-		background: var(--cursor-bg-input-field);
-		color: var(--cursor-text-primary);
+		border: 1px solid var(--rv-edge);
+		border-radius: var(--rv-radius-sm);
+		background: var(--rv-deep);
+		color: var(--rv-text);
 		font-size: var(--font-size-base);
 		line-height: var(--line-height-base);
 		transition: border-color var(--duration-normal) ease, background-color var(--duration-normal) ease;
 	}
 
 	.input::placeholder {
-		color: var(--input-placeholder);
+		color: var(--rv-dim);
 	}
 
 	input::-ms-reveal {
@@ -112,12 +112,12 @@
 	}
 
 	.input:focus {
-		border-color: var(--cursor-stroke-primary);
+		border-color: var(--rv-edge);
 	}
 
 	.input:disabled {
-		background: var(--cursor-control-disabled-bg);
-		color: var(--cursor-control-disabled-text);
+		background: var(--rv-hover);
+		color: var(--rv-dim);
 	}
 
 	textarea.input {
@@ -132,10 +132,10 @@
 		justify-content: space-between;
 		gap: var(--space-2);
 		padding: 3px 2px 3px 6px;
-		border: 1px solid var(--cursor-stroke-secondary);
-		border-radius: var(--radius);
+		border: 1px solid var(--rv-edge);
+		border-radius: var(--rv-radius-sm);
 		background: transparent;
-		color: var(--cursor-text-primary);
+		color: var(--rv-text);
 		font-size: var(--font-size-sm);
 		cursor: pointer;
 		transition: border-color var(--duration-normal) ease, background-color var(--duration-normal) ease;
@@ -156,8 +156,8 @@
 	}
 
 	.select:disabled {
-		background: var(--cursor-control-disabled-bg);
-		color: var(--cursor-control-disabled-text);
+		background: var(--rv-hover);
+		color: var(--rv-dim);
 		cursor: not-allowed;
 	}
 
@@ -173,7 +173,7 @@
 		height: 20px;
 		padding: 0;
 		border: 0;
-		border-radius: var(--radius-full);
+		border-radius: var(--rv-radius-pill);
 		background: var(--cursor-bg-secondary);
 		cursor: pointer;
 		transition: background-color var(--duration-slow) ease;
@@ -193,7 +193,7 @@
 	}
 
 	.switch[aria-checked="true"] {
-		background: var(--cursor-green);
+		background: var(--rv-green);
 	}
 
 	.switch[aria-checked="true"]::after {
