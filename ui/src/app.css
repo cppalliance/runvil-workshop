@@ -19,6 +19,7 @@
 @layer vendor, components;
 
 @import url("dockview/dist/styles/dockview.css") layer(vendor);
+@import url("@runvil/look/tokens.css");
 @import url("@workshop/look/tokens.css");
 @import url("@workshop/look/sizes.css");
 @import url("@workshop/look/semantic.css");
