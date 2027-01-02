@@ -31,58 +31,59 @@ const treeValue = (selector, property, at = null) => resolve(valueIn(tree, selec
 // --- The dockview palette ---------------------------------------------------------------
 
 // Dockview puts the theme class on its shell element, inside the #dock element.
+const rv = (name) => resolve(`var(${name})`);
 const DOCK = ".ws-dock .dockview-theme-dark";
-check("groups are #181818", zone(DOCK, "--dv-group-view-background-color") === "#181818");
-check("the tab strip is #141414", zone(DOCK, "--dv-tabs-and-actions-container-background-color") === "#141414");
+check("groups are --rv-bg", zone(DOCK, "--dv-group-view-background-color") === rv("--rv-bg"));
+check("the tab strip is --rv-deep", zone(DOCK, "--dv-tabs-and-actions-container-background-color") === rv("--rv-deep"));
 check("the strip is 35px tall", zone(DOCK, "--dv-tabs-and-actions-container-height") === "35px");
 check(
-  "the active tab is #181818 in every group state",
-  zone(DOCK, "--dv-activegroup-visiblepanel-tab-background-color") === "#181818" &&
-    zone(DOCK, "--dv-inactivegroup-visiblepanel-tab-background-color") === "#181818",
+  "the active tab is --rv-bg in every group state",
+  zone(DOCK, "--dv-activegroup-visiblepanel-tab-background-color") === rv("--rv-bg") &&
+    zone(DOCK, "--dv-inactivegroup-visiblepanel-tab-background-color") === rv("--rv-bg"),
 );
 check(
-  "an inactive tab is #141414 in every group state",
-  zone(DOCK, "--dv-activegroup-hiddenpanel-tab-background-color") === "#141414" &&
-    zone(DOCK, "--dv-inactivegroup-hiddenpanel-tab-background-color") === "#141414",
+  "an inactive tab is --rv-deep in every group state",
+  zone(DOCK, "--dv-activegroup-hiddenpanel-tab-background-color") === rv("--rv-deep") &&
+    zone(DOCK, "--dv-inactivegroup-hiddenpanel-tab-background-color") === rv("--rv-deep"),
 );
 check(
-  "an inactive tab's text is #F0F0F05C",
-  zone(DOCK, "--dv-activegroup-hiddenpanel-tab-color") === "#f0f0f05c" &&
-    zone(DOCK, "--dv-inactivegroup-hiddenpanel-tab-color") === "#f0f0f05c",
+  "an inactive tab's text is --rv-dim",
+  zone(DOCK, "--dv-activegroup-hiddenpanel-tab-color") === rv("--rv-dim") &&
+    zone(DOCK, "--dv-inactivegroup-hiddenpanel-tab-color") === rv("--rv-dim"),
 );
 check(
-  "an unfocused group's active tab text is #F0F0F0BD",
-  zone(DOCK, "--dv-activegroup-visiblepanel-tab-color") === "#f0f0f0bd" &&
-    zone(DOCK, "--dv-inactivegroup-visiblepanel-tab-color") === "#f0f0f0bd",
+  "an unfocused group's active tab text is --rv-sub",
+  zone(DOCK, "--dv-activegroup-visiblepanel-tab-color") === rv("--rv-sub") &&
+    zone(DOCK, "--dv-inactivegroup-visiblepanel-tab-color") === rv("--rv-sub"),
 );
 check(
-  "the Workshop's active group reads #F0F0F0 whatever Dockview thinks is active",
-  zone(".ws-dock [data-ws-active-group]", "--dv-activegroup-visiblepanel-tab-color") === "#f0f0f0" &&
-    zone(".ws-dock [data-ws-active-group]", "--dv-inactivegroup-visiblepanel-tab-color") === "#f0f0f0",
+  "the Workshop's active group reads --rv-text whatever Dockview thinks is active",
+  zone(".ws-dock [data-ws-active-group]", "--dv-activegroup-visiblepanel-tab-color") === rv("--rv-text") &&
+    zone(".ws-dock [data-ws-active-group]", "--dv-inactivegroup-visiblepanel-tab-color") === rv("--rv-text"),
 );
-check("separators are #F0F0F013", zone(DOCK, "--dv-separator-border") === "#f0f0f013");
-check("the drop overlay is #F0F0F011", zone(DOCK, "--dv-drag-over-background-color") === "#f0f0f011");
-check("the tab drop line is #F0F0F0", zone(DOCK, "--dv-drag-over-border-color") === "#f0f0f0");
+check("separators are --rv-line", zone(DOCK, "--dv-separator-border") === rv("--rv-line"));
+check("the drop overlay is --rv-hover", zone(DOCK, "--dv-drag-over-background-color") === rv("--rv-hover"));
+check("the tab drop line is --rv-text", zone(DOCK, "--dv-drag-over-border-color") === rv("--rv-text"));
 check(
-  "a hovered sash lights #F0F0F026",
-  zone(DOCK, "--dv-active-sash-color") === "color-mix(in srgb, #f0f0f0 15%, transparent)",
+  "a hovered sash lights --rv-accent-edge",
+  zone(DOCK, "--dv-active-sash-color") === rv("--rv-accent-edge"),
 );
 check("a sash lights after 300ms", zone(DOCK, "--dv-active-sash-transition-delay") === "300ms");
-check("a sash fades in over 100ms", zone(DOCK, "--dv-active-sash-transition-duration") === "100ms");
-check("tab close hovers are #5A5D5E50", zone(DOCK, "--dv-icon-hover-background-color") === "#5a5d5e50");
+check("a sash fades in over --rv-motion-fast", zone(DOCK, "--dv-active-sash-transition-duration") === rv("--rv-motion-fast"));
+check("tab close hovers are --rv-hover", zone(DOCK, "--dv-icon-hover-background-color") === rv("--rv-hover"));
 
 // --- The editor tabs ------------------------------------------------------------------------
 
 const MAIN = '[data-ws-zone="main"]';
 check("a tab is at least 120px wide", zone(`${MAIN} .dv-tab`, "min-inline-size") === "120px");
-check("a tab has a 1px #F0F0F013 right border", zone(`${MAIN} .dv-tab`, "border-inline-end") === "1px solid #f0f0f013");
+check("a tab has a 1px --rv-line right border", zone(`${MAIN} .dv-tab`, "border-inline-end") === `1px solid ${rv("--rv-line")}`);
 check(
-  "the strip has a 1px #F0F0F013 underline",
-  (zone(`${MAIN} .dv-tabs-and-actions-container`, "box-shadow") ?? "").includes("#f0f0f013"),
+  "the strip has a 1px --rv-line underline",
+  (zone(`${MAIN} .dv-tabs-and-actions-container`, "box-shadow") ?? "").includes(rv("--rv-line")),
 );
 check(
-  "the active tab's underline is #181818, so it merges into the editor",
-  (zone(`${MAIN} .dv-tab.dv-active-tab`, "box-shadow") ?? "").includes("#181818"),
+  "the active tab's underline is --rv-bg, so it merges into the editor",
+  (zone(`${MAIN} .dv-tab.dv-active-tab`, "box-shadow") ?? "").includes(rv("--rv-bg")),
 );
 check(
   "Dockview's own tab dividers are dropped for the right border",
@@ -95,8 +96,8 @@ check(
 );
 check("tab text is 13px", zone(DOCK, "--dv-tab-font-size") === "13px");
 check(
-  "the hover wash is #2A2A2AB3 by default",
-  zone(DOCK, "--ws-tab-hover-wash") === "#2a2a2ab3",
+  "the hover wash is --rv-hover by default",
+  zone(DOCK, "--ws-tab-hover-wash") === rv("--rv-hover"),
 );
 check(
   "the active group and the side zones take no hover wash",
@@ -116,7 +117,7 @@ check("the close button is 20px wide and tall", zone(ACTION, "inline-size") === 
 check("the close button sits in a 28px slot: 20px and 4px each side", zone(ACTION, "margin-inline") === "4px");
 check("the close button has a 5px radius", zone(ACTION, "border-radius") === "5px");
 check("the close button is hidden by default", zone(ACTION, "opacity") === "0");
-check("the close button hovers #5A5D5E50", zone(`${ACTION}:hover`, "background-color") === "#5a5d5e50");
+check("the close button hovers --rv-hover", zone(`${ACTION}:hover`, "background-color") === rv("--rv-hover"));
 check(
   "the close button is fully visible on the active tab of the active group",
   zone(`[data-ws-active-group] .dv-tab.dv-active-tab .dv-default-tab .dv-default-tab-action`, "opacity") === "1",
@@ -138,7 +139,7 @@ check(
 
 const DOT = `${MAIN} .dv-default-tab.ws-tab--dirty::after`;
 check("a dirty tab draws an 8px dot", zone(DOT, "inline-size") === "8px" && zone(DOT, "block-size") === "8px");
-check("the dot is round", zone(DOT, "border-radius") === "9999px");
+check("the dot is round", zone(DOT, "border-radius") === rv("--rv-radius-pill"));
 check("the dot sits where the close button's centre is: 10px from the edge", zone(DOT, "inset-inline-end") === "10px");
 check("hovering the tab takes the dot away", zone(`${MAIN} .dv-default-tab.ws-tab--dirty:hover::after`, "display") === "none");
 check(
@@ -149,7 +150,7 @@ check(
 // --- The empty editor group ---------------------------------------------------------------------
 
 const EMPTY = `${MAIN}[data-ws-empty]`;
-check("an empty editor group is #141414", zone(EMPTY, "--dv-group-view-background-color") === "#141414");
+check("an empty editor group is --rv-deep", zone(EMPTY, "--dv-group-view-background-color") === rv("--rv-deep"));
 check("an empty editor group hides its tab strip", zone(`${EMPTY} .dv-tabs-and-actions-container`, "display") === "none");
 
 // --- The left zone's header ---------------------------------------------------------------------
@@ -164,8 +165,8 @@ check(
   zone(`${LEFT} .dv-tab .dv-default-tab`, "font-size") === "12px" &&
     zone(`${LEFT} .dv-tab .dv-default-tab`, "font-weight") === "500",
 );
-check("a pill's text is #F0F0F0BD", zone(`${LEFT} .dv-tab .dv-default-tab`, "color") === "#f0f0f0bd");
-check("a hovered pill is #F0F0F011", zone(`${LEFT} .dv-tab .dv-default-tab:hover`, "background-color") === "#f0f0f011");
+check("a pill's text is --rv-sub", zone(`${LEFT} .dv-tab .dv-default-tab`, "color") === rv("--rv-sub"));
+check("a hovered pill is --rv-hover", zone(`${LEFT} .dv-tab .dv-default-tab:hover`, "background-color") === rv("--rv-hover"));
 
 // --- The tree ----------------------------------------------------------------------------------------
 
@@ -174,15 +175,15 @@ check(
   "the tree reserves no scrollbar gutter",
   [undefined, "auto"].includes(valueIn(tree, ".ws-workshop-tree", "scrollbar-gutter")),
 );
-check("tree text is #F0F0F0BD", treeValue(".ws-workshop-tree__row", "color") === "#f0f0f0bd");
+check("tree text is --rv-sub", treeValue(".ws-workshop-tree__row", "color") === rv("--rv-sub"));
 check("a row spans the tree", treeValue(".ws-workshop-tree__row", "inline-size") === "100%");
 check("a row is 22px tall", treeValue(".ws-workshop-tree__row", "block-size") === "22px");
 check("a row has a 4px inset", treeValue(".ws-workshop-tree__row", "padding-inline-start") === "4px");
-check("a hovered row is #F0F0F011", treeValue(".ws-workshop-tree__row:hover", "background-color") === "#f0f0f011");
-check("a focused row is #F0F0F01E", treeValue(".ws-workshop-tree__row:focus-visible", "background-color") === "#f0f0f01e");
+check("a hovered row is --rv-hover", treeValue(".ws-workshop-tree__row:hover", "background-color") === rv("--rv-hover"));
+check("a focused row is --rv-selected", treeValue(".ws-workshop-tree__row:focus-visible", "background-color") === rv("--rv-selected"));
 check(
-  "a focused row draws the 1px #F0F0F026 outline inside itself",
-  treeValue(".ws-workshop-tree__row:focus-visible", "outline") === "1px solid color-mix(in srgb, #f0f0f0 15%, transparent)" &&
+  "a focused row draws the 1px --rv-accent outline inside itself",
+  treeValue(".ws-workshop-tree__row:focus-visible", "outline") === `1px solid ${rv("--rv-accent")}` &&
     treeValue(".ws-workshop-tree__row:focus-visible", "outline-offset") === "-1px",
 );
 check(
@@ -205,12 +206,12 @@ check(
     treeValue(".ws-workshop-tree__children::before", "inline-size") === "1px",
 );
 check(
-  "guides are #F0F0F013 while the tree is hovered",
-  treeValue(".ws-workshop-tree:hover", "--ws-tree-guide") === "#f0f0f013",
+  "guides are --rv-line while the tree is hovered",
+  treeValue(".ws-workshop-tree:hover", "--ws-tree-guide") === rv("--rv-line"),
 );
 check(
-  "the list holding the focused row lights its own guide #F0F0F030",
-  treeValue(".ws-workshop-tree__children--focused::before", "background-color") === "#f0f0f030",
+  "the list holding the focused row lights its own guide --rv-edge",
+  treeValue(".ws-workshop-tree__children--focused::before", "background-color") === rv("--rv-edge"),
 );
 // A custom property inherits, so a lit color carried on --ws-tree-guide by the
 // focused list would reach every expanded list nested inside it (workshop-zones
@@ -227,12 +228,12 @@ check(
   tree.findIndex((rule) => rule.selectors.includes(".ws-workshop-tree__children--focused::before")) >
     tree.findIndex((rule) => rule.selectors.includes(".ws-workshop-tree__children::before")),
 );
-check("the section header sits on #141414", treeValue(".ws-workshop-tree__header", "background-color") === "#141414");
+check("the section header sits on --rv-deep", treeValue(".ws-workshop-tree__header", "background-color") === rv("--rv-deep"));
 check(
   "the section header has no bottom border",
   [undefined, "0", "none"].includes(valueIn(tree, ".ws-workshop-tree__header", "border-bottom")),
 );
-check("the section title is #F0F0F05C", treeValue(".ws-workshop-tree__section-title", "color") === "#f0f0f05c");
+check("the section title is --rv-dim", treeValue(".ws-workshop-tree__section-title", "color") === rv("--rv-dim"));
 check("the section chevron is 16px", treeValue(".ws-workshop-tree__section-chevron", "inline-size") === "16px");
 check("header actions are hidden until the header is hovered", treeValue(".ws-workshop-tree__actions", "opacity") === "0");
 check(
@@ -247,8 +248,8 @@ check(
     treeValue(".ws-workshop-tree__add", "border-radius") === "5px",
 );
 check(
-  "the drag pill is #F0F0F01E with a 10px radius and 12px text",
-  treeValue(".ws-workshop-tree__drag-pill", "background-color") === "#f0f0f01e" &&
+  "the drag pill is --rv-selected with a 10px radius and 12px text",
+  treeValue(".ws-workshop-tree__drag-pill", "background-color") === rv("--rv-selected") &&
     treeValue(".ws-workshop-tree__drag-pill", "border-radius") === "10px" &&
     treeValue(".ws-workshop-tree__drag-pill", "font-size") === "12px",
 );

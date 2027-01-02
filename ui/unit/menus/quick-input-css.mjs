@@ -29,11 +29,12 @@ const FRAME = ".ws-quick-input";
 check("the frame sits 35px from the top", value(FRAME, "top") === "35px");
 check("the frame is min(62vw, 820px) wide", value(FRAME, "width") === "min(62vw, 820px)");
 check("the frame is at most 80vw wide", value(FRAME, "max-width") === "80vw");
-check("the frame has an 8px radius", value(FRAME, "border-radius") === "8px");
+const rv = (name) => resolve(`var(${name})`);
+check("the frame has a rounded radius", value(FRAME, "border-radius") === rv("--rv-radius-md"));
 check("the frame has no border", value(FRAME, "border") === "none");
 check(
-  "the frame carries the IDE's xl shadow",
-  value(FRAME, "box-shadow") === resolve("var(--cursor-box-shadow-xl)"),
+  "the frame carries the overlay shadow",
+  value(FRAME, "box-shadow") === rv("--rv-shadow-overlay"),
 );
 check("the frame has no padding", value(FRAME, "padding") === "0");
 check("the frame has no gap", value(FRAME, "gap") === "0");
@@ -47,7 +48,7 @@ const BOX = ".ws-quick-input__input";
 check("the box is 26px tall", value(BOX, "height") === "26px");
 check("the box pads 0 7px", value(BOX, "padding") === "0 7px");
 check("the box has no border of its own", value(BOX, "border") === "none");
-check("the placeholder is #F0F0F099", value(".ws-quick-input__input::placeholder", "color") === "#f0f0f099");
+check("the placeholder uses --rv-dim", value(".ws-quick-input__input::placeholder", "color") === rv("--rv-dim"));
 check("the placeholder is at half opacity", value(".ws-quick-input__input::placeholder", "opacity") === "0.5");
 
 // --- The rows -----------------------------------------------------------------------------
@@ -56,16 +57,16 @@ const ROW = ".ws-quick-input__option";
 check("a row is 22px tall", value(ROW, "height") === "22px");
 check("a row pads 0 7px", value(ROW, "padding") === "0 7px");
 check("a row keeps a 0 5px margin", value(ROW, "margin") === "0 5px");
-check("a row has a 6px radius", value(ROW, "border-radius") === "6px");
+check("a row has a --rv-radius-sm radius", value(ROW, "border-radius") === rv("--rv-radius-sm"));
 check("a row has no gap", value(ROW, "gap") === "0");
 check("the list has no gap between rows", value(".ws-quick-input__list", "gap") === "0");
 check("the list is at most min(440px, 40vh) tall", value(".ws-quick-input__list", "max-height") === "min(440px, 40vh)");
-check("the selected row is #F0F0F01E", value(`${ROW}[aria-selected="true"]`, "background") === "#f0f0f01e");
-check("a hovered row is #F0F0F011", value(`${ROW}:hover`, "background") === "#f0f0f011");
+check("the selected row uses --rv-selected", value(`${ROW}[aria-selected="true"]`, "background") === rv("--rv-selected"));
+check("a hovered row uses --rv-hover", value(`${ROW}:hover`, "background") === rv("--rv-hover"));
 
 // --- Matches and descriptions ----------------------------------------------------------------
 
-check("a match highlight is #88C0D0", value(".ws-quick-input__highlight", "color") === "#88c0d0");
+check("a match highlight uses --rv-accent", value(".ws-quick-input__highlight", "color") === rv("--rv-accent"));
 check("a match highlight is weight 700", value(".ws-quick-input__highlight", "font-weight") === "700");
 check("a description is 0.9em", value(".ws-quick-input__option-description", "font-size") === "0.9em");
 check("a description is at 0.6 opacity", value(".ws-quick-input__option-description", "opacity") === "0.6");
@@ -88,7 +89,7 @@ check(
 
 const SEPARATOR = ".ws-quick-input__separator";
 check("a group label sits at the right of its row", value(SEPARATOR, "justify-content") === "flex-end");
-check("a group label draws a #F0F0F01C top line", /^1px solid #f0f0f01c$/.test(value(SEPARATOR, "border-top") ?? ""));
+check("a group label draws a --rv-line top line", value(SEPARATOR, "border-top") === `1px solid ${rv("--rv-line")}`);
 check("the first group label has no top line", value(`${SEPARATOR}:first-child`, "border-top") === "none");
 check("a group label is 0.9em", value(SEPARATOR, "font-size") === "0.9em");
 check("the empty message is a row-height line", value(".ws-quick-input__empty", "height") === "22px");

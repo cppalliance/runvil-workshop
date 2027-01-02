@@ -89,7 +89,11 @@ export function valueIn(rules, selector, property, at = null) {
  * lowercases the result so a hex color compares however the sheet cases it.
  */
 export async function resolver() {
+  const rvTokens = await readUi("node_modules/@runvil/look/src/tokens.css");
+  // Take only the dark :root block so light overrides do not overwrite default token checks.
+  const rvDark = rvTokens.split(':root[data-theme="light"]')[0] ?? rvTokens;
   const sheets = [
+    rvDark,
     await readLook("tokens.css"),
     await readLook("sizes.css"),
     await readLook("semantic.css"),
